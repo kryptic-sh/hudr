@@ -1,0 +1,240 @@
+//! Command-line argument definitions, shell completion generation, and man page
+//! rendering for `hudr`.
+
+use std::io::{self, Write};
+use std::path::PathBuf;
+
+use clap::{Args, CommandFactory, Parser, Subcommand, ValueEnum};
+
+/// Fast (<2 ms), zero-fork, cross-platform LLM statusline renderer.
+#[derive(Debug, Parser)]
+#[command(name = "hudr", version, about, long_about = None)]
+pub struct Cli {
+    /// Subcommand to run instead of reading harness JSON from stdin.
+    #[command(subcommand)]
+    pub command: Option<Command>,
+
+    /// Render-mode overrides (used when no subcommand is given).
+    #[command(flatten)]
+    pub render: RenderArgs,
+
+    /// Emit shell completions to stdout and exit.
+    #[arg(long, value_enum, value_name = "SHELL", exclusive = true)]
+    pub completions: Option<ShellArg>,
+
+    /// Emit the roff man page to stdout and exit.
+    #[arg(long, exclusive = true)]
+    pub man: bool,
+}
+
+/// Options that apply when rendering a status bar from stdin JSON.
+#[derive(Debug, Default, Clone, Args)]
+pub struct RenderArgs {
+    /// Path to `hudr` TOML config file (overrides `$HUDR_CONFIG` and XDG path).
+    #[arg(short = 'c', long = "config", value_name = "PATH", global = true)]
+    pub config: Option<PathBuf>,
+
+    /// Override terminal width in columns.
+    #[arg(short = 'w', long = "width", value_name = "COLS")]
+    pub width: Option<u16>,
+
+    /// Force a specific harness adapter instead of auto-detecting from JSON.
+    #[arg(long, value_enum, default_value_t = HarnessArg::Auto)]
+    pub harness: HarnessArg,
+
+    /// Override color output mode (`$NO_COLOR` is honored in `auto`).
+    #[arg(long, value_enum)]
+    pub color: Option<ColorArg>,
+
+    /// Override icon glyph set.
+    #[arg(long, value_enum)]
+    pub icons: Option<IconsArg>,
+}
+
+/// Top-level subcommands.
+#[derive(Debug, Subcommand)]
+pub enum Command {
+    /// Generate or sync Codex CLI `[tui].status_line` configuration.
+    Codex {
+        #[command(subcommand)]
+        action: CodexCommand,
+    },
+    /// Render built-in sample payloads using your live `hudr` configuration.
+    Preview {
+        /// Render a single harness fixture instead of all sample presets.
+        #[arg(long, value_enum)]
+        harness: Option<HarnessArg>,
+
+        /// Override preview width in columns.
+        #[arg(short = 'w', long = "width", value_name = "COLS")]
+        width: Option<u16>,
+    },
+    /// Validate `hudr` config, test local git discovery, and inspect harness setup.
+    Doctor,
+}
+
+/// Subcommands under `hudr codex`.
+#[derive(Debug, Subcommand)]
+pub enum CodexCommand {
+    /// Surgically update `[tui].status_line` in Codex `config.toml`.
+    Sync {
+        /// Target Codex `config.toml` path (overrides `$CODEX_HOME/config.toml`).
+        #[arg(long = "codex-config", value_name = "PATH")]
+        codex_config: Option<PathBuf>,
+
+        /// Print the updated TOML document to stdout without modifying disk.
+        #[arg(long)]
+        dry_run: bool,
+
+        /// Exit non-zero if Codex `config.toml` drifts from `hudr` config.
+        #[arg(long)]
+        check: bool,
+    },
+    /// Print the generated Codex `[tui]` status_line snippet to stdout.
+    Print {
+        /// Print `-c 'tui.status_line=...'` CLI override flags instead of TOML.
+        #[arg(long)]
+        flags: bool,
+    },
+}
+
+/// Harness adapter selector.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub enum HarnessArg {
+    #[default]
+    Auto,
+    Agy,
+    Claude,
+    Hrdr,
+    Codex,
+    Generic,
+}
+
+/// ANSI color emission mode override.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub enum ColorArg {
+    Auto,
+    Always,
+    #[value(name = "256")]
+    Ansi256,
+    Never,
+}
+
+/// Icon set override.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub enum IconsArg {
+    Nerd,
+    Unicode,
+    Ascii,
+    None,
+}
+
+/// Supported completion target shells.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub enum ShellArg {
+    Bash,
+    Zsh,
+    Fish,
+    Powershell,
+    Elvish,
+    Nushell,
+}
+
+impl Cli {
+    /// Reject combinations clap's `exclusive = true` does not catch on its own
+    /// (such as `--completions` or `--man` combined with a subcommand).
+    pub fn validate(&self) -> Result<(), clap::Error> {
+        if self.command.is_some() {
+            if self.completions.is_some() {
+                return Err(Self::command().error(
+                    clap::error::ErrorKind::ArgumentConflict,
+                    "the argument '--completions <SHELL>' cannot be used with a subcommand",
+                ));
+            }
+            if self.man {
+                return Err(Self::command().error(
+                    clap::error::ErrorKind::ArgumentConflict,
+                    "the argument '--man' cannot be used with a subcommand",
+                ));
+            }
+        }
+        Ok(())
+    }
+}
+
+/// Write shell completion definitions for `shell` to `out`.
+pub fn write_completions(shell: ShellArg, out: &mut impl Write) -> io::Result<()> {
+    let mut cmd = Cli::command();
+    match shell {
+        ShellArg::Bash => {
+            clap_complete::generate(clap_complete::Shell::Bash, &mut cmd, "hudr", out)
+        }
+        ShellArg::Zsh => clap_complete::generate(clap_complete::Shell::Zsh, &mut cmd, "hudr", out),
+        ShellArg::Fish => {
+            clap_complete::generate(clap_complete::Shell::Fish, &mut cmd, "hudr", out)
+        }
+        ShellArg::Powershell => {
+            clap_complete::generate(clap_complete::Shell::PowerShell, &mut cmd, "hudr", out)
+        }
+        ShellArg::Elvish => {
+            clap_complete::generate(clap_complete::Shell::Elvish, &mut cmd, "hudr", out)
+        }
+        ShellArg::Nushell => {
+            clap_complete::generate(clap_complete_nushell::Nushell, &mut cmd, "hudr", out)
+        }
+    }
+    Ok(())
+}
+
+/// Write the generated roff man page (`hudr.1`) to `out`.
+pub fn write_man(out: &mut impl Write) -> io::Result<()> {
+    let man = clap_mangen::Man::new(Cli::command());
+    man.render(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn clap_command_debug_assertions_pass() {
+        Cli::command().debug_assert();
+    }
+
+    #[test]
+    fn completions_and_man_emit_non_empty_output() {
+        for shell in [
+            ShellArg::Bash,
+            ShellArg::Zsh,
+            ShellArg::Fish,
+            ShellArg::Powershell,
+            ShellArg::Elvish,
+            ShellArg::Nushell,
+        ] {
+            let mut buf = Vec::new();
+            write_completions(shell, &mut buf).unwrap();
+            assert!(!buf.is_empty(), "empty completion output for {shell:?}");
+        }
+
+        let mut man_buf = Vec::new();
+        write_man(&mut man_buf).unwrap();
+        let man_text = String::from_utf8(man_buf).unwrap();
+        assert!(man_text.contains(".TH hudr 1"), "missing roff header");
+    }
+
+    #[test]
+    fn completions_and_man_are_mutually_exclusive_with_other_args() {
+        assert!(Cli::try_parse_from(["hudr", "--completions", "bash", "--man"]).is_err());
+        assert!(Cli::try_parse_from(["hudr", "--man", "--width", "80"]).is_err());
+
+        let with_subcmd = Cli::try_parse_from(["hudr", "--completions", "bash", "doctor"]).unwrap();
+        assert!(with_subcmd.validate().is_err());
+
+        let man_with_subcmd = Cli::try_parse_from(["hudr", "--man", "doctor"]).unwrap();
+        assert!(man_with_subcmd.validate().is_err());
+
+        let global_cfg = Cli::try_parse_from(["hudr", "--config", "a.toml", "doctor"]).unwrap();
+        assert!(global_cfg.validate().is_ok());
+        assert_eq!(global_cfg.render.config, Some(PathBuf::from("a.toml")));
+    }
+}

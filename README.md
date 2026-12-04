@@ -44,4 +44,4 @@ yet.
 
 ## License
 
-MIT — see `LICENSE` (added in Phase 01).
+MIT — see [LICENSE](LICENSE).

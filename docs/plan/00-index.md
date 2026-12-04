@@ -8,8 +8,7 @@ One line per phase in build order, linking to its phase file, with its status.
 Open decisions, post-MVP tasks, and declined alternatives live in the
 [backlog](../backlog.md).
 
-- [01 — Crate scaffold, CLI surface, and CI checks](01-scaffold-and-ci.md) —
-  planned
+- 01 — Crate scaffold, CLI surface, and CI checks — done
 - [02 — Harness state, zero-fork git, and formatting](02-state-git-and-format.md)
   — planned
 - [03 — TOML config, TokyoNight theme, and ANSI renderer](03-config-theme-and-renderer.md)

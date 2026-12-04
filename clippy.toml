@@ -1,0 +1,4 @@
+disallowed-methods = [
+    { path = "std::process::Command::new", reason = "hudr is zero-fork; read filesystem state directly" },
+    { path = "std::env::vars", reason = "std::env::vars panics on non-Unicode env vars; use std::env::var_os" },
+]

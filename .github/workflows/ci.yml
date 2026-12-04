@@ -1,0 +1,249 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+    tags: ['v*']
+  workflow_dispatch:
+
+env:
+  CARGO_TERM_COLOR: always
+  RUSTFLAGS: '-D warnings'
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: 'true'
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
+
+jobs:
+  changes:
+    name: select jobs
+    runs-on: ubuntu-latest
+    outputs:
+      rust: ${{ steps.select.outputs.rust }}
+      deps: ${{ steps.select.outputs.deps }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+      - id: select
+        shell: bash
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+            git diff --no-renames --name-only HEAD^1 HEAD > "$RUNNER_TEMP/changed"
+            bash scripts/ci-changes.sh < "$RUNNER_TEMP/changed" > "$RUNNER_TEMP/selected"
+          else
+            : > "$RUNNER_TEMP/changed"
+            printf 'rust=true\ndeps=true\n' > "$RUNNER_TEMP/selected"
+          fi
+          cat "$RUNNER_TEMP/selected" >> "$GITHUB_OUTPUT"
+          {
+            echo "### Job groups for this $GITHUB_EVENT_NAME run"
+            echo
+            echo '- `rust` (rustfmt, clippy, machete, test, leak-guard, smoke):' \
+              "$(sed -n 's/^rust=//p' "$RUNNER_TEMP/selected")"
+            echo '- `deps` (cargo-deny, cargo-audit):' \
+              "$(sed -n 's/^deps=//p' "$RUNNER_TEMP/selected")"
+            if [ -s "$RUNNER_TEMP/changed" ]; then
+              echo
+              echo 'Selected from these changed files:'
+              echo
+              sed 's/^/- `/; s/$/`/' "$RUNNER_TEMP/changed"
+            elif [ "$GITHUB_EVENT_NAME" != pull_request ]; then
+              echo
+              echo 'Not a pull request, so every group runs.'
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  fmt:
+    name: rustfmt
+    needs: [changes]
+    if: needs.changes.outputs.rust == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions-rust-lang/setup-rust-toolchain@166cdcfd11aee3cb47222f9ddb555ce30ddb9659 # v1.17.0
+        with:
+          toolchain: stable
+          components: rustfmt
+          cache: false
+      - run: rustup update --no-self-update stable
+      - run: cargo fmt --all --check
+
+  clippy:
+    name: clippy ${{ matrix.os }}
+    needs: [changes]
+    if: needs.changes.outputs.rust == 'true'
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions-rust-lang/setup-rust-toolchain@166cdcfd11aee3cb47222f9ddb555ce30ddb9659 # v1.17.0
+        with:
+          toolchain: stable
+          components: clippy
+          cache: false
+      - run: rustup update --no-self-update stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - run: cargo clippy --all-targets --all-features --locked -- -D warnings
+
+  machete:
+    name: cargo-machete (unused deps)
+    needs: [changes]
+    if: needs.changes.outputs.rust == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2.90.11
+        with:
+          tool: cargo-machete
+      - run: cargo machete
+
+  deny:
+    name: cargo-deny
+    needs: [changes]
+    if: needs.changes.outputs.deps == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2.90.11
+        with:
+          tool: cargo-deny
+      - run: cargo deny --all-features check
+
+  audit:
+    name: cargo-audit
+    needs: [changes]
+    if: needs.changes.outputs.deps == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2.90.11
+        with:
+          tool: cargo-audit
+      - run: cargo audit
+
+  test:
+    name: test ${{ matrix.os }}
+    needs: [changes]
+    if: needs.changes.outputs.rust == 'true'
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions-rust-lang/setup-rust-toolchain@166cdcfd11aee3cb47222f9ddb555ce30ddb9659 # v1.17.0
+        with:
+          toolchain: stable
+          cache: false
+      - run: rustup update --no-self-update stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2.90.11
+        with:
+          tool: nextest
+      - run: cargo nextest run --all-features --locked --no-fail-fast
+      - run: cargo test --doc --all-features --locked
+
+  leak-guard:
+    name: no test writes real user state ${{ matrix.os }}
+    needs: [changes]
+    if: needs.changes.outputs.rust == 'true'
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions-rust-lang/setup-rust-toolchain@166cdcfd11aee3cb47222f9ddb555ce30ddb9659 # v1.17.0
+        with:
+          toolchain: stable
+          cache: false
+      - run: rustup update --no-self-update stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2.90.11
+        with:
+          tool: nextest
+      - shell: bash
+        run: |
+          set -euo pipefail
+          sentinel=$(mktemp -d)
+          marker=$(mktemp)
+          if command -v cygpath >/dev/null; then sentinel=$(cygpath -m "$sentinel"); fi
+          export CARGO_HOME="${CARGO_HOME:-$HOME/.cargo}" RUSTUP_HOME="${RUSTUP_HOME:-$HOME/.rustup}"
+          real_home="$HOME"
+          HOME="$sentinel" USERPROFILE="$sentinel" \
+            XDG_CONFIG_HOME="$sentinel/config" \
+            CLAUDE_CONFIG_DIR="$sentinel/claude" \
+            CODEX_HOME="$sentinel/codex" \
+            cargo nextest run --all-features --locked --no-fail-fast \
+            && tests=0 || tests=$?
+          nl=$'\n'
+          leaked="$(find "$sentinel" -mindepth 1)"
+          for d in .config/hudr .claude .codex .gemini/antigravity-cli; do
+            if [ -e "$real_home/$d" ]; then
+              hit="$(find "$real_home/$d" -newer "$marker")"
+              if [ -n "$hit" ]; then
+                leaked="${leaked:+$leaked$nl}$hit"
+              fi
+            fi
+          done
+          if [ -n "$leaked" ]; then
+            echo "tests wrote outside their own directories:" >&2
+            echo "$leaked" >&2
+            exit 1
+          fi
+          echo "leak guard: nothing written to sentinel home or real user dirs"
+          exit "$tests"
+
+  smoke:
+    name: build + smoke ${{ matrix.os }}
+    needs: [changes]
+    if: needs.changes.outputs.rust == 'true'
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions-rust-lang/setup-rust-toolchain@166cdcfd11aee3cb47222f9ddb555ce30ddb9659 # v1.17.0
+        with:
+          toolchain: stable
+          cache: false
+      - run: rustup update --no-self-update stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - run: cargo build --locked
+      - run: cargo run --locked -- --version
+      - run: cargo run --locked -- --help
+      - name: Completions, man page, and piped stdin smoke check
+        shell: bash
+        run: |
+          set -euo pipefail
+          for s in bash zsh fish powershell elvish nushell; do
+            cargo run --locked -q -- --completions "$s" > /dev/null
+          done
+          cargo run --locked -q -- --man > /dev/null
+          printf '{}' | cargo run --locked -q -- > /dev/null
+
+  ci-result:
+    name: CI result
+    needs: [changes, fmt, clippy, machete, deny, audit, test, leak-guard, smoke]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: |
+          echo "$NEEDS" | jq -r 'to_entries[] | "\(.key): \(.value.result)"'
+          if ! echo "$NEEDS" | jq -e '.changes.result == "success" and all(.[]; .result == "success" or .result == "skipped")' >/dev/null; then
+            echo "A required check failed or was cancelled"
+            exit 1
+          fi
+          echo "Every selected check passed"
