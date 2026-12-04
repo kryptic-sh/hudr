@@ -316,9 +316,11 @@ fn find_loose_tag(root: &Path, dir: &Path, target_oid: &str, depth: usize) -> Op
 
 fn find_packed_tag(packed_refs: &Path, target_oid: &str) -> Option<String> {
     let file = File::open(packed_refs).ok()?;
-    let mut reader = BufReader::new(file.take(MAX_PACKED_REFS_BYTES));
-    let mut line = Vec::new();
-    let mut last_tag: Option<String> = None;
+    let target_bytes = target_oid.as_bytes();
+    let mut reader = BufReader::with_capacity(64 * 1024, file.take(MAX_PACKED_REFS_BYTES));
+    let mut line = Vec::with_capacity(128);
+    let mut last_tag_buf: Vec<u8> = Vec::with_capacity(64);
+    let mut has_last_tag = false;
 
     loop {
         line.clear();
@@ -330,43 +332,43 @@ fn find_packed_tag(packed_refs: &Path, target_oid: &str) -> Option<String> {
             line.pop();
         }
         if line.is_empty() || line[0] == b'#' {
-            last_tag = None;
+            has_last_tag = false;
             continue;
         }
         // Peeled OID for an annotated tag directly preceding this line.
         if line[0] == b'^' {
-            if let Some(ref tag_name) = last_tag
-                && let Ok(peeled) = std::str::from_utf8(&line[1..])
-                && peeled.trim().eq_ignore_ascii_case(target_oid)
+            if has_last_tag
+                && line[1..].trim_ascii().eq_ignore_ascii_case(target_bytes)
+                && let Ok(tag_name) = std::str::from_utf8(&last_tag_buf)
             {
-                return Some(tag_name.clone());
+                return Some(tag_name.to_string());
             }
-            last_tag = None;
+            has_last_tag = false;
             continue;
         }
 
         let Some(space_idx) = line.iter().position(|&b| b == b' ') else {
-            last_tag = None;
+            has_last_tag = false;
             continue;
         };
         let oid_bytes = &line[..space_idx];
         let ref_bytes = &line[space_idx + 1..];
 
-        let Ok(ref_name) = std::str::from_utf8(ref_bytes) else {
-            last_tag = None;
-            continue;
-        };
-        let Some(tag_name) = ref_name.strip_prefix("refs/tags/") else {
-            last_tag = None;
+        let Some(tag_bytes) = ref_bytes.strip_prefix(b"refs/tags/") else {
+            has_last_tag = false;
             continue;
         };
 
-        if let Ok(oid) = std::str::from_utf8(oid_bytes)
-            && oid.eq_ignore_ascii_case(target_oid)
-        {
-            return Some(tag_name.to_string());
+        if oid_bytes.eq_ignore_ascii_case(target_bytes) {
+            if let Ok(tag_name) = std::str::from_utf8(tag_bytes) {
+                return Some(tag_name.to_string());
+            }
+            has_last_tag = false;
+            continue;
         }
-        last_tag = Some(tag_name.to_string());
+        last_tag_buf.clear();
+        last_tag_buf.extend_from_slice(tag_bytes);
+        has_last_tag = true;
     }
 
     None

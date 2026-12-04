@@ -32,5 +32,10 @@ and this project adheres to
   `hudr codex print [--flags]`), built-in sample renderer (`hudr preview`), and
   read-only diagnostic checker (`hudr doctor`) inspecting Antigravity
   `shared-settings.json`, Claude / `~/.claude-work`, Codex, and `hrdr`.
+- In-process (`examples/bench_inproc.rs`) and interleaved cold-process
+  (`examples/bench_spawn.rs` vs `examples/noop.rs`) latency benchmarks,
+  zero-allocation per-line `packed-refs` scanning in `src/git.rs` (2.4x faster
+  on 10k-line files), and adversarial input hardening tests
+  (`tests/adversarial.rs`).
 
 [Unreleased]: https://github.com/kryptic-sh/hudr/commits/main
