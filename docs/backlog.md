@@ -103,18 +103,6 @@ binary `.git/index` v2/v3/v4 format, which exceeds the `< 2 ms` cold budget on
 large repositories — especially on Windows NTFS. Deferred unless an opt-in
 cached or index-only mode is requested.
 
-### 5. Release infrastructure onboarding (before first `v0.1.0` cut)
-
-Verified on 2026-12-04:
-
-- `https://crates.io/api/v1/crates/hudr` returned HTTP `404` (crate name `hudr`
-  is free).
-- `https://aur.archlinux.org/rpc/v5/info?arg[]=hudr&arg[]=hudr-bin` returned
-  `resultcount: 0` (both `hudr` and `hudr-bin` are free on the AUR).
-- Before cutting `v0.1.0`: configure the tag-restricted `release` GitHub
-  environment on `kryptic-sh/hudr`, and add `hudr` to the org allowlists for
-  `AUR_SSH_KEY`, `BREW_SSH_KEY`, `SCOOP_SSH_KEY`, and `CARGO_REGISTRY_TOKEN`.
-
 ---
 
 ## Considered and declined
