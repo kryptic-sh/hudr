@@ -34,66 +34,9 @@ hold shipped history).
 
 ---
 
-## Post-MVP backlog (ordered — first item runs immediately after MVP lands)
+## Post-MVP backlog
 
-### 1. Add `hudr` webpage to `kryptic.sh` (`kryptic-sh/kryptic-sh.github.io`)
-
-**First task after the `hudr` MVP is complete.** Inspected
-`kryptic-sh/kryptic-sh.github.io` (`build.py`, `content/index.html`,
-`content/gpur.html`, `content/tmxr.html`, `public/sitemap.xml`,
-`assets/js/site.js`, `.gitignore`, `.github/workflows/pages.yml`) on 2026-12-04.
-Adding `hudr` at `https://www.kryptic.sh/projects/hudr/` (with automatic
-redirect from `/hudr/`) touches these exact files in
-`~/Projects/kryptic-sh/kryptic-sh.github.io`:
-
-1. **`content/hudr.html`:** create the landing page modeled on
-   `content/tmxr.html` and `content/gpur.html`:
-   - `<!--meta ... meta-->` JSON front-matter with `"slug": "hudr"`,
-     `"repo": "hudr"`, `"title"`, `"description"`, `"keywords"`, TokyoNight
-     `"accent"` hex, `"og_image": "/og-image.png"`, `"nav"` (`#why`,
-     `#harnesses`, `#install`, `CHANGELOG.md`, GitHub), and `"jsonld"`
-     (`SoftwareApplication`; `build.py` stamps `url` from `canonical`).
-   - `<!--head-->` `<style>` setting `--accent`, `--accent-dim`, `--accent-ink`,
-     and `--accent-hover`.
-   - `<!--body-->` hero with `<span data-version="hudr">…</span>`
-     (auto-populated client-side from GitHub Releases/tags by
-     `assets/js/site.js`), terminal showcase rendering the TokyoNight status
-     bar + `config.toml`, `#why` feature grid (`< 2 ms`, zero-fork `.git`,
-     multi-harness, width-adaptive), `#harnesses` cards (`agy`, `claude`,
-     `hrdr`, `codex`), and `#install` snippets (`cargo install hudr`,
-     `paru -S hudr-bin` / `yay -S hudr-bin`, `brew install kryptic-sh/tap/hudr`,
-     `scoop bucket add kryptic-sh https://github.com/kryptic-sh/scoop-bucket && scoop install kryptic-sh/hudr`,
-     Alpine `.apk`, source build).
-   - Note: `public/projects/hudr/` custom favicons are optional; `build.py`
-     `render()` falls back to `/` shared favicons when
-     `public/projects/<slug>/favicon.svg` is absent (same as `gpur`, `hrdr`,
-     `infr`, and `tmxr`).
-2. **`build.py` (`SIBLINGS`):** append `("hudr", "hudr")` to `SIBLINGS` so every
-   page's top siblings bar includes `hudr` and `build.py` generates both
-   `dist/projects/hudr/index.html` and the `/hudr/` -> `/projects/hudr/`
-   redirect stub.
-3. **`content/index.html`:**
-   - Append `hudr` to front-matter `keywords`.
-   - Add `.proj.hudr { --c: var(--cyan); }` (matching chosen accent) in
-     `<!--head-->`.
-   - Update the hero project count badge (`● N projects` — verify against the
-     actual `<article class="proj` count in `content/index.html`).
-   - Add the `hudr/` line (`data-version="hudr" data-pad="13"`) to the
-     `ls -la ~/kryptic` terminal listing.
-   - Add `<article class="proj hudr">…</article>` to `#projects` linking to
-     `/projects/hudr/` and `https://github.com/kryptic-sh/hudr`.
-4. **`public/sitemap.xml`:** add `<url>` entry for
-   `https://www.kryptic.sh/projects/hudr/`.
-5. **`.github/workflows/pages.yml` (`Sanity-check output`):** add `hudr` to the
-   `for app in ...; do test -f "dist/projects/$app/index.html"` loop so CI
-   enforces its build output.
-6. **Build & verify:** run `python3 build.py` locally to verify
-   `dist/projects/hudr/index.html` and `dist/hudr/index.html` generate cleanly
-   with zero unsubstituted `{{` template variables, then clean up the gitignored
-   `dist/` output before ending the session (`pages.yml` builds and deploys
-   `dist/` in CI on push to `main`).
-
-### 2. Migrate `mxaddict/dotfiles` from `statusline-command.sh` to `hudr`
+### 1. Migrate `mxaddict/dotfiles` from `statusline-command.sh` to `hudr`
 
 Once `hudr` `v0.1.0` is released across Scoop (`kryptic-sh/scoop-bucket`),
 Homebrew (`kryptic-sh/homebrew-tap`), AUR (`hudr-bin`), and crates.io (`hudr`),
@@ -121,7 +64,7 @@ per `AGENTS.md` "Dotfiles"):
   repo synced via `hudr codex sync --codex-config .codex/config.toml`).
 - Commit, push, wait for CI green, and run `krypt update`.
 
-### 3. Wire `hrdr` (`kryptic-sh/hrdr`) to `hudr`
+### 2. Wire `hrdr` (`kryptic-sh/hrdr`) to `hudr`
 
 Deferred to post-MVP (to be decided once `hudr` ships). Inspected
 `kryptic-sh/hrdr` (`crates/hrdr-app/src/status.rs` and
@@ -139,7 +82,7 @@ crates.io library (`src/lib.rs`). Post-MVP options in `kryptic-sh/hrdr`:
 3. Keep `hrdr`'s internal renderer independent and use `hudr`'s `hrdr` adapter
    only for external wrappers/scripts.
 
-### 4. Codex MCP `tui.status_line_provider` (`openai/codex`)
+### 3. Codex MCP `tui.status_line_provider` (`openai/codex`)
 
 Verified in upstream `openai/codex` (`codex-rs/config/src/types.rs`,
 `StatusLineSelection::Mcp(StatusLineProviderId)`) on 2026-12-04: in addition to
@@ -150,7 +93,7 @@ adapter needs no background process. Revisit `hudr mcp` only if Codex's MCP
 status surface adds custom styling capabilities worth running an stdio server
 for.
 
-### 5. Git working-tree dirty / ahead-behind indicators
+### 4. Git working-tree dirty / ahead-behind indicators
 
 `hudr` resolves `.git/HEAD`, worktrees, submodules, `packed-refs`, and
 in-progress rebase/merge/bisect state markers directly from `.git` metadata.
@@ -160,7 +103,7 @@ binary `.git/index` v2/v3/v4 format, which exceeds the `< 2 ms` cold budget on
 large repositories — especially on Windows NTFS. Deferred unless an opt-in
 cached or index-only mode is requested.
 
-### 6. Release infrastructure onboarding (before Phase 06 cut)
+### 5. Release infrastructure onboarding (before first `v0.1.0` cut)
 
 Verified on 2026-12-04:
 
@@ -200,9 +143,6 @@ Verified on 2026-12-04:
 
 ## Coverage and verification gaps
 
-- **Planning scaffold only (2026-12-04):** no Rust source code, `Cargo.toml`, or
-  CI workflow exists yet; nothing has been compiled, tested, or timed on this
-  tree.
 - **Harness payload verification sources:** Antigravity CLI payload fields and
   execution limits (`300 ms` debounce, `5 s` timeout, `30` consecutive failures)
   were verified against `antigravity.google/docs/cli/statusline.md`; Codex
