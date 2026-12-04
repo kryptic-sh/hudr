@@ -11,8 +11,7 @@ Open decisions, post-MVP tasks, and declined alternatives live in the
 - 01 — Crate scaffold, CLI surface, and CI checks — done
 - 02 — Harness state, zero-fork git, and formatting — done
 - 03 — TOML config, TokyoNight theme, and ANSI renderer — done
-- [04 — Codex status_line sync and diagnostic subcommands](04-codex-and-harness-setup.md)
-  — planned
+- 04 — Codex status_line sync and diagnostic subcommands — done
 - [05 — Sub-2 ms benchmarks, security, and hardening](05-benchmarks-and-hardening.md)
   — planned
 - [06 — Cross-platform packaging and release pipeline](06-packaging-and-release.md)

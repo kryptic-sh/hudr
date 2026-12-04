@@ -43,11 +43,11 @@ pub struct RenderArgs {
     pub harness: HarnessArg,
 
     /// Override color output mode (`$NO_COLOR` is honored in `auto`).
-    #[arg(long, value_enum)]
+    #[arg(long, value_enum, global = true)]
     pub color: Option<ColorArg>,
 
     /// Override icon glyph set.
-    #[arg(long, value_enum)]
+    #[arg(long, value_enum, global = true)]
     pub icons: Option<IconsArg>,
 }
 
@@ -83,7 +83,7 @@ pub enum CodexCommand {
         codex_config: Option<PathBuf>,
 
         /// Print the updated TOML document to stdout without modifying disk.
-        #[arg(long)]
+        #[arg(long, conflicts_with = "check")]
         dry_run: bool,
 
         /// Exit non-zero if Codex `config.toml` drifts from `hudr` config.
@@ -236,5 +236,10 @@ mod tests {
         let global_cfg = Cli::try_parse_from(["hudr", "--config", "a.toml", "doctor"]).unwrap();
         assert!(global_cfg.validate().is_ok());
         assert_eq!(global_cfg.render.config, Some(PathBuf::from("a.toml")));
+
+        assert!(
+            Cli::try_parse_from(["hudr", "codex", "sync", "--dry-run", "--check"]).is_err(),
+            "--dry-run and --check must be mutually exclusive"
+        );
     }
 }

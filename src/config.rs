@@ -12,7 +12,7 @@ use crate::git::{DetachedMode, GitOptions};
 use crate::state::{HarnessKind, IngestOptions};
 use crate::theme::{Color, ColorMode, ColorSpec, IconMode, Palette, ThemePreset};
 
-const MAX_CONFIG_BYTES: u64 = 256 * 1024;
+pub(crate) const MAX_CONFIG_BYTES: u64 = 256 * 1024;
 
 /// Where a loaded [`Config`] originated.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -77,6 +77,30 @@ pub enum SegmentId {
     Vim,
     Mode,
     Ttft,
+}
+
+impl SegmentId {
+    /// Canonical TOML snake_case name for this segment.
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Dir => "dir",
+            Self::Git => "git",
+            Self::TokensIn => "tokens_in",
+            Self::TokensOut => "tokens_out",
+            Self::Context => "context",
+            Self::Model => "model",
+            Self::Effort => "effort",
+            Self::Subagents => "subagents",
+            Self::Tasks => "tasks",
+            Self::Quota => "quota",
+            Self::Cost => "cost",
+            Self::Session => "session",
+            Self::Sandbox => "sandbox",
+            Self::Vim => "vim",
+            Self::Mode => "mode",
+            Self::Ttft => "ttft",
+        }
+    }
 }
 
 /// Width-handling mode when the rendered bar exceeds `terminal_width`.

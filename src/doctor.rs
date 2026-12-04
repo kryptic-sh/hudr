@@ -1,0 +1,330 @@
+//! Diagnostic subcommand (`hudr doctor`) validating config, local git
+//! discovery, and read-only harness integrations.
+
+use std::fs::File;
+use std::io::{self, Read, Write};
+use std::path::{Path, PathBuf};
+use std::time::Instant;
+
+use crate::codex;
+use crate::config::{Config, ConfigSource, MAX_CONFIG_BYTES};
+use crate::git::{self, DetachedMode, GitHead, GitOptions};
+use crate::paths;
+
+/// Resolved paths inspected by [`run_doctor_with`].
+#[derive(Debug, Default)]
+pub struct DoctorPaths {
+    pub hudr_config: Option<PathBuf>,
+    pub cwd: Option<PathBuf>,
+    pub agy_settings: Option<PathBuf>,
+    pub agy_shared_settings: Option<PathBuf>,
+    pub claude_settings: Option<PathBuf>,
+    pub claude_work_settings: Option<PathBuf>,
+    pub codex_config: Option<PathBuf>,
+    pub hrdr_config: Option<PathBuf>,
+}
+
+impl DoctorPaths {
+    /// Resolve all diagnostic paths from the live environment.
+    pub fn from_env(config_override: Option<&Path>) -> Self {
+        let home = paths::home_dir();
+        let (agy_settings, agy_shared_settings) = match paths::agy_settings_paths() {
+            Some((a, b)) => (Some(a), Some(b)),
+            None => (None, None),
+        };
+        Self {
+            hudr_config: paths::hudr_config_path(config_override),
+            cwd: std::env::current_dir().ok(),
+            agy_settings,
+            agy_shared_settings,
+            claude_settings: paths::claude_settings_path(),
+            claude_work_settings: home
+                .as_deref()
+                .map(|h| h.join(".claude-work").join("settings.json")),
+            codex_config: paths::codex_config_path(None),
+            hrdr_config: paths::hrdr_config_path(),
+        }
+    }
+}
+
+/// Run `hudr doctor` against the live environment. Returns `Ok(true)` if no
+/// fatal configuration error was found, or `Ok(false)` if `hudr` config itself
+/// is invalid.
+pub fn run_doctor(config_override: Option<&Path>, out: &mut impl Write) -> io::Result<bool> {
+    let resolved = DoctorPaths::from_env(config_override);
+    run_doctor_with(&resolved, out)
+}
+
+/// Pure, sandbox-testable implementation of `hudr doctor`.
+pub fn run_doctor_with(paths: &DoctorPaths, out: &mut impl Write) -> io::Result<bool> {
+    writeln!(out, "hudr doctor")?;
+    writeln!(out)?;
+
+    // 1. Config
+    let (cfg, config_ok) = match Config::load_from(paths.hudr_config.as_deref()) {
+        Ok((cfg, ConfigSource::File(p))) => {
+            writeln!(out, "config: {} (found, valid)", p.display())?;
+            (cfg, true)
+        }
+        Ok((cfg, ConfigSource::Defaults)) => {
+            let label = paths
+                .hudr_config
+                .as_deref()
+                .map(|p| p.display().to_string())
+                .unwrap_or_else(|| "<unresolved>".to_string());
+            writeln!(out, "config: {label} (not found, using defaults)")?;
+            (cfg, true)
+        }
+        Err(err) => {
+            writeln!(out, "config: ERROR: {err}")?;
+            (Config::default(), false)
+        }
+    };
+    writeln!(
+        out,
+        "  theme={:?} color={:?} icons={:?}",
+        cfg.theme, cfg.color, cfg.icons
+    )?;
+
+    // 2. Git discovery timing
+    writeln!(out)?;
+    if let Some(cwd) = paths.cwd.as_deref() {
+        let start = Instant::now();
+        let info = git::resolve(
+            cwd,
+            GitOptions {
+                detached: DetachedMode::TagOrSha,
+                show_state: true,
+            },
+        );
+        let elapsed_us = start.elapsed().as_micros();
+        match info {
+            Some(g) => {
+                let head = match g.head {
+                    GitHead::Branch(b) => format!("branch '{b}'"),
+                    GitHead::Ref(r) => format!("ref '{r}'"),
+                    GitHead::Detached {
+                        short_sha,
+                        tag: Some(t),
+                    } => format!("detached {short_sha} (tag {t})"),
+                    GitHead::Detached {
+                        short_sha,
+                        tag: None,
+                    } => format!("detached {short_sha}"),
+                };
+                let wt = g
+                    .worktree
+                    .as_deref()
+                    .map(|name| format!(" [worktree: {name}]"))
+                    .unwrap_or_default();
+                let state = g
+                    .state
+                    .map(|s| format!(" [{}]", s.as_str()))
+                    .unwrap_or_default();
+                writeln!(out, "git: {head}{wt}{state} ({elapsed_us} us)")?;
+            }
+            None => {
+                writeln!(
+                    out,
+                    "git: not inside a git repository ({}, {elapsed_us} us)",
+                    cwd.display()
+                )?;
+            }
+        }
+    } else {
+        writeln!(out, "git: unavailable (could not determine cwd)")?;
+    }
+
+    // 3. Harnesses (read-only, never prints secrets or emails)
+    writeln!(out)?;
+    writeln!(out, "harnesses:")?;
+    inspect_json_statusline("antigravity (settings)", paths.agy_settings.as_deref(), out)?;
+    inspect_json_statusline(
+        "antigravity (shared-settings)",
+        paths.agy_shared_settings.as_deref(),
+        out,
+    )?;
+    inspect_json_statusline("claude", paths.claude_settings.as_deref(), out)?;
+    if let Some(work) = paths.claude_work_settings.as_deref()
+        && work.exists()
+    {
+        inspect_json_statusline("claude-work", Some(work), out)?;
+    }
+    inspect_codex(&cfg, paths.codex_config.as_deref(), out)?;
+    inspect_file_presence("hrdr", paths.hrdr_config.as_deref(), out)?;
+
+    Ok(config_ok)
+}
+
+fn inspect_json_statusline(
+    label: &str,
+    path: Option<&Path>,
+    out: &mut impl Write,
+) -> io::Result<()> {
+    let Some(p) = path else {
+        return writeln!(out, "  {label}: unresolved");
+    };
+    let file = match File::open(p) {
+        Ok(f) => f,
+        Err(err) if err.kind() == io::ErrorKind::NotFound => {
+            return writeln!(out, "  {label}: {} (not found)", p.display());
+        }
+        Err(err) => {
+            return writeln!(out, "  {label}: {} (unreadable: {err})", p.display());
+        }
+    };
+    let mut raw = String::new();
+    if file
+        .take(MAX_CONFIG_BYTES + 1)
+        .read_to_string(&mut raw)
+        .is_err()
+    {
+        return writeln!(out, "  {label}: {} (unreadable)", p.display());
+    }
+    if raw.len() as u64 > MAX_CONFIG_BYTES {
+        return writeln!(
+            out,
+            "  {label}: {} (exceeds {} bytes)",
+            p.display(),
+            MAX_CONFIG_BYTES
+        );
+    }
+    let status = match serde_json::from_str::<serde_json::Value>(&raw) {
+        Ok(val) => {
+            let sl = val.get("statusLine").or_else(|| val.get("status_line"));
+            match sl {
+                Some(v) if json_mentions_hudr(v) => "found, statusLine references hudr",
+                Some(_) => "found, statusLine configured (non-hudr)",
+                None => "found, no statusLine configured",
+            }
+        }
+        Err(_) => "found, invalid JSON",
+    };
+    writeln!(out, "  {label}: {} ({status})", p.display())
+}
+
+fn json_mentions_hudr(v: &serde_json::Value) -> bool {
+    match v {
+        serde_json::Value::String(s) => s.contains("hudr"),
+        serde_json::Value::Object(map) => map.values().any(json_mentions_hudr),
+        serde_json::Value::Array(arr) => arr.iter().any(json_mentions_hudr),
+        _ => false,
+    }
+}
+
+fn inspect_codex(cfg: &Config, path: Option<&Path>, out: &mut impl Write) -> io::Result<()> {
+    let Some(p) = path else {
+        return writeln!(out, "  codex: unresolved");
+    };
+    let spec = codex::build_codex_status_line(cfg);
+    match codex::load_codex_document(p) {
+        Ok((_, false)) => {
+            writeln!(out, "  codex: {} (not found)", p.display())?;
+        }
+        Ok((doc, true)) => match codex::check_document(&doc, &spec) {
+            Ok(()) => writeln!(out, "  codex: {} (in sync)", p.display())?,
+            Err(reason) => writeln!(out, "  codex: {} (drifted: {reason})", p.display())?,
+        },
+        Err(err) => {
+            writeln!(out, "  codex: {} (error: {err})", p.display())?;
+        }
+    }
+    writeln!(
+        out,
+        "    note: shell -c 'tui.status_line=...' flags override config.toml at runtime"
+    )?;
+    if !spec.omitted.is_empty() {
+        let names: Vec<&'static str> = spec.omitted.iter().map(|s| s.as_str()).collect();
+        writeln!(
+            out,
+            "    note: segments with no Codex equivalent omitted: {}",
+            names.join(", ")
+        )?;
+    }
+    Ok(())
+}
+
+fn inspect_file_presence(label: &str, path: Option<&Path>, out: &mut impl Write) -> io::Result<()> {
+    let Some(p) = path else {
+        return writeln!(out, "  {label}: unresolved");
+    };
+    if p.exists() {
+        writeln!(out, "  {label}: {} (found)", p.display())
+    } else {
+        writeln!(out, "  {label}: {} (not found)", p.display())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+
+    #[test]
+    fn doctor_reports_shared_settings_claude_work_and_codex_sync_state() {
+        let tmp = tempfile::tempdir().unwrap();
+        let agy_shared = tmp.path().join("shared-settings.json");
+        fs::write(
+            &agy_shared,
+            r#"{"statusLine":{"command":"hudr"},"email":"secret@example.com"}"#,
+        )
+        .unwrap();
+
+        let claude_work = tmp.path().join("claude-work-settings.json");
+        fs::write(
+            &claude_work,
+            r#"{"statusLine":{"type":"command","command":"hudr"}}"#,
+        )
+        .unwrap();
+
+        let codex_cfg = tmp.path().join("codex-config.toml");
+        fs::write(&codex_cfg, "[tui]\nstatus_line = [\"model\"]\n").unwrap();
+
+        let paths = DoctorPaths {
+            hudr_config: Some(tmp.path().join("missing-hudr.toml")),
+            cwd: Some(tmp.path().to_path_buf()),
+            agy_settings: Some(tmp.path().join("missing-settings.json")),
+            agy_shared_settings: Some(agy_shared),
+            claude_settings: Some(tmp.path().join("missing-claude.json")),
+            claude_work_settings: Some(claude_work),
+            codex_config: Some(codex_cfg),
+            hrdr_config: Some(tmp.path().join("missing-hrdr.toml")),
+        };
+
+        let mut out = Vec::new();
+        let ok = run_doctor_with(&paths, &mut out).unwrap();
+        assert!(ok);
+        let text = String::from_utf8(out).unwrap();
+        assert!(text.contains("using defaults"));
+        assert!(text.contains("antigravity (shared-settings)"));
+        assert!(text.contains("statusLine references hudr"));
+        assert!(text.contains("claude-work"));
+        assert!(text.contains("drifted:"));
+        assert!(text.contains("omitted: subagents"));
+        assert!(!text.contains("secret@example.com"));
+    }
+
+    #[test]
+    fn doctor_returns_false_on_invalid_hudr_config_and_reports_malformed_codex() {
+        let tmp = tempfile::tempdir().unwrap();
+        let bad_hudr = tmp.path().join("hudr.toml");
+        fs::write(&bad_hudr, "theme = [invalid\n").unwrap();
+
+        let bad_codex = tmp.path().join("codex.toml");
+        fs::write(&bad_codex, "[tui\nstatus_line = broken\n").unwrap();
+
+        let paths = DoctorPaths {
+            hudr_config: Some(bad_hudr),
+            cwd: Some(tmp.path().to_path_buf()),
+            codex_config: Some(bad_codex),
+            ..DoctorPaths::default()
+        };
+
+        let mut out = Vec::new();
+        let ok = run_doctor_with(&paths, &mut out).unwrap();
+        assert!(!ok, "invalid hudr config should return Ok(false)");
+        let text = String::from_utf8(out).unwrap();
+        assert!(text.contains("config: ERROR:"));
+        assert!(text.contains("codex:") && text.contains("error:"));
+    }
+}

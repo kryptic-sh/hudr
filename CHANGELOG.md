@@ -27,5 +27,10 @@ and this project adheres to
   gauge with `hrdr` compaction threshold support (`src/segments.rs`), and
   width-aware ANSI renderer with priority dropping, truncation, and wrapping
   (`src/render.rs`).
+- Codex CLI `[tui].status_line` surgical `toml_edit` sync (`hudr codex sync`
+  with `--dry-run`, `--check`, and atomic sibling rename, plus
+  `hudr codex print [--flags]`), built-in sample renderer (`hudr preview`), and
+  read-only diagnostic checker (`hudr doctor`) inspecting Antigravity
+  `shared-settings.json`, Claude / `~/.claude-work`, Codex, and `hrdr`.
 
 [Unreleased]: https://github.com/kryptic-sh/hudr/commits/main

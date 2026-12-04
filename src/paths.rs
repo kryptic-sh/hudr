@@ -129,6 +129,16 @@ pub fn agy_settings_paths() -> Option<(PathBuf, PathBuf)> {
     resolve_agy_settings_with(|k| std::env::var_os(k), cfg!(windows), std::env::home_dir)
 }
 
+/// Resolve `hrdr`'s `config.toml` path (`$XDG_CONFIG_HOME/hrdr/config.toml`
+/// when absolute, else `<home>/.config/hrdr/config.toml`).
+pub fn hrdr_config_path() -> Option<PathBuf> {
+    if let Some(xdg) = absolute_env_path(std::env::var_os("XDG_CONFIG_HOME")) {
+        return Some(xdg.join("hrdr").join("config.toml"));
+    }
+    let home = home_dir()?;
+    Some(home.join(".config").join("hrdr").join("config.toml"))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -120,22 +120,82 @@ fn piped_json_exits_zero_for_zero_arg_and_flag_paths() {
 }
 
 #[test]
-fn planned_subcommands_fail_honestly_until_phase_04() {
-    for args in [
-        &["codex", "sync"][..],
-        &["codex", "print"][..],
-        &["preview"][..],
-        &["doctor"][..],
-    ] {
-        let out = hudr_cmd().args(args).output().unwrap();
-        assert!(
-            !out.status.success(),
-            "{args:?} should fail before Phase 04"
-        );
-        let stderr = String::from_utf8(out.stderr).unwrap();
-        assert!(
-            stderr.contains("not implemented yet"),
-            "expected honest stub message for {args:?}, got {stderr:?}"
-        );
-    }
+fn codex_preview_and_doctor_subcommands_run_cleanly_in_sandbox() {
+    let sandbox = tempfile::tempdir().unwrap();
+    let home = sandbox.path().join("home");
+    let xdg = sandbox.path().join("xdg");
+    let codex_dir = home.join(".codex");
+    std::fs::create_dir_all(&codex_dir).unwrap();
+    std::fs::create_dir_all(&xdg).unwrap();
+
+    let codex_cfg = codex_dir.join("config.toml");
+    std::fs::write(&codex_cfg, "# keep me\n[tui]\nstatus_line = [\"model\"]\n").unwrap();
+
+    let sandbox_cmd = || {
+        let mut cmd = hudr_cmd();
+        cmd.env("HOME", &home)
+            .env("USERPROFILE", &home)
+            .env("XDG_CONFIG_HOME", &xdg)
+            .env("CODEX_HOME", &codex_dir)
+            .env_remove("HUDR_CONFIG")
+            .env_remove("CLAUDE_CONFIG_DIR");
+        cmd
+    };
+
+    // codex print --flags
+    let print_out = sandbox_cmd()
+        .args(["codex", "print", "--flags"])
+        .output()
+        .unwrap();
+    assert!(print_out.status.success());
+    let flags = String::from_utf8(print_out.stdout).unwrap();
+    assert!(flags.contains("tui.status_line="));
+    assert!(flags.contains("model-with-reasoning"));
+
+    // codex sync --check fails before sync, succeeds after sync
+    let check_before = sandbox_cmd()
+        .args(["codex", "sync", "--check"])
+        .output()
+        .unwrap();
+    assert!(!check_before.status.success(), "expected drift before sync");
+
+    let sync_out = sandbox_cmd().args(["codex", "sync"]).output().unwrap();
+    assert!(
+        sync_out.status.success(),
+        "sync failed: {}",
+        String::from_utf8_lossy(&sync_out.stderr)
+    );
+
+    let check_after = sandbox_cmd()
+        .args(["codex", "sync", "--check"])
+        .output()
+        .unwrap();
+    assert!(
+        check_after.status.success(),
+        "expected clean check after sync: {}",
+        String::from_utf8_lossy(&check_after.stderr)
+    );
+    let synced = std::fs::read_to_string(&codex_cfg).unwrap();
+    assert!(synced.contains("# keep me"));
+
+    // preview
+    let preview_out = sandbox_cmd()
+        .args(["preview", "--color", "never", "--icons", "ascii"])
+        .output()
+        .unwrap();
+    assert!(preview_out.status.success());
+    let preview_text = String::from_utf8(preview_out.stdout).unwrap();
+    assert!(preview_text.contains("[Antigravity CLI (normal)]"));
+    assert!(!preview_text.contains("\x1b["));
+
+    // doctor
+    let doctor_out = sandbox_cmd().arg("doctor").output().unwrap();
+    assert!(
+        doctor_out.status.success(),
+        "doctor failed: {}",
+        String::from_utf8_lossy(&doctor_out.stderr)
+    );
+    let doctor_text = String::from_utf8(doctor_out.stdout).unwrap();
+    assert!(doctor_text.contains("hudr doctor"));
+    assert!(doctor_text.contains("in sync"));
 }

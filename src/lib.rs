@@ -6,10 +6,13 @@ use std::fmt;
 use std::io::{self, Read, Write};
 
 pub mod cli;
+pub mod codex;
 pub mod config;
+pub mod doctor;
 pub mod format;
 pub mod git;
 pub mod paths;
+pub mod preview;
 pub mod render;
 pub mod segments;
 pub mod state;
