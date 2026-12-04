@@ -20,5 +20,12 @@ and this project adheres to
   linked worktrees/`commondir`, `packed-refs` peeled tags, `reftable` `.invalid`
   guard), `u128`-backed `k`/`m`/`b` token formatting, and C0/C1/BiDi escape
   sanitization (`src/format.rs`).
+- TOML configuration with partial-override default preservation
+  (`src/config.rs`), TokyoNight/Classic/Catppuccin/Nord palettes with
+  24-bit/256/`$NO_COLOR` color resolution and Nerd/Unicode/ASCII/none icon sets
+  (`src/theme.rs`), all 16 built-in segments including two-run context usage
+  gauge with `hrdr` compaction threshold support (`src/segments.rs`), and
+  width-aware ANSI renderer with priority dropping, truncation, and wrapping
+  (`src/render.rs`).
 
 [Unreleased]: https://github.com/kryptic-sh/hudr/commits/main

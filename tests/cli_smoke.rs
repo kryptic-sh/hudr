@@ -70,7 +70,14 @@ fn man_flag_generates_roff_page() {
 
 #[test]
 fn piped_json_exits_zero_for_zero_arg_and_flag_paths() {
-    for args in [&[][..], &["--width", "80", "--color", "never"][..]] {
+    let empty_cfg = tempfile::tempdir().unwrap();
+    let cfg_path = empty_cfg.path().join("nonexistent.toml");
+    let cfg_str = cfg_path.to_str().unwrap();
+
+    for args in [
+        &["--config", cfg_str, "--color", "never"][..],
+        &["--config", cfg_str, "--width", "80", "--color", "never"][..],
+    ] {
         let mut child = hudr_cmd()
             .args(args)
             .stdin(Stdio::piped())
@@ -85,11 +92,31 @@ fn piped_json_exits_zero_for_zero_arg_and_flag_paths() {
             "args {args:?} failed: {}",
             String::from_utf8_lossy(&out.stderr)
         );
-        assert_eq!(
-            out.stdout, b"\n",
-            "expected Phase 01 blank status line for {args:?}"
-        );
+        assert_eq!(out.stdout, b"\n", "expected blank line for empty JSON");
     }
+
+    let payload = br#"{"product":"antigravity","workspace":{"current_dir":"/tmp/hudr"},"model":{"display_name":"Gemini 4 Neon (High)","effort":"high"},"context_window":{"total_input_tokens":12400,"total_output_tokens":900,"context_window_size":1048576,"used_percentage":10.0,"current_usage":{"input_tokens":104858}}}"#;
+    let mut child = hudr_cmd()
+        .args(["--config", cfg_str, "--color", "never", "--icons", "ascii"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    child.stdin.as_mut().unwrap().write_all(payload).unwrap();
+    let out = child.wait_with_output().unwrap();
+    assert!(
+        out.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let rendered = String::from_utf8(out.stdout).unwrap();
+    assert!(!rendered.contains("\x1b["), "expected plain output");
+    assert!(rendered.contains("dir:hudr"), "got {rendered:?}");
+    assert!(rendered.contains("in:12.4k"), "got {rendered:?}");
+    assert!(rendered.contains("104.9k/1m (10%)"), "got {rendered:?}");
+    assert!(rendered.contains("mdl:Gemini 4 Neon"), "got {rendered:?}");
+    assert!(rendered.contains("eff:high"), "got {rendered:?}");
 }
 
 #[test]

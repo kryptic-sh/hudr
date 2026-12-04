@@ -17,7 +17,7 @@ fn run_render(args: &RenderArgs) -> ExitCode {
     }
 
     let mut stdout = io::stdout().lock();
-    if let Err(err) = hudr::run_render_scaffold(stdin.lock(), &mut stdout, args) {
+    if let Err(err) = hudr::run_render_from_reader(stdin.lock(), &mut stdout, args) {
         let _ = writeln!(io::stderr(), "hudr: {err}");
         return ExitCode::FAILURE;
     }

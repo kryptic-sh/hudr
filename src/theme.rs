@@ -1,0 +1,618 @@
+//! Color palettes, ANSI 24-bit/256/$NO_COLOR resolution, and icon sets.
+
+use std::ffi::OsString;
+use std::fmt;
+
+use serde::Deserialize;
+
+/// A concrete terminal color.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Color {
+    Rgb(u8, u8, u8),
+    Ansi256(u8),
+    Reset,
+}
+
+impl Color {
+    pub const fn rgb(r: u8, g: u8, b: u8) -> Self {
+        Self::Rgb(r, g, b)
+    }
+
+    pub const fn ansi256(idx: u8) -> Self {
+        Self::Ansi256(idx)
+    }
+}
+
+/// Foreground, background, and text modifiers for a rendered run.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub struct Style {
+    pub fg: Option<Color>,
+    pub bg: Option<Color>,
+    pub bold: bool,
+}
+
+impl Style {
+    pub const fn fg(color: Color) -> Self {
+        Self {
+            fg: match color {
+                Color::Reset => None,
+                other => Some(other),
+            },
+            bg: None,
+            bold: false,
+        }
+    }
+
+    pub const fn fg_bg(fg: Color, bg: Color, bold: bool) -> Self {
+        Self {
+            fg: match fg {
+                Color::Reset => None,
+                other => Some(other),
+            },
+            bg: match bg {
+                Color::Reset => None,
+                other => Some(other),
+            },
+            bold,
+        }
+    }
+}
+
+/// Configured color emission policy.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ColorMode {
+    #[default]
+    Auto,
+    Always,
+    #[serde(rename = "256")]
+    Ansi256,
+    Never,
+}
+
+/// Effective color depth after inspecting environment variables (`$NO_COLOR`,
+/// `$COLORTERM`, `$WT_SESSION`, `$TERM`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ResolvedColorMode {
+    TrueColor,
+    Ansi256,
+    None,
+}
+
+/// Resolve effective color depth using the live process environment.
+pub fn resolve_color_mode(mode: ColorMode) -> ResolvedColorMode {
+    resolve_color_mode_with(mode, |k| std::env::var_os(k))
+}
+
+/// Pure testable color-mode resolver.
+pub fn resolve_color_mode_with(
+    mode: ColorMode,
+    env: impl Fn(&str) -> Option<OsString>,
+) -> ResolvedColorMode {
+    match mode {
+        ColorMode::Never => ResolvedColorMode::None,
+        ColorMode::Always => ResolvedColorMode::TrueColor,
+        ColorMode::Ansi256 => ResolvedColorMode::Ansi256,
+        ColorMode::Auto => {
+            if env("NO_COLOR").is_some_and(|v| !v.is_empty()) {
+                return ResolvedColorMode::None;
+            }
+            let term = env("TERM")
+                .and_then(|v| v.into_string().ok())
+                .unwrap_or_default();
+            if term.eq_ignore_ascii_case("dumb") {
+                return ResolvedColorMode::None;
+            }
+            let colorterm = env("COLORTERM")
+                .and_then(|v| v.into_string().ok())
+                .unwrap_or_default();
+            if colorterm.eq_ignore_ascii_case("truecolor")
+                || colorterm.eq_ignore_ascii_case("24bit")
+                || env("WT_SESSION").is_some_and(|v| !v.is_empty())
+            {
+                return ResolvedColorMode::TrueColor;
+            }
+            let term_lower = term.to_ascii_lowercase();
+            if term_lower.contains("truecolor")
+                || term_lower.contains("24bit")
+                || term_lower.contains("kitty")
+                || term_lower.contains("alacritty")
+                || term_lower.contains("wezterm")
+                || term_lower.contains("ghostty")
+            {
+                ResolvedColorMode::TrueColor
+            } else {
+                ResolvedColorMode::Ansi256
+            }
+        }
+    }
+}
+
+/// Quantize a 24-bit RGB color to the nearest xterm 256-color index (6x6x6
+/// color cube `16..=231` or 24-step grayscale ramp `232..=255`).
+pub fn rgb_to_ansi256(r: u8, g: u8, b: u8) -> u8 {
+    const CUBE: [u8; 6] = [0x00, 0x5f, 0x87, 0xaf, 0xd7, 0xff];
+
+    fn nearest_cube(v: u8) -> usize {
+        let mut best = 0usize;
+        let mut best_dist = u16::MAX;
+        for (i, &c) in CUBE.iter().enumerate() {
+            let d = v.abs_diff(c) as u16;
+            if d < best_dist {
+                best_dist = d;
+                best = i;
+            }
+        }
+        best
+    }
+
+    let ri = nearest_cube(r);
+    let gi = nearest_cube(g);
+    let bi = nearest_cube(b);
+    let cube_idx = 16 + 36 * ri as u8 + 6 * gi as u8 + bi as u8;
+    let cube_dist = sq_dist(r, g, b, CUBE[ri], CUBE[gi], CUBE[bi]);
+
+    let avg = ((r as u16 + g as u16 + b as u16) / 3) as u8;
+    let gray_step = if avg < 8 {
+        0u8
+    } else if avg > 238 {
+        23u8
+    } else {
+        (avg - 8 + 5) / 10
+    };
+    let gray_val = 8 + gray_step * 10;
+    let gray_dist = sq_dist(r, g, b, gray_val, gray_val, gray_val);
+
+    if gray_dist < cube_dist {
+        232 + gray_step
+    } else {
+        cube_idx
+    }
+}
+
+fn sq_dist(r1: u8, g1: u8, b1: u8, r2: u8, g2: u8, b2: u8) -> u32 {
+    let dr = r1.abs_diff(r2) as u32;
+    let dg = g1.abs_diff(g2) as u32;
+    let db = b1.abs_diff(b2) as u32;
+    dr * dr + dg * dg + db * db
+}
+
+/// Built-in color theme presets.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum ThemePreset {
+    #[default]
+    Tokyonight,
+    TokyonightStorm,
+    Classic,
+    CatppuccinMocha,
+    Nord,
+}
+
+/// User-facing color value accepted in TOML (`"#7aa2f7"`, `75`, `"ansi256:75"`,
+/// `"none"`, or named palette tokens).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ColorSpec {
+    Hex(String),
+    Index(u8),
+}
+
+impl<'de> Deserialize<'de> for ColorSpec {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        struct Visitor;
+
+        impl serde::de::Visitor<'_> for Visitor {
+            type Value = ColorSpec;
+
+            fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+                f.write_str("a #rrggbb hex string, named color, or 0..=255 ANSI-256 index")
+            }
+
+            fn visit_u64<E: serde::de::Error>(self, v: u64) -> Result<Self::Value, E> {
+                u8::try_from(v)
+                    .map(ColorSpec::Index)
+                    .map_err(|_| E::custom(format!("ANSI-256 color index {v} out of 0..=255")))
+            }
+
+            fn visit_i64<E: serde::de::Error>(self, v: i64) -> Result<Self::Value, E> {
+                u8::try_from(v)
+                    .map(ColorSpec::Index)
+                    .map_err(|_| E::custom(format!("ANSI-256 color index {v} out of 0..=255")))
+            }
+
+            fn visit_str<E: serde::de::Error>(self, s: &str) -> Result<Self::Value, E> {
+                Ok(ColorSpec::Hex(s.to_string()))
+            }
+        }
+
+        deserializer.deserialize_any(Visitor)
+    }
+}
+
+impl ColorSpec {
+    /// Parse this spec into a concrete [`Color`].
+    pub fn resolve(&self, base: &Palette) -> Result<Color, String> {
+        match self {
+            Self::Index(n) => Ok(Color::Ansi256(*n)),
+            Self::Hex(raw) => parse_color_str(raw, base),
+        }
+    }
+}
+
+fn parse_color_str(raw: &str, base: &Palette) -> Result<Color, String> {
+    let s = raw.trim();
+    if let Some(hex) = s.strip_prefix('#') {
+        if hex.len() != 6 || !hex.bytes().all(|b| b.is_ascii_hexdigit()) {
+            return Err(format!("invalid hex color '{raw}' (expected #rrggbb)"));
+        }
+        let r = u8::from_str_radix(&hex[0..2], 16).map_err(|e| e.to_string())?;
+        let g = u8::from_str_radix(&hex[2..4], 16).map_err(|e| e.to_string())?;
+        let b = u8::from_str_radix(&hex[4..6], 16).map_err(|e| e.to_string())?;
+        return Ok(Color::Rgb(r, g, b));
+    }
+
+    if let Some(rest) = s.strip_prefix("ansi256:") {
+        let idx = rest
+            .trim()
+            .parse::<u8>()
+            .map_err(|_| format!("invalid ansi256 index in '{raw}'"))?;
+        return Ok(Color::Ansi256(idx));
+    }
+
+    if let Ok(idx) = s.parse::<u8>() {
+        return Ok(Color::Ansi256(idx));
+    }
+
+    match s.to_ascii_lowercase().as_str() {
+        "none" | "reset" | "default" => Ok(Color::Reset),
+        "blue" => Ok(base.dir),
+        "purple" | "magenta" => Ok(base.git),
+        "cyan" => Ok(base.tokens_in),
+        "pink" => Ok(base.tokens_out),
+        "green" => Ok(base.model),
+        "red" => Ok(base.effort),
+        "yellow" | "orange" => Ok(base.tasks),
+        "dim" | "grey" | "gray" => Ok(base.separator),
+        "fg" => Ok(base.session),
+        "bg" => Ok(base.context_empty_bg),
+        _ => Err(format!(
+            "unrecognized color '{raw}' (expected #rrggbb, ansi256:N, 0..=255, or named color)"
+        )),
+    }
+}
+
+/// Complete resolved color palette for all statusline roles.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Palette {
+    pub dir: Color,
+    pub git: Color,
+    pub tokens_in: Color,
+    pub tokens_out: Color,
+    pub context_filled_bg: Color,
+    pub context_filled_fg: Color,
+    pub context_warn_bg: Color,
+    pub context_warn_fg: Color,
+    pub context_critical_bg: Color,
+    pub context_critical_fg: Color,
+    pub context_empty_bg: Color,
+    pub context_empty_fg: Color,
+    pub model: Color,
+    pub provider: Color,
+    pub effort: Color,
+    pub subagents: Color,
+    pub tasks: Color,
+    pub quota_ok: Color,
+    pub quota_warn: Color,
+    pub quota_critical: Color,
+    pub cost: Color,
+    pub session: Color,
+    pub sandbox: Color,
+    pub vim: Color,
+    pub mode: Color,
+    pub ttft: Color,
+    pub separator: Color,
+}
+
+impl Palette {
+    pub const fn for_preset(preset: ThemePreset) -> Self {
+        match preset {
+            ThemePreset::Tokyonight => Self {
+                dir: Color::rgb(0x7a, 0xa2, 0xf7),
+                git: Color::rgb(0xbb, 0x9a, 0xf7),
+                tokens_in: Color::rgb(0x7d, 0xcf, 0xff),
+                tokens_out: Color::rgb(0xf5, 0xaa, 0xe2),
+                context_filled_bg: Color::rgb(0x1d, 0x59, 0x6b),
+                context_filled_fg: Color::rgb(0xe6, 0xed, 0xf3),
+                context_warn_bg: Color::rgb(0xe0, 0xaf, 0x68),
+                context_warn_fg: Color::rgb(0x16, 0x16, 0x1e),
+                context_critical_bg: Color::rgb(0xf7, 0x76, 0x8e),
+                context_critical_fg: Color::rgb(0x16, 0x16, 0x1e),
+                context_empty_bg: Color::rgb(0x29, 0x2e, 0x42),
+                context_empty_fg: Color::rgb(0xa9, 0xb1, 0xd6),
+                model: Color::rgb(0x9e, 0xce, 0x6a),
+                provider: Color::rgb(0x73, 0x7a, 0xa2),
+                effort: Color::rgb(0xf7, 0x76, 0x8e),
+                subagents: Color::rgb(0x7d, 0xcf, 0xff),
+                tasks: Color::rgb(0xe0, 0xaf, 0x68),
+                quota_ok: Color::rgb(0x9e, 0xce, 0x6a),
+                quota_warn: Color::rgb(0xe0, 0xaf, 0x68),
+                quota_critical: Color::rgb(0xf7, 0x76, 0x8e),
+                cost: Color::rgb(0xe0, 0xaf, 0x68),
+                session: Color::rgb(0xa9, 0xb1, 0xd6),
+                sandbox: Color::rgb(0xbb, 0x9a, 0xf7),
+                vim: Color::rgb(0x9e, 0xce, 0x6a),
+                mode: Color::rgb(0xbb, 0x9a, 0xf7),
+                ttft: Color::rgb(0x73, 0x7a, 0xa2),
+                separator: Color::rgb(0x56, 0x5f, 0x89),
+            },
+            ThemePreset::TokyonightStorm => Self {
+                context_empty_bg: Color::rgb(0x2e, 0x34, 0x4e),
+                separator: Color::rgb(0x63, 0x6d, 0xa6),
+                ..Self::for_preset(ThemePreset::Tokyonight)
+            },
+            ThemePreset::Classic => Self {
+                dir: Color::ansi256(75),
+                git: Color::ansi256(141),
+                tokens_in: Color::ansi256(117),
+                tokens_out: Color::ansi256(213),
+                context_filled_bg: Color::ansi256(30),
+                context_filled_fg: Color::ansi256(255),
+                context_warn_bg: Color::ansi256(214),
+                context_warn_fg: Color::ansi256(16),
+                context_critical_bg: Color::ansi256(204),
+                context_critical_fg: Color::ansi256(16),
+                context_empty_bg: Color::ansi256(236),
+                context_empty_fg: Color::ansi256(250),
+                model: Color::ansi256(83),
+                provider: Color::ansi256(244),
+                effort: Color::ansi256(204),
+                subagents: Color::ansi256(117),
+                tasks: Color::ansi256(214),
+                quota_ok: Color::ansi256(83),
+                quota_warn: Color::ansi256(214),
+                quota_critical: Color::ansi256(204),
+                cost: Color::ansi256(214),
+                session: Color::ansi256(250),
+                sandbox: Color::ansi256(141),
+                vim: Color::ansi256(83),
+                mode: Color::ansi256(141),
+                ttft: Color::ansi256(244),
+                separator: Color::ansi256(244),
+            },
+            ThemePreset::CatppuccinMocha => Self {
+                dir: Color::rgb(0x89, 0xb4, 0xfa),
+                git: Color::rgb(0xcb, 0xa6, 0xf7),
+                tokens_in: Color::rgb(0x89, 0xdc, 0xeb),
+                tokens_out: Color::rgb(0xf5, 0xc2, 0xe7),
+                context_filled_bg: Color::rgb(0x1e, 0x66, 0x6f),
+                context_filled_fg: Color::rgb(0xcd, 0xd6, 0xf4),
+                context_warn_bg: Color::rgb(0xf9, 0xe2, 0xaf),
+                context_warn_fg: Color::rgb(0x11, 0x11, 0x1b),
+                context_critical_bg: Color::rgb(0xf3, 0x8b, 0xa8),
+                context_critical_fg: Color::rgb(0x11, 0x11, 0x1b),
+                context_empty_bg: Color::rgb(0x31, 0x32, 0x44),
+                context_empty_fg: Color::rgb(0xba, 0xc2, 0xde),
+                model: Color::rgb(0xa6, 0xe3, 0xa1),
+                provider: Color::rgb(0x6c, 0x70, 0x86),
+                effort: Color::rgb(0xf3, 0x8b, 0xa8),
+                subagents: Color::rgb(0x89, 0xdc, 0xeb),
+                tasks: Color::rgb(0xf9, 0xe2, 0xaf),
+                quota_ok: Color::rgb(0xa6, 0xe3, 0xa1),
+                quota_warn: Color::rgb(0xf9, 0xe2, 0xaf),
+                quota_critical: Color::rgb(0xf3, 0x8b, 0xa8),
+                cost: Color::rgb(0xf9, 0xe2, 0xaf),
+                session: Color::rgb(0xba, 0xc2, 0xde),
+                sandbox: Color::rgb(0xcb, 0xa6, 0xf7),
+                vim: Color::rgb(0xa6, 0xe3, 0xa1),
+                mode: Color::rgb(0xcb, 0xa6, 0xf7),
+                ttft: Color::rgb(0x6c, 0x70, 0x86),
+                separator: Color::rgb(0x58, 0x5b, 0x70),
+            },
+            ThemePreset::Nord => Self {
+                dir: Color::rgb(0x81, 0xa1, 0xc1),
+                git: Color::rgb(0xb4, 0x8e, 0xad),
+                tokens_in: Color::rgb(0x88, 0xc0, 0xd0),
+                tokens_out: Color::rgb(0xd0, 0x87, 0x70),
+                context_filled_bg: Color::rgb(0x3b, 0x62, 0x70),
+                context_filled_fg: Color::rgb(0xec, 0xef, 0xf4),
+                context_warn_bg: Color::rgb(0xeb, 0xcb, 0x8b),
+                context_warn_fg: Color::rgb(0x2e, 0x34, 0x40),
+                context_critical_bg: Color::rgb(0xbf, 0x61, 0x6a),
+                context_critical_fg: Color::rgb(0xec, 0xef, 0xf4),
+                context_empty_bg: Color::rgb(0x3b, 0x42, 0x52),
+                context_empty_fg: Color::rgb(0xd8, 0xde, 0xe9),
+                model: Color::rgb(0xa3, 0xbe, 0x8c),
+                provider: Color::rgb(0x61, 0x6e, 0x88),
+                effort: Color::rgb(0xbf, 0x61, 0x6a),
+                subagents: Color::rgb(0x88, 0xc0, 0xd0),
+                tasks: Color::rgb(0xeb, 0xcb, 0x8b),
+                quota_ok: Color::rgb(0xa3, 0xbe, 0x8c),
+                quota_warn: Color::rgb(0xeb, 0xcb, 0x8b),
+                quota_critical: Color::rgb(0xbf, 0x61, 0x6a),
+                cost: Color::rgb(0xeb, 0xcb, 0x8b),
+                session: Color::rgb(0xd8, 0xde, 0xe9),
+                sandbox: Color::rgb(0xb4, 0x8e, 0xad),
+                vim: Color::rgb(0xa3, 0xbe, 0x8c),
+                mode: Color::rgb(0xb4, 0x8e, 0xad),
+                ttft: Color::rgb(0x61, 0x6e, 0x88),
+                separator: Color::rgb(0x4c, 0x56, 0x6a),
+            },
+        }
+    }
+}
+
+/// Icon glyph preset mode.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum IconMode {
+    #[default]
+    Nerd,
+    Unicode,
+    Ascii,
+    None,
+}
+
+/// Default icon strings for every built-in segment under a chosen [`IconMode`].
+#[derive(Debug, Clone, Copy)]
+pub struct IconSet {
+    pub dir: &'static str,
+    pub git: &'static str,
+    pub tokens_in: &'static str,
+    pub tokens_out: &'static str,
+    pub model: &'static str,
+    pub effort: &'static str,
+    pub subagents: &'static str,
+    pub tasks: &'static str,
+    pub quota: &'static str,
+    pub cost: &'static str,
+    pub session: &'static str,
+    pub sandbox: &'static str,
+    pub vim: &'static str,
+    pub mode: &'static str,
+    pub ttft: &'static str,
+}
+
+impl IconSet {
+    pub const fn for_mode(mode: IconMode) -> Self {
+        match mode {
+            IconMode::Nerd => Self {
+                dir: "\u{f15b}",
+                git: "\u{e0a0}",
+                tokens_in: "\u{f062}",
+                tokens_out: "\u{f063}",
+                model: "\u{f525}",
+                effort: "\u{f0e7}",
+                subagents: "\u{f06a9}",
+                tasks: "\u{f013}",
+                quota: "\u{f04c5}",
+                cost: "$",
+                session: "\u{f075}",
+                sandbox: "\u{f0483}",
+                vim: "\u{e62b}",
+                mode: "\u{f058e}",
+                ttft: "\u{f017}",
+            },
+            IconMode::Unicode => Self {
+                dir: "▪",
+                git: "⎇",
+                tokens_in: "↑",
+                tokens_out: "↓",
+                model: "●",
+                effort: "⚡",
+                subagents: "◎",
+                tasks: "⚙",
+                quota: "◔",
+                cost: "$",
+                session: "▸",
+                sandbox: "◈",
+                vim: "V",
+                mode: "◆",
+                ttft: "⏱",
+            },
+            IconMode::Ascii => Self {
+                dir: "dir:",
+                git: "git:",
+                tokens_in: "in:",
+                tokens_out: "out:",
+                model: "mdl:",
+                effort: "eff:",
+                subagents: "ag:",
+                tasks: "tsk:",
+                quota: "q:",
+                cost: "$",
+                session: "ses:",
+                sandbox: "sbx:",
+                vim: "vim:",
+                mode: "mode:",
+                ttft: "ttft:",
+            },
+            IconMode::None => Self {
+                dir: "",
+                git: "",
+                tokens_in: "",
+                tokens_out: "",
+                model: "",
+                effort: "",
+                subagents: "",
+                tasks: "",
+                quota: "",
+                cost: "",
+                session: "",
+                sandbox: "",
+                vim: "",
+                mode: "",
+                ttft: "",
+            },
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn env_from<'a>(pairs: &'a [(&'a str, &'a str)]) -> impl Fn(&str) -> Option<OsString> + 'a {
+        move |k| {
+            pairs
+                .iter()
+                .find(|(key, _)| *key == k)
+                .map(|(_, v)| OsString::from(v))
+        }
+    }
+
+    #[test]
+    fn no_color_and_dumb_term_disable_ansi_in_auto_mode() {
+        assert_eq!(
+            resolve_color_mode_with(ColorMode::Auto, env_from(&[("NO_COLOR", "1")])),
+            ResolvedColorMode::None
+        );
+        assert_eq!(
+            resolve_color_mode_with(ColorMode::Auto, env_from(&[("TERM", "dumb")])),
+            ResolvedColorMode::None
+        );
+        assert_eq!(
+            resolve_color_mode_with(ColorMode::Auto, env_from(&[("COLORTERM", "truecolor")])),
+            ResolvedColorMode::TrueColor
+        );
+        assert_eq!(
+            resolve_color_mode_with(ColorMode::Auto, env_from(&[("WT_SESSION", "guid")])),
+            ResolvedColorMode::TrueColor
+        );
+        assert_eq!(
+            resolve_color_mode_with(ColorMode::Auto, env_from(&[("TERM", "xterm-256color")])),
+            ResolvedColorMode::Ansi256
+        );
+    }
+
+    #[test]
+    fn color_spec_parses_hex_ansi256_and_names() {
+        let base = Palette::for_preset(ThemePreset::Tokyonight);
+        assert_eq!(
+            ColorSpec::Hex("#7aa2f7".into()).resolve(&base).unwrap(),
+            Color::rgb(0x7a, 0xa2, 0xf7)
+        );
+        assert_eq!(
+            ColorSpec::Index(75).resolve(&base).unwrap(),
+            Color::ansi256(75)
+        );
+        assert_eq!(
+            ColorSpec::Hex("ansi256:204".into()).resolve(&base).unwrap(),
+            Color::ansi256(204)
+        );
+        assert_eq!(
+            ColorSpec::Hex("blue".into()).resolve(&base).unwrap(),
+            base.dir
+        );
+        assert!(ColorSpec::Hex("#zzzzzz".into()).resolve(&base).is_err());
+    }
+
+    #[test]
+    fn rgb_to_ansi256_maps_black_white_and_primary_colors() {
+        assert_eq!(rgb_to_ansi256(0, 0, 0), 16);
+        assert_eq!(rgb_to_ansi256(255, 255, 255), 231);
+        assert_eq!(rgb_to_ansi256(0x87, 0xaf, 0xff), 111);
+    }
+}
