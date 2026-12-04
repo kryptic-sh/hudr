@@ -126,10 +126,10 @@ config file unless you ask. To customize, create `~/.config/hudr/config.toml`
 theme = "tokyonight" # tokyonight | tokyonight-storm | classic | catppuccin-mocha | nord
 color = "auto"       # auto | always | 256 | never
 icons = "nerd"       # nerd | unicode | ascii | none
+separator = " | "
 
 [layout]
 mode = "truncate"    # truncate | wrap
-separator = " | "
 left = ["dir", "git", "tokens_in", "tokens_out", "context", "model", "effort", "subagents", "tasks", "quota"]
 right = []
 
