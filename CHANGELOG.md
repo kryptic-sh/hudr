@@ -8,12 +8,13 @@ and this project adheres to
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-12-05
+
 ### Added
 
-- Initial `hudr` crate scaffold, cross-platform XDG and harness path resolution
-  (`src/paths.rs`), CLI surface (`--config`, `--width`, `--harness`, `--color`,
-  `--icons`, `--completions`, `--man`, and planned `codex`/`preview`/`doctor`
-  subcommands), and multi-OS CI checks.
+- Initial `hudr` crate and binary, cross-platform XDG and harness path
+  resolution (`src/paths.rs`), CLI surface (`--config`, `--width`, `--harness`,
+  `--color`, `--icons`, `--completions`, `--man`), and multi-OS CI checks.
 - Unified harness JSON ingestion (`src/state.rs` for Antigravity CLI, Claude
   Code with `settings.json` `effortLevel` fallback, `hrdr`, Codex CLI, and
   generic payloads), zero-fork disk `.git` resolution (`src/git.rs`: `HEAD`,
@@ -43,4 +44,5 @@ and this project adheres to
   tag-gated publish pipeline in `.github/workflows/ci.yml`, and installation and
   harness setup docs in `README.md`.
 
-[Unreleased]: https://github.com/kryptic-sh/hudr/commits/main
+[Unreleased]: https://github.com/kryptic-sh/hudr/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/kryptic-sh/hudr/releases/tag/v0.1.0
