@@ -9,8 +9,7 @@ Open decisions, post-MVP tasks, and declined alternatives live in the
 [backlog](../backlog.md).
 
 - 01 — Crate scaffold, CLI surface, and CI checks — done
-- [02 — Harness state, zero-fork git, and formatting](02-state-git-and-format.md)
-  — planned
+- 02 — Harness state, zero-fork git, and formatting — done
 - [03 — TOML config, TokyoNight theme, and ANSI renderer](03-config-theme-and-renderer.md)
   — planned
 - [04 — Codex status_line sync and diagnostic subcommands](04-codex-and-harness-setup.md)

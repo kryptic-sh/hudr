@@ -5,7 +5,10 @@
 use std::io::{self, Read, Write};
 
 pub mod cli;
+pub mod format;
+pub mod git;
 pub mod paths;
+pub mod state;
 
 /// Maximum bytes read from `stdin` on a render invocation (1 MiB).
 pub const MAX_STDIN_BYTES: u64 = 1024 * 1024;

@@ -14,5 +14,11 @@ and this project adheres to
   (`src/paths.rs`), CLI surface (`--config`, `--width`, `--harness`, `--color`,
   `--icons`, `--completions`, `--man`, and planned `codex`/`preview`/`doctor`
   subcommands), and multi-OS CI checks.
+- Unified harness JSON ingestion (`src/state.rs` for Antigravity CLI, Claude
+  Code with `settings.json` `effortLevel` fallback, `hrdr`, Codex CLI, and
+  generic payloads), zero-fork disk `.git` resolution (`src/git.rs`: `HEAD`,
+  linked worktrees/`commondir`, `packed-refs` peeled tags, `reftable` `.invalid`
+  guard), `u128`-backed `k`/`m`/`b` token formatting, and C0/C1/BiDi escape
+  sanitization (`src/format.rs`).
 
 [Unreleased]: https://github.com/kryptic-sh/hudr/commits/main
