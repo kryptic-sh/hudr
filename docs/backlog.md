@@ -36,35 +36,7 @@ hold shipped history).
 
 ## Post-MVP backlog
 
-### 1. Migrate `mxaddict/dotfiles` from `statusline-command.sh` to `hudr`
-
-Once `hudr` `v0.1.0` is released across Scoop (`kryptic-sh/scoop-bucket`),
-Homebrew (`kryptic-sh/homebrew-tap`), AUR (`hudr-bin`), and crates.io (`hudr`),
-update `~/Projects/mxaddict/dotfiles` (never editing `$HOME` copies directly,
-per `AGENTS.md` "Dotfiles"):
-
-- **`.krypt/deps.toml` (`group = "kryptic"`):** add `hudr-bin` (`pacman`),
-  `cargo:hudr` (`apt` and `dnf`), `kryptic-sh/tap/hudr` (`brew`), and
-  `kryptic-sh/hudr` (`scoop`).
-- **`.krypt/links.toml` & `.config/hudr/config.toml`:** add
-  `.config/hudr/config.toml` linked to `${XDG_CONFIG}/hudr/config.toml`, remove
-  the `[[link]]` entry for `.config/agents/statusline-command.sh`, and delete
-  `.config/agents/statusline-command.sh`.
-- **`.claude/settings.json` & `.gemini/antigravity-cli/shared-settings.json`:**
-  point `statusLine.command` directly at `hudr` (dropping the outer `sh` spawn).
-- **Codex integration (`.krypt.toml`, `.config/fish/config.fish`,
-  `Documents/PowerShell/Microsoft.PowerShell_profile.ps1`):** add `post-setup`
-  and `post-update` `[[hook]]` entries in `.krypt.toml`
-  (`if = "command_exists:hudr"`, `run = ["hudr", "codex", "sync"]`) to update
-  `[tui].status_line` in `${HOME}/.codex/config.toml` without touching
-  machine-local `[projects.*]` entries, and remove the hardcoded
-  `-c 'tui.status_line=...'` / `-c 'tui.status_line_use_colors=true'` overrides
-  from the `codex` functions in `config.fish` and
-  `Microsoft.PowerShell_profile.ps1` (also keeping `.codex/config.toml` in the
-  repo synced via `hudr codex sync --codex-config .codex/config.toml`).
-- Commit, push, wait for CI green, and run `krypt update`.
-
-### 2. Wire `hrdr` (`kryptic-sh/hrdr`) to `hudr`
+### 1. Wire `hrdr` (`kryptic-sh/hrdr`) to `hudr`
 
 Deferred to post-MVP (to be decided once `hudr` ships). Inspected
 `kryptic-sh/hrdr` (`crates/hrdr-app/src/status.rs` and
@@ -82,7 +54,7 @@ crates.io library (`src/lib.rs`). Post-MVP options in `kryptic-sh/hrdr`:
 3. Keep `hrdr`'s internal renderer independent and use `hudr`'s `hrdr` adapter
    only for external wrappers/scripts.
 
-### 3. Codex MCP `tui.status_line_provider` (`openai/codex`)
+### 2. Codex MCP `tui.status_line_provider` (`openai/codex`)
 
 Verified in upstream `openai/codex` (`codex-rs/config/src/types.rs`,
 `StatusLineSelection::Mcp(StatusLineProviderId)`) on 2026-12-04: in addition to
@@ -93,7 +65,7 @@ adapter needs no background process. Revisit `hudr mcp` only if Codex's MCP
 status surface adds custom styling capabilities worth running an stdio server
 for.
 
-### 4. Git working-tree dirty / ahead-behind indicators
+### 3. Git working-tree dirty / ahead-behind indicators
 
 `hudr` resolves `.git/HEAD`, worktrees, submodules, `packed-refs`, and
 in-progress rebase/merge/bisect state markers directly from `.git` metadata.
