@@ -37,5 +37,10 @@ and this project adheres to
   zero-allocation per-line `packed-refs` scanning in `src/git.rs` (2.4x faster
   on 10k-line files), and adversarial input hardening tests
   (`tests/adversarial.rs`).
+- Cross-platform packaging templates (`pkg/aur`, `pkg/homebrew`, `pkg/scoop`,
+  `pkg/alpine`), `[package.metadata.deb]` / `[package.metadata.generate-rpm]` in
+  `Cargo.toml`, full 7-target release build / `smoke-cross` / `package` /
+  tag-gated publish pipeline in `.github/workflows/ci.yml`, and installation and
+  harness setup docs in `README.md`.
 
 [Unreleased]: https://github.com/kryptic-sh/hudr/commits/main

@@ -9,19 +9,13 @@ directly from disk with zero subprocess spawns, and writes a width-adaptive ANSI
 status bar to `stdout`. Configured via `~/.config/hudr/config.toml` with
 TokyoNight defaults. Part of the [kryptic.sh](https://kryptic.sh) suite.
 
-## Status
+## Features
 
-**Pre-release (planning scaffold).** Architecture, TOML configuration schema,
-and build phases are specified in
-[docs/plan/00-index.md](docs/plan/00-index.md); settled decisions and post-MVP
-tasks live in [docs/backlog.md](docs/backlog.md). No binary release has been cut
-yet.
-
-## Planned design
-
-- **Zero-fork, < 2 ms render path:** pure Rust (`#![forbid(unsafe_code)]`), no
-  shell or `git` subprocess spawns. Reads `.git/HEAD`, linked worktrees and
-  submodules (`gitdir:`, `commondir`), and `packed-refs` directly from disk.
+- **Zero-fork, sub-millisecond render path:** pure Rust
+  (`#![forbid(unsafe_code)]`), no shell or `git` subprocess spawns. Reads
+  `.git/HEAD`, linked worktrees and submodules (`gitdir:`, `commondir`), and
+  `packed-refs` directly from disk (~51 µs p50 in-process; ~303 µs on a
+  10,000-line `packed-refs`).
 - **Multi-harness support:**
   - **Antigravity CLI (`agy`):** `.product == "antigravity"`, `model.effort`
     (with duplicate effort-suffix stripping), `quota`, `subagents`,
@@ -34,13 +28,117 @@ yet.
   - **Codex CLI (`codex`):** `hudr codex sync` surgically updates
     `[tui].status_line` in `${CODEX_HOME:-~/.codex}/config.toml` via `toml_edit`
     without clobbering `[projects.*]` or comments, alongside a `stdin` JSON
-    adapter.
-- **Configurable TokyoNight / lualine bar:** segment order, Nerd Font / Unicode
-  / ASCII icons, TokyoNight 24-bit RGB and classic 256-color presets, filled /
-  empty context gauge with threshold escalation, `$NO_COLOR` support, and
-  `unicode-width` priority-drop truncation to `terminal_width`.
-- **Cross-platform:** Linux (`x86_64`, `aarch64`, gnu and musl), macOS (Apple
-  Silicon and Intel), and Windows (`x86_64`).
+    adapter and `hudr codex print --flags`.
+- **Configurable TokyoNight / lualine bar:** 16 segments, Nerd Font / Unicode /
+  ASCII / none icon sets, built-in palettes (`tokyonight`, `tokyonight-storm`,
+  `classic`, `catppuccin-mocha`, `nord`), 24-bit RGB with automatic 256-color
+  and `$NO_COLOR` fallback, filled / empty context gauge with threshold
+  escalation, and `unicode-width` priority-drop truncation or wrapping.
+- **Built-in diagnostics:** `hudr preview` renders sample payloads against your
+  live config; `hudr doctor` validates config, benchmarks local `.git`
+  discovery, and inspects harness integration read-only.
+
+## Installation
+
+### Cargo (crates.io)
+
+```sh
+cargo install hudr
+```
+
+### Homebrew (macOS)
+
+```sh
+brew install kryptic-sh/tap/hudr
+```
+
+### Scoop (Windows)
+
+```powershell
+scoop bucket add kryptic-sh https://github.com/kryptic-sh/scoop-bucket
+scoop install kryptic-sh/hudr
+```
+
+### Arch Linux (AUR)
+
+```sh
+paru -S hudr-bin
+# or
+yay -S hudr-bin
+```
+
+Pre-built archives (`.tar.gz`, `.zip`, `.deb`, `.rpm`, `.apk`) for Linux
+(`x86_64`, `aarch64`, gnu and musl), macOS (Apple Silicon and Intel), and
+Windows (`x86_64`) are published on
+[GitHub Releases](https://github.com/kryptic-sh/hudr/releases).
+
+## Harness setup
+
+### Antigravity CLI (`agy`)
+
+Add to `~/.gemini/antigravity-cli/settings.json` (or `shared-settings.json`):
+
+```json
+{
+  "statusLine": {
+    "command": "hudr"
+  }
+}
+```
+
+### Claude Code
+
+Add to `~/.claude/settings.json` (or `$CLAUDE_CONFIG_DIR/settings.json`):
+
+```json
+{
+  "statusLine": {
+    "type": "command",
+    "command": "hudr"
+  }
+}
+```
+
+### Codex CLI
+
+Sync `[tui].status_line` in `${CODEX_HOME:-~/.codex}/config.toml` directly from
+your `hudr` config (preserving all comments and `[projects.*]` entries):
+
+```sh
+hudr codex sync
+```
+
+Check for drift in CI or dotfiles hooks with `hudr codex sync --check`, or print
+`-c` shell-wrapper flags with `hudr codex print --flags`.
+
+### `hrdr`
+
+`hudr` natively ingests `hrdr` JSON status payloads (including `provider`,
+`auto_compact_at`, `sandbox`, `session`, and `ttft`).
+
+## Configuration
+
+`hudr` works out of the box with embedded TokyoNight defaults and never writes a
+config file unless you ask. To customize, create `~/.config/hudr/config.toml`
+(or set `$HUDR_CONFIG` / `--config <PATH>`):
+
+```toml
+theme = "tokyonight" # tokyonight | tokyonight-storm | classic | catppuccin-mocha | nord
+color = "auto"       # auto | always | 256 | never
+icons = "nerd"       # nerd | unicode | ascii | none
+
+[layout]
+mode = "truncate"    # truncate | wrap
+separator = " | "
+left = ["dir", "git", "tokens_in", "tokens_out", "context", "model", "effort", "subagents", "tasks", "quota"]
+right = []
+
+[segments.dir]
+style = "basename"   # basename | tilde | project_rel
+```
+
+Run `hudr preview` to inspect your theme and layout across sample payloads, and
+`hudr doctor` to validate your config and harness integrations.
 
 ## License
 
