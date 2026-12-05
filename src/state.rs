@@ -6,6 +6,7 @@
 
 use std::collections::BTreeMap;
 use std::path::Path;
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::Deserialize;
 
@@ -48,10 +49,14 @@ pub struct CompactionThreshold {
     pub trigger_tokens: u64,
 }
 
-/// Unified quota / rate-limit status for the most constrained active bucket.
+/// One quota or rate-limit bucket.
 #[derive(Debug, Clone, PartialEq)]
 pub struct QuotaStatus {
+    /// Bucket name as sent by the harness (`five_hour`, `gemini-weekly`).
     pub bucket: String,
+    /// Short display label for a rate-limit window (`5h`, `7d`); `None` for
+    /// a harness `quota` map bucket.
+    pub label: Option<&'static str>,
     pub remaining_fraction: f64,
     pub reset_in_seconds: Option<u64>,
 }
@@ -73,7 +78,9 @@ pub struct HudState {
     pub provider: Option<String>,
     pub model_name: Option<String>,
     pub effort: Option<String>,
-    pub quota: Option<QuotaStatus>,
+    /// Every rate-limit window the harness reports, or the tightest bucket of
+    /// a harness `quota` map.
+    pub quotas: Vec<QuotaStatus>,
     pub subagents_running: usize,
     pub subagents_total: usize,
     pub task_count: usize,
@@ -89,6 +96,20 @@ pub struct HudState {
 
 /// Ingest a harness JSON payload from `bytes`.
 pub fn ingest_bytes(bytes: &[u8], options: &IngestOptions) -> Result<HudState, serde_json::Error> {
+    let now_unix = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .ok()
+        .map(|d| d.as_secs());
+    ingest_bytes_at(bytes, options, now_unix)
+}
+
+/// [`ingest_bytes`] with the current Unix time passed in, used to turn
+/// absolute rate-limit reset times into seconds remaining.
+fn ingest_bytes_at(
+    bytes: &[u8],
+    options: &IngestOptions,
+    now_unix: Option<u64>,
+) -> Result<HudState, serde_json::Error> {
     let trimmed = trim_ascii_bytes(bytes);
     let raw: RawPayload = if trimmed.is_empty() {
         RawPayload::default()
@@ -168,7 +189,7 @@ pub fn ingest_bytes(bytes: &[u8], options: &IngestOptions) -> Result<HudState, s
             clean_opt(Some(maybe_stripped))
         });
 
-    let quota = extract_quota(&raw);
+    let quotas = extract_quotas(&raw, now_unix);
     let (subagents_running, subagents_total) = extract_subagents(&raw);
     let task_count = raw.task_count.unwrap_or(0);
 
@@ -209,7 +230,7 @@ pub fn ingest_bytes(bytes: &[u8], options: &IngestOptions) -> Result<HudState, s
         provider,
         model_name,
         effort,
-        quota,
+        quotas,
         subagents_running,
         subagents_total,
         task_count,
@@ -367,7 +388,7 @@ fn extract_compaction(raw: &RawPayload, ctx_window: Option<u64>) -> Option<Compa
     })
 }
 
-fn extract_quota(raw: &RawPayload) -> Option<QuotaStatus> {
+fn extract_quotas(raw: &RawPayload, now_unix: Option<u64>) -> Vec<QuotaStatus> {
     if let Some(ref map) = raw.quota {
         let mut tightest: Option<QuotaStatus> = None;
         for (bucket, entry) in map {
@@ -385,25 +406,28 @@ fn extract_quota(raw: &RawPayload) -> Option<QuotaStatus> {
             if replace {
                 tightest = Some(QuotaStatus {
                     bucket: sanitize_text(bucket).into_owned(),
+                    label: None,
                     remaining_fraction: clamped,
                     reset_in_seconds: entry.reset_in_seconds,
                 });
             }
         }
-        if tightest.is_some() {
-            return tightest;
+        if let Some(q) = tightest {
+            return vec![q];
         }
     }
 
-    let limits = raw.rate_limits.as_ref()?;
+    let Some(limits) = raw.rate_limits.as_ref() else {
+        return Vec::new();
+    };
     let candidates = [
-        ("five_hour", limits.five_hour.as_ref()),
-        ("seven_day", limits.seven_day.as_ref()),
-        ("primary", limits.primary.as_ref()),
-        ("secondary", limits.secondary.as_ref()),
+        ("five_hour", "5h", limits.five_hour.as_ref()),
+        ("seven_day", "7d", limits.seven_day.as_ref()),
+        ("primary", "primary", limits.primary.as_ref()),
+        ("secondary", "secondary", limits.secondary.as_ref()),
     ];
-    let mut tightest: Option<QuotaStatus> = None;
-    for (name, bucket) in candidates {
+    let mut out = Vec::new();
+    for (name, label, bucket) in candidates {
         let Some(b) = bucket else {
             continue;
         };
@@ -420,19 +444,22 @@ fn extract_quota(raw: &RawPayload) -> Option<QuotaStatus> {
         let Some(frac) = remaining_frac else {
             continue;
         };
-        let replace = match &tightest {
-            None => true,
-            Some(cur) => frac < cur.remaining_fraction,
-        };
-        if replace {
-            tightest = Some(QuotaStatus {
-                bucket: name.to_string(),
-                remaining_fraction: frac,
-                reset_in_seconds: b.reset_in_seconds,
-            });
-        }
+        let reset_in_seconds = b.reset_in_seconds.or_else(|| {
+            let resets_at = b
+                .resets_at
+                .as_ref()
+                .and_then(serde_json::Value::as_f64)
+                .filter(|t| t.is_finite() && *t >= 0.0)?;
+            Some((resets_at as u64).saturating_sub(now_unix?))
+        });
+        out.push(QuotaStatus {
+            bucket: name.to_string(),
+            label: Some(label),
+            remaining_fraction: frac,
+            reset_in_seconds,
+        });
     }
-    tightest
+    out
 }
 
 fn extract_subagents(raw: &RawPayload) -> (usize, usize) {
@@ -726,6 +753,9 @@ struct RawRateLimitBucket {
     used_percent: Option<f64>,
     remaining_fraction: Option<f64>,
     reset_in_seconds: Option<u64>,
+    /// Absolute reset time in Unix seconds (Claude Code). Kept as raw JSON so
+    /// a value of another shape drops only the reset time, not the payload.
+    resets_at: Option<serde_json::Value>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -819,8 +849,11 @@ mod tests {
         assert_eq!(state.terminal_width, Some(111));
         assert_eq!(state.cost_usd, Some(0.4213));
 
-        let quota = state.quota.expect("tightest non-disabled quota");
+        let [quota] = state.quotas.as_slice() else {
+            panic!("expected only the tightest bucket, got {:?}", state.quotas);
+        };
         assert_eq!(quota.bucket, "gemini-burst");
+        assert_eq!(quota.label, None);
         assert!((quota.remaining_fraction - 0.22).abs() < 1e-9);
     }
 
@@ -843,8 +876,11 @@ mod tests {
         assert_eq!(state.effort, None);
         assert_eq!(state.ctx_used, Some(0));
         assert_eq!(state.ctx_window, Some(200_000));
-        let q = state.quota.expect("claude rate limit");
+        let [q] = state.quotas.as_slice() else {
+            panic!("expected one rate-limit window, got {:?}", state.quotas);
+        };
         assert_eq!(q.bucket, "five_hour");
+        assert_eq!(q.label, Some("5h"));
         assert!((q.remaining_fraction - 0.85).abs() < 1e-9);
     }
 
@@ -921,6 +957,58 @@ mod tests {
 
         let state = ingest_bytes(json, &IngestOptions::default()).unwrap();
         assert_eq!(state.effort.as_deref(), Some("medium"));
+    }
+
+    #[test]
+    fn ingests_every_claude_rate_limit_window_with_reset_times() {
+        let now = 1_797_000_000;
+        let json = br#"{
+            "session_id": "s-1",
+            "rate_limits": {
+                "five_hour": { "used_percentage": 15.0, "resets_at": 1797007980 },
+                "seven_day": { "used_percentage": 3, "resets_at": 1797345600.5 }
+            }
+        }"#;
+
+        let state = ingest_bytes_at(json, &IngestOptions::default(), Some(now)).unwrap();
+        let labels: Vec<_> = state.quotas.iter().map(|q| q.label).collect();
+        assert_eq!(labels, [Some("5h"), Some("7d")]);
+        assert!((state.quotas[0].remaining_fraction - 0.85).abs() < 1e-9);
+        assert!((state.quotas[1].remaining_fraction - 0.97).abs() < 1e-9);
+        assert_eq!(state.quotas[0].reset_in_seconds, Some(7_980));
+        assert_eq!(state.quotas[1].reset_in_seconds, Some(345_600));
+
+        // Without a clock the absolute reset time cannot be converted.
+        let no_clock = ingest_bytes_at(json, &IngestOptions::default(), None).unwrap();
+        assert_eq!(no_clock.quotas[0].reset_in_seconds, None);
+    }
+
+    #[test]
+    fn rate_limit_reset_prefers_relative_and_floors_past_times_at_zero() {
+        let json = br#"{
+            "session_id": "s-1",
+            "rate_limits": {
+                "five_hour": { "used_percentage": 1, "reset_in_seconds": 60, "resets_at": 5000 },
+                "seven_day": { "used_percentage": 1, "resets_at": 10 }
+            }
+        }"#;
+        let state = ingest_bytes_at(json, &IngestOptions::default(), Some(1_000)).unwrap();
+        assert_eq!(state.quotas[0].reset_in_seconds, Some(60));
+        assert_eq!(state.quotas[1].reset_in_seconds, Some(0));
+    }
+
+    #[test]
+    fn non_numeric_resets_at_drops_only_the_reset_time() {
+        let json = br#"{
+            "session_id": "s-1",
+            "rate_limits": {
+                "five_hour": { "used_percentage": 15, "resets_at": "2026-12-06T12:00:00Z" }
+            }
+        }"#;
+        let state = ingest_bytes_at(json, &IngestOptions::default(), Some(1_000)).unwrap();
+        assert_eq!(state.quotas.len(), 1);
+        assert!((state.quotas[0].remaining_fraction - 0.85).abs() < 1e-9);
+        assert_eq!(state.quotas[0].reset_in_seconds, None);
     }
 
     #[test]

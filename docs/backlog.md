@@ -26,14 +26,6 @@ hold shipped history).
 
 ## In progress (parked 2026-12-06)
 
-- **Quota segment shows every rate-limit window, labelled, with reset times**
-  (`5h 85% 2h13m · 7d 97% 4d3h`), as the user chose. Parked on branch
-  `wip/quota-windows` (commit `a4c6f7b`): implemented with tests
-  (`extract_quotas`, `ingest_bytes_at`, `fmt_duration`, `build_quota`,
-  `IconSet::quota_separator`); light gate green; reset-time tests red-checked.
-  Left: independent review (was stopped mid-review at wrap-up), fix findings,
-  full gate, rebase onto `main`, land, CHANGELOG `### Changed` entry is already
-  in the branch.
 - **Release after that:** the user asked to cut a release once the quota work
   and the Antigravity color fix land, then install it. `[Unreleased]` holds a
   breaking removal (`claude_settings_fallback`), so the cut is a minor bump to
@@ -100,8 +92,10 @@ Unknown fields are already ignored; the risk is only known fields changing type.
 Option: deserialize each optional field leniently (for example a
 `deserialize_with` helper that maps a type mismatch to `None`), so a bad field
 drops only its segment. Trade-off: silent degradation hides harness changes that
-an error would surface, so pair it with a `hudr doctor` or stderr warning.
-Raised by the dotfiles session on 2026-12-06; not started.
+an error would surface, so pair it with a `hudr doctor` or stderr warning. Known
+strict fields of this kind: `reset_in_seconds` (`u64`, so a negative or
+fractional value fails the payload); `resets_at` already reads leniently via
+`serde_json::Value`. Raised by the dotfiles session on 2026-12-06; not started.
 
 ### 5. 256-color output can still hit base16-repurposed indices `16..=21`
 

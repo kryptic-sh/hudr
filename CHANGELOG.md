@@ -8,6 +8,19 @@ and this project adheres to
 
 ## [Unreleased]
 
+### Changed
+
+- The quota segment shows every rate-limit window the harness sends, each with a
+  label, its own warn/critical color and the time until it resets (for example
+  `5h 85% 2h13m · 7d 97% 4d3h`), instead of only the tightest window,
+  unlabelled. Reset times come from `reset_in_seconds` or Claude Code's absolute
+  `resets_at`. `show_below_percent` applies per window. A harness `quota` map
+  (Antigravity) still shows its tightest bucket, now with its reset time.
+- **Breaking (library API):** `HudState::quota` is replaced by
+  `HudState::quotas`, `QuotaStatus` gains `label`, and `IconSet` gains
+  `quota_separator`, so code that reads `quota` or builds either struct by hand
+  must be updated.
+
 ### Removed
 
 - **Breaking:** the effort segment no longer reads a level from harness config

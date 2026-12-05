@@ -3,7 +3,7 @@
 use std::path::Path;
 
 use crate::config::{CommonSegmentConfig, Config, DirStyle, SegmentId, resolve_color};
-use crate::format::{clamp_percent, dir_basename, fmt_cost, fmt_tokens};
+use crate::format::{clamp_percent, dir_basename, fmt_cost, fmt_duration, fmt_tokens};
 use crate::git::GitHead;
 use crate::paths;
 use crate::render::{truncate_runs_to_width, truncate_text_to_width};
@@ -525,26 +525,57 @@ fn build_quota(
     if !cfg.style_cfg.enabled {
         return None;
     }
-    let quota = state.quota.as_ref()?;
-    let remaining_pct = clamp_percent(quota.remaining_fraction * 100.0);
-    if remaining_pct > cfg.show_below_percent {
+    let mut runs: Vec<StyledRun> = Vec::new();
+    for quota in &state.quotas {
+        let remaining_pct = clamp_percent(quota.remaining_fraction * 100.0);
+        if remaining_pct > cfg.show_below_percent {
+            continue;
+        }
+        let default_fg = if remaining_pct <= cfg.critical_remaining_percent {
+            palette.quota_critical
+        } else if remaining_pct <= cfg.warn_remaining_percent {
+            palette.quota_warn
+        } else {
+            palette.quota_ok
+        };
+        let mut text = match quota.label {
+            Some(label) => format!("{label} {remaining_pct:.0}%"),
+            None => format!("{remaining_pct:.0}%"),
+        };
+        if let Some(secs) = quota.reset_in_seconds {
+            text.push(' ');
+            text.push_str(&fmt_duration(secs));
+        }
+        let window_style = resolve_style(&cfg.style_cfg, default_fg, palette);
+        if !runs.is_empty() {
+            runs.push(StyledRun {
+                text: icons.quota_separator.to_string(),
+                style: Style {
+                    fg: Style::fg(palette.separator).fg,
+                    bg: window_style.bg,
+                    bold: window_style.bold,
+                },
+            });
+        }
+        runs.push(StyledRun {
+            text,
+            style: window_style,
+        });
+    }
+    let first = runs.first_mut()?;
+    let icon = cfg.style_cfg.icon.as_deref().unwrap_or(icons.quota);
+    first.text = format_with_icon(icon, &first.text);
+    if let Some(limit) = cfg.style_cfg.max_width {
+        runs = truncate_runs_to_width(&runs, limit);
+    }
+    if runs.is_empty() {
         return None;
     }
-    let default_fg = if remaining_pct <= cfg.critical_remaining_percent {
-        palette.quota_critical
-    } else if remaining_pct <= cfg.warn_remaining_percent {
-        palette.quota_warn
-    } else {
-        palette.quota_ok
-    };
-    simple_segment(
-        SegmentId::Quota,
-        &cfg.style_cfg,
-        default_fg,
-        icons.quota,
-        format!("{remaining_pct:.0}%"),
-        palette,
-    )
+    Some(BuiltSegment {
+        id: SegmentId::Quota,
+        priority: cfg.style_cfg.priority,
+        runs,
+    })
 }
 
 fn build_cost(
@@ -704,6 +735,84 @@ mod tests {
                 "~/Projects/hudr"
             );
         }
+    }
+
+    #[test]
+    fn build_quota_shows_each_window_with_label_reset_and_own_color() {
+        use crate::state::QuotaStatus;
+        let window = |label, remaining_fraction, reset_in_seconds| QuotaStatus {
+            bucket: String::new(),
+            label: Some(label),
+            remaining_fraction,
+            reset_in_seconds,
+        };
+        let state = HudState {
+            quotas: vec![
+                window("5h", 0.05, Some(2 * 3_600 + 13 * 60)),
+                window("7d", 0.97, Some(4 * 86_400)),
+            ],
+            ..HudState::default()
+        };
+        let cfg = Config::parse_str("icons = \"ascii\"\n", None).unwrap();
+        let palette = cfg.resolve_palette().unwrap();
+        let icons = IconSet::for_mode(cfg.icons);
+        let seg = build_one(
+            SegmentId::Quota,
+            &state,
+            &cfg,
+            &palette,
+            &icons,
+            ResolvedColorMode::TrueColor,
+        )
+        .unwrap();
+        let texts: Vec<&str> = seg.runs.iter().map(|r| r.text.as_str()).collect();
+        assert_eq!(texts, ["q:5h 5% 2h13m", " / ", "7d 97% 4d"]);
+        assert_eq!(seg.runs[0].style.fg, Some(palette.quota_critical));
+        assert_eq!(seg.runs[1].style.fg, Some(palette.separator));
+        assert_eq!(seg.runs[2].style.fg, Some(palette.quota_ok));
+
+        // show_below_percent hides the roomy window, and the icon moves to
+        // the first window still shown.
+        let cfg_low = Config::parse_str(
+            "icons = \"ascii\"\n[segments.quota]\nshow_below_percent = 50.0\n",
+            None,
+        )
+        .unwrap();
+        let seg_low = build_one(
+            SegmentId::Quota,
+            &HudState {
+                quotas: vec![window("5h", 0.97, None), window("7d", 0.40, None)],
+                ..HudState::default()
+            },
+            &cfg_low,
+            &palette,
+            &icons,
+            ResolvedColorMode::TrueColor,
+        )
+        .unwrap();
+        let texts: Vec<&str> = seg_low.runs.iter().map(|r| r.text.as_str()).collect();
+        assert_eq!(texts, ["q:7d 40%"]);
+
+        // A segment background carries across the separator between windows.
+        let cfg_bg = Config::parse_str(
+            "icons = \"ascii\"\n[segments.quota]\nbg = \"#202020\"\nbold = true\n",
+            None,
+        )
+        .unwrap();
+        let seg_bg = build_one(
+            SegmentId::Quota,
+            &state,
+            &cfg_bg,
+            &palette,
+            &icons,
+            ResolvedColorMode::TrueColor,
+        )
+        .unwrap();
+        assert_eq!(seg_bg.runs[1].text, " / ");
+        assert_eq!(seg_bg.runs[1].style.fg, Some(palette.separator));
+        assert_eq!(seg_bg.runs[1].style.bg, seg_bg.runs[0].style.bg);
+        assert!(seg_bg.runs[1].style.bg.is_some());
+        assert!(seg_bg.runs[1].style.bold);
     }
 
     #[test]

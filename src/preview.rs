@@ -54,6 +54,10 @@ const PREVIEW_CASES: &[PreviewCase] = &[
                 "used_percentage": 76.0,
                 "current_usage": { "input_tokens": 152000 }
             },
+            "rate_limits": {
+                "five_hour": { "used_percentage": 15.0, "reset_in_seconds": 7980 },
+                "seven_day": { "used_percentage": 3.0, "reset_in_seconds": 356400 }
+            },
             "cost": { "total_cost_usd": 1.42 },
             "terminal_width": 140
         }"#,

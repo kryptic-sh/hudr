@@ -21,7 +21,8 @@ TokyoNight defaults. Part of the [kryptic.sh](https://kryptic.sh) suite.
     (with duplicate effort-suffix stripping), `quota`, `subagents`,
     `task_count`, and live `terminal_width`.
   - **Claude Code (`claude`):** `effort.level` (live session effort),
-    `context_window`, `rate_limits`, and `cost`.
+    `context_window`, `rate_limits` (5-hour and 7-day windows with reset times),
+    and `cost`.
   - **`hrdr`:** native ingestion of `hrdr_app::StatusInputs` fields
     (`provider://model`, compaction thresholds, sandbox, session, TTFT).
   - **Codex CLI (`codex`):** `hudr codex sync` surgically updates

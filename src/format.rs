@@ -48,6 +48,22 @@ pub fn fmt_cost(usd: f64) -> String {
     }
 }
 
+/// Format a remaining duration compactly: `4d3h`, `4d`, `2h13m`, `2h`, `45m`,
+/// or `<1m`.
+pub fn fmt_duration(secs: u64) -> String {
+    let days = secs / 86_400;
+    let hours = secs % 86_400 / 3_600;
+    let minutes = secs % 3_600 / 60;
+    match (days, hours, minutes) {
+        (0, 0, 0) => "<1m".to_string(),
+        (0, 0, m) => format!("{m}m"),
+        (0, h, 0) => format!("{h}h"),
+        (0, h, m) => format!("{h}h{m}m"),
+        (d, 0, _) => format!("{d}d"),
+        (d, h, _) => format!("{d}d{h}h"),
+    }
+}
+
 /// Clamp a percentage to `0.0..=100.0`, mapping non-finite values to `0.0`.
 pub fn clamp_percent(pct: f64) -> f64 {
     if pct.is_finite() {
@@ -156,6 +172,25 @@ mod tests {
         assert_eq!(fmt_cost(0.0042), "$0.0042");
         assert_eq!(fmt_cost(0.4213), "$0.42");
         assert_eq!(fmt_cost(1.237), "$1.24");
+    }
+
+    #[test]
+    fn fmt_duration_picks_two_largest_units() {
+        let cases = [
+            (0, "<1m"),
+            (59, "<1m"),
+            (60, "1m"),
+            (45 * 60 + 59, "45m"),
+            (2 * 3_600, "2h"),
+            (2 * 3_600 + 13 * 60 + 7, "2h13m"),
+            (86_400 - 1, "23h59m"),
+            (4 * 86_400, "4d"),
+            (4 * 86_400 + 59 * 60, "4d"),
+            (4 * 86_400 + 3 * 3_600 + 12 * 60, "4d3h"),
+        ];
+        for (secs, want) in cases {
+            assert_eq!(fmt_duration(secs), want, "secs = {secs}");
+        }
     }
 
     #[test]
