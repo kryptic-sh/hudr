@@ -87,6 +87,25 @@ drops only its segment. Trade-off: silent degradation hides harness changes that
 an error would surface, so pair it with a `hudr doctor` or stderr warning.
 Raised by the dotfiles session on 2026-12-06; not started.
 
+### 5. 256-color output can still hit base16-repurposed indices `16..=21`
+
+Base16 terminal themes redefine palette slots `16..=21`. Built-in RGB palettes
+never quantize there
+(`builtin_palettes_never_quantize_into_base16_reserved_indices` in
+`src/theme.rs`), but three paths still can:
+
+- A user `#rrggbb` that is near black or deep blue (`#000000` gives 16) goes
+  through `rgb_to_ansi256` unchanged.
+- The Classic preset sets `context_warn_fg` / `context_critical_fg` to
+  `Color::ansi256(16)` explicitly, so on base16 themes that text is drawn in the
+  theme's color, not black.
+- `hudr doctor` prints the configured `color` (`Auto`) without saying that
+  Antigravity renders get 256 colors (`render_in_env` in `src/render.rs`).
+
+Option: make `rgb_to_ansi256` skip `16..=21` (prefer the gray ramp or the next
+cube cell) and move Classic's 16 to 232. Raised in review on 2026-12-06; not
+started.
+
 ---
 
 ## Considered and declined

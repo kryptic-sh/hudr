@@ -123,7 +123,7 @@ config file unless you ask. To customize, create `~/.config/hudr/config.toml`
 
 ```toml
 theme = "tokyonight" # tokyonight | tokyonight-storm | classic | catppuccin-mocha | nord
-color = "auto"       # auto | always | 256 | never
+color = "auto"       # auto | always | 256 | never (auto: 256 under Antigravity)
 icons = "nerd"       # nerd | unicode | ascii | none
 separator = " | "
 

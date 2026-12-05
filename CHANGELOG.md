@@ -19,6 +19,15 @@ and this project adheres to
   that still sets it fails to load, which blanks the status line until the key
   is deleted (`hudr doctor` names it).
 
+### Fixed
+
+- Under Antigravity CLI, `color = "auto"` now emits 256 colors instead of
+  truecolor. Antigravity converted truecolor to the 256-color cube alone, so the
+  context gauge's dark gray background became index 17, which base16 terminal
+  themes repurpose (often red or brown). hudr's own conversion also uses the
+  grayscale ramp (index 236 for the default theme), and Antigravity passes
+  256-color indices through unchanged. Set `color = "always"` to keep truecolor.
+
 ## [0.1.1] - 2026-12-06
 
 ### Fixed

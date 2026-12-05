@@ -7,12 +7,37 @@ use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
 use crate::config::{Config, LayoutMode};
 use crate::segments::{BuiltSegment, StyledRun, build_segments};
-use crate::state::HudState;
-use crate::theme::{Color, Palette, ResolvedColorMode, Style, resolve_color_mode, rgb_to_ansi256};
+use crate::state::{HarnessKind, HudState};
+use crate::theme::{
+    Color, ColorMode, Palette, ResolvedColorMode, Style, resolve_color_mode_with, rgb_to_ansi256,
+};
 
 /// Render `state` into a complete ANSI status bar terminated by `\n`.
 pub fn render(state: &HudState, config: &Config, cli_width: Option<u16>) -> String {
-    let color_mode = resolve_color_mode(config.color);
+    render_in_env(state, config, cli_width, |k| std::env::var_os(k))
+}
+
+/// [`render`] with the environment lookup used for color detection passed in.
+///
+/// Under Antigravity CLI, auto-detected truecolor is lowered to 256 colors.
+/// Antigravity re-quantizes truecolor onto the 6x6x6 cube alone, so very dark
+/// colors (near black or bluish black) land on indices `16..=21`, which base16
+/// terminal themes repurpose. [`rgb_to_ansi256`] also considers the grayscale
+/// ramp, and Antigravity passes 256-color indices through unchanged. An
+/// explicit `color = "always"` keeps truecolor.
+fn render_in_env(
+    state: &HudState,
+    config: &Config,
+    cli_width: Option<u16>,
+    env: impl Fn(&str) -> Option<OsString>,
+) -> String {
+    let mut color_mode = resolve_color_mode_with(config.color, env);
+    if config.color == ColorMode::Auto
+        && state.harness == HarnessKind::Antigravity
+        && color_mode == ResolvedColorMode::TrueColor
+    {
+        color_mode = ResolvedColorMode::Ansi256;
+    }
     let avail_width = resolve_width(cli_width, state.terminal_width, config);
     render_with(state, config, color_mode, avail_width)
 }
@@ -435,6 +460,28 @@ mod tests {
     use super::*;
     use crate::state::{IngestOptions, ingest_bytes};
     use crate::theme::ThemePreset;
+
+    #[test]
+    fn auto_color_is_256_under_antigravity_and_truecolor_elsewhere() {
+        let gauge = r#""context_window": {
+            "context_window_size": 1000000,
+            "used_percentage": 20.7,
+            "current_usage": { "input_tokens": 207400 }
+        }"#;
+        let truecolor_env = |k: &str| (k == "COLORTERM").then(|| OsString::from("truecolor"));
+        let cases = [
+            ("antigravity", "auto", "48;5;236m"),
+            ("antigravity", "always", "48;2;41;46;66m"),
+            ("claude", "auto", "48;2;41;46;66m"),
+        ];
+        for (product, color, want) in cases {
+            let json = format!(r#"{{"product": "{product}", {gauge}}}"#);
+            let state = ingest_bytes(json.as_bytes(), &IngestOptions::default()).unwrap();
+            let cfg = Config::parse_str(&format!("color = \"{color}\"\n"), None).unwrap();
+            let out = render_in_env(&state, &cfg, Some(200), truecolor_env);
+            assert!(out.contains(want), "{product} {color}: got {out:?}");
+        }
+    }
 
     fn strip_ansi(s: &str) -> String {
         let mut out = String::with_capacity(s.len());

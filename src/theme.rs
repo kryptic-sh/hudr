@@ -610,6 +610,57 @@ mod tests {
     }
 
     #[test]
+    fn builtin_palettes_never_quantize_into_base16_reserved_indices() {
+        for preset in [
+            ThemePreset::Tokyonight,
+            ThemePreset::TokyonightStorm,
+            ThemePreset::Classic,
+            ThemePreset::CatppuccinMocha,
+            ThemePreset::Nord,
+        ] {
+            let p = Palette::for_preset(preset);
+            let colors = [
+                p.dir,
+                p.git,
+                p.tokens_in,
+                p.tokens_out,
+                p.context_filled_bg,
+                p.context_filled_fg,
+                p.context_warn_bg,
+                p.context_warn_fg,
+                p.context_critical_bg,
+                p.context_critical_fg,
+                p.context_empty_bg,
+                p.context_empty_fg,
+                p.model,
+                p.provider,
+                p.effort,
+                p.subagents,
+                p.tasks,
+                p.quota_ok,
+                p.quota_warn,
+                p.quota_critical,
+                p.cost,
+                p.session,
+                p.sandbox,
+                p.vim,
+                p.mode,
+                p.ttft,
+                p.separator,
+            ];
+            for color in colors {
+                if let Color::Rgb(r, g, b) = color {
+                    let idx = rgb_to_ansi256(r, g, b);
+                    assert!(
+                        !(16..=21).contains(&idx),
+                        "{preset:?} rgb({r},{g},{b}) quantizes to {idx}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
     fn rgb_to_ansi256_maps_black_white_and_primary_colors() {
         assert_eq!(rgb_to_ansi256(0, 0, 0), 16);
         assert_eq!(rgb_to_ansi256(255, 255, 255), 231);
