@@ -8,6 +8,8 @@ and this project adheres to
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-12-06
+
 ### Changed
 
 - With color on, each quota window is drawn as a gauge like the context
@@ -100,7 +102,8 @@ and this project adheres to
   tag-gated publish pipeline in `.github/workflows/ci.yml`, and installation and
   harness setup docs in `README.md`.
 
-[Unreleased]: https://github.com/kryptic-sh/hudr/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/kryptic-sh/hudr/compare/v0.2.1...HEAD
+[0.2.1]: https://github.com/kryptic-sh/hudr/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/kryptic-sh/hudr/compare/v0.1.1...v0.2.0
 [0.1.1]: https://github.com/kryptic-sh/hudr/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/kryptic-sh/hudr/releases/tag/v0.1.0
