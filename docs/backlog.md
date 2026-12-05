@@ -32,6 +32,18 @@ hold shipped history).
   (always shown when present); can be switched to e.g. `25.0` if low-quota-only
   display is preferred.
 
+- **Claude `effortLevel` settings fallback
+  (`segments.effort.claude_settings_fallback`, default `true`):** when the
+  Claude Code payload has no effort, `ingest_bytes_with` reads `effortLevel`
+  from Claude's `settings.json`. Claude Code (2.1.337+) sends `effort.level` as
+  the live session level and omits it when the model has no effort support, so
+  the fallback can show a stale value, or a level for a model that has none.
+  Options: (a) default it to `false` and keep it opt-in for older Claude Code
+  that never sent effort, (b) remove it, (c) keep as is. Trade-off: (a)/(b) lose
+  the segment on Claude Code versions that predate the stdin field; (c) keeps
+  showing a possibly wrong level. Raised by the dotfiles session on 2026-12-06;
+  needs the user's call.
+
 ---
 
 ## Post-MVP backlog
