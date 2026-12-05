@@ -24,6 +24,22 @@ hold shipped history).
   opt-in preset matching `statusline-command.sh`'s 256-color indices.
 - **`hrdr` statusbar wiring:** deferred to post-MVP (tracked below).
 
+## In progress (parked 2026-12-06)
+
+- **Quota segment shows every rate-limit window, labelled, with reset times**
+  (`5h 85% 2h13m · 7d 97% 4d3h`), as the user chose. Parked on branch
+  `wip/quota-windows` (commit `a4c6f7b`): implemented with tests
+  (`extract_quotas`, `ingest_bytes_at`, `fmt_duration`, `build_quota`,
+  `IconSet::quota_separator`); light gate green; reset-time tests red-checked.
+  Left: independent review (was stopped mid-review at wrap-up), fix findings,
+  full gate, rebase onto `main`, land, CHANGELOG `### Changed` entry is already
+  in the branch.
+- **Release after that:** the user asked to cut a release once the quota work
+  and the Antigravity color fix land, then install it. `[Unreleased]` holds a
+  breaking removal (`claude_settings_fallback`), so the cut is a minor bump to
+  `0.2.0`. Install: `paru -S hudr-bin` (the AUR RPC can lag the AUR git repo;
+  the dotfiles session worked around it by fast-forwarding paru's clone).
+
 ## Open minor default
 
 - **Quota badge visibility (`segments.quota.show_below_percent`):** Antigravity
