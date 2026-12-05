@@ -24,14 +24,6 @@ hold shipped history).
   opt-in preset matching `statusline-command.sh`'s 256-color indices.
 - **`hrdr` statusbar wiring:** deferred to post-MVP (tracked below).
 
-## In progress (parked 2026-12-06)
-
-- **Release after that:** the user asked to cut a release once the quota work
-  and the Antigravity color fix land, then install it. `[Unreleased]` holds a
-  breaking removal (`claude_settings_fallback`), so the cut is a minor bump to
-  `0.2.0`. Install: `paru -S hudr-bin` (the AUR RPC can lag the AUR git repo;
-  the dotfiles session worked around it by fast-forwarding paru's clone).
-
 ## Open minor default
 
 - **Quota badge visibility (`segments.quota.show_below_percent`):** Antigravity
