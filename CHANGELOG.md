@@ -8,6 +8,17 @@ and this project adheres to
 
 ## [Unreleased]
 
+### Changed
+
+- With color on, each quota window is drawn as a gauge like the context
+  segment's: the filled share is the quota left, in the window's
+  ok/warn/critical color with the context gauge's text color for that state, so
+  the bar shrinks as the window is used; the used share sits on the context
+  gauge's empty background. In this mode `segments.quota.fg` sets the fill color
+  (`"default"` keeps the window's color) and `segments.quota.bg` the empty
+  background (`"none"` removes it). Without color the windows stay plain text,
+  colored by `fg` as before.
+
 ## [0.2.0] - 2026-12-06
 
 ### Changed

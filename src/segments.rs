@@ -61,7 +61,7 @@ fn build_one(
         SegmentId::Effort => build_effort(state, config, palette, icons),
         SegmentId::Subagents => build_subagents(state, config, palette, icons),
         SegmentId::Tasks => build_tasks(state, config, palette, icons),
-        SegmentId::Quota => build_quota(state, config, palette, icons),
+        SegmentId::Quota => build_quota(state, config, palette, icons, color_mode),
         SegmentId::Cost => build_cost(state, config, palette, icons),
         SegmentId::Session => build_session(state, config, palette, icons),
         SegmentId::Sandbox => build_sandbox(state, config, palette, icons),
@@ -279,6 +279,26 @@ fn build_tokens_out(
     )
 }
 
+/// Splits `label` into a run in `fill` covering `frac` of its characters and a
+/// run in `empty` for the rest; either run is left out when it has no text.
+fn gauge_runs(label: &str, frac: f64, fill: Style, empty: Style) -> Vec<StyledRun> {
+    let char_count = label.chars().count();
+    let filled = ((frac.clamp(0.0, 1.0) * char_count as f64).round() as usize).min(char_count);
+    let split_byte = label
+        .char_indices()
+        .nth(filled)
+        .map_or(label.len(), |(idx, _)| idx);
+    let (filled_part, empty_part) = label.split_at(split_byte);
+    [(filled_part, fill), (empty_part, empty)]
+        .into_iter()
+        .filter(|(text, _)| !text.is_empty())
+        .map(|(text, style)| StyledRun {
+            text: text.to_string(),
+            style,
+        })
+        .collect()
+}
+
 fn build_context(
     state: &HudState,
     config: &Config,
@@ -359,29 +379,12 @@ fn build_context(
     let empty_fg = resolve_color(&cfg.empty_fg, palette.context_empty_fg, palette);
     let empty_bg = resolve_color(&cfg.empty_bg, palette.context_empty_bg, palette);
 
-    let frac = pct / 100.0;
-    let char_count = label.chars().count();
-    let filled = ((frac * char_count as f64).round() as usize).min(char_count);
-    let split_byte = label
-        .char_indices()
-        .nth(filled)
-        .map_or(label.len(), |(idx, _)| idx);
-    let (used_part, empty_part) = label.split_at(split_byte);
-
-    let mut runs = Vec::with_capacity(2);
-    if !used_part.is_empty() {
-        runs.push(StyledRun {
-            text: used_part.to_string(),
-            style: Style::fg_bg(fill_fg, fill_bg, cfg.bold_filled),
-        });
-    }
-    if !empty_part.is_empty() {
-        runs.push(StyledRun {
-            text: empty_part.to_string(),
-            style: Style::fg_bg(empty_fg, empty_bg, false),
-        });
-    }
-
+    let runs = gauge_runs(
+        &label,
+        pct / 100.0,
+        Style::fg_bg(fill_fg, fill_bg, cfg.bold_filled),
+        Style::fg_bg(empty_fg, empty_bg, false),
+    );
     if runs.is_empty() {
         return None;
     }
@@ -520,23 +523,26 @@ fn build_quota(
     config: &Config,
     palette: &Palette,
     icons: &IconSet,
+    color_mode: ResolvedColorMode,
 ) -> Option<BuiltSegment> {
     let cfg = &config.segments.quota;
     if !cfg.style_cfg.enabled {
         return None;
     }
-    let mut runs: Vec<StyledRun> = Vec::new();
+    let mut windows: Vec<(String, Color, Color, f64)> = Vec::new();
     for quota in &state.quotas {
         let remaining_pct = clamp_percent(quota.remaining_fraction * 100.0);
         if remaining_pct > cfg.show_below_percent {
             continue;
         }
-        let default_fg = if remaining_pct <= cfg.critical_remaining_percent {
-            palette.quota_critical
+        // Gauge text per state: the quota warn/critical colors are the context
+        // gauge's warn/critical backgrounds, so they take its text colors too.
+        let (state_color, fill_text) = if remaining_pct <= cfg.critical_remaining_percent {
+            (palette.quota_critical, palette.context_critical_fg)
         } else if remaining_pct <= cfg.warn_remaining_percent {
-            palette.quota_warn
+            (palette.quota_warn, palette.context_warn_fg)
         } else {
-            palette.quota_ok
+            (palette.quota_ok, palette.context_empty_bg)
         };
         let mut text = match quota.label {
             Some(label) => format!("{label} {remaining_pct:.0}%"),
@@ -546,25 +552,43 @@ fn build_quota(
             text.push(' ');
             text.push_str(&fmt_duration(secs));
         }
-        let window_style = resolve_style(&cfg.style_cfg, default_fg, palette);
+        windows.push((text, state_color, fill_text, remaining_pct / 100.0));
+    }
+    let first = windows.first_mut()?;
+    let icon = cfg.style_cfg.icon.as_deref().unwrap_or(icons.quota);
+    first.0 = format_with_icon(icon, &first.0);
+
+    let mut runs: Vec<StyledRun> = Vec::new();
+    for (text, state_color, fill_text, remaining) in windows {
         if !runs.is_empty() {
             runs.push(StyledRun {
                 text: icons.quota_separator.to_string(),
-                style: Style {
-                    fg: Style::fg(palette.separator).fg,
-                    bg: window_style.bg,
-                    bold: window_style.bold,
-                },
+                style: Style::fg(palette.separator),
             });
         }
-        runs.push(StyledRun {
-            text,
-            style: window_style,
-        });
+        if color_mode == ResolvedColorMode::None {
+            runs.push(StyledRun {
+                text,
+                style: resolve_style(&cfg.style_cfg, state_color, palette),
+            });
+            continue;
+        }
+        // A gauge per window, like the context segment's: the filled share is
+        // what is left, in the window's color (or `fg`), so the bar shrinks as
+        // it is used; the used share sits on the context gauge's empty
+        // background (or `bg`, where "none" removes it).
+        let fill_bg = match resolve_color(&cfg.style_cfg.fg, state_color, palette) {
+            Color::Reset => state_color,
+            color => color,
+        };
+        let empty_bg = resolve_color(&cfg.style_cfg.bg, palette.context_empty_bg, palette);
+        runs.extend(gauge_runs(
+            &format!(" {text} "),
+            remaining,
+            Style::fg_bg(fill_text, fill_bg, cfg.style_cfg.bold),
+            Style::fg_bg(palette.context_empty_fg, empty_bg, false),
+        ));
     }
-    let first = runs.first_mut()?;
-    let icon = cfg.style_cfg.icon.as_deref().unwrap_or(icons.quota);
-    first.text = format_with_icon(icon, &first.text);
     if let Some(limit) = cfg.style_cfg.max_width {
         runs = truncate_runs_to_width(&runs, limit);
     }
@@ -738,7 +762,7 @@ mod tests {
     }
 
     #[test]
-    fn build_quota_shows_each_window_with_label_reset_and_own_color() {
+    fn build_quota_draws_a_remaining_gauge_per_window() {
         use crate::state::QuotaStatus;
         let window = |label, remaining_fraction, reset_in_seconds| QuotaStatus {
             bucket: String::new(),
@@ -749,27 +773,70 @@ mod tests {
         let state = HudState {
             quotas: vec![
                 window("5h", 0.05, Some(2 * 3_600 + 13 * 60)),
-                window("7d", 0.97, Some(4 * 86_400)),
+                window("7d", 0.50, Some(4 * 86_400)),
+                window("1d", 0.20, None),
             ],
             ..HudState::default()
         };
         let cfg = Config::parse_str("icons = \"ascii\"\n", None).unwrap();
         let palette = cfg.resolve_palette().unwrap();
         let icons = IconSet::for_mode(cfg.icons);
-        let seg = build_one(
-            SegmentId::Quota,
-            &state,
-            &cfg,
-            &palette,
-            &icons,
-            ResolvedColorMode::TrueColor,
-        )
-        .unwrap();
-        let texts: Vec<&str> = seg.runs.iter().map(|r| r.text.as_str()).collect();
-        assert_eq!(texts, ["q:5h 5% 2h13m", " / ", "7d 97% 4d"]);
-        assert_eq!(seg.runs[0].style.fg, Some(palette.quota_critical));
-        assert_eq!(seg.runs[1].style.fg, Some(palette.separator));
-        assert_eq!(seg.runs[2].style.fg, Some(palette.quota_ok));
+        let build = |cfg: &Config, state: &HudState, mode| {
+            build_one(SegmentId::Quota, state, cfg, &palette, &icons, mode).unwrap()
+        };
+        let texts = |seg: &BuiltSegment| -> Vec<String> {
+            seg.runs.iter().map(|r| r.text.clone()).collect()
+        };
+
+        // Without color each window is plain text.
+        let plain = build(&cfg, &state, ResolvedColorMode::None);
+        assert_eq!(
+            texts(&plain),
+            ["q:5h 5% 2h13m", " / ", "7d 50% 4d", " / ", "1d 20%"]
+        );
+
+        // With color each padded window is a gauge filled by what is left:
+        // 5% of 15 columns rounds to 1, 50% of 11 to 6 and 20% of 8 to 2.
+        let seg = build(&cfg, &state, ResolvedColorMode::TrueColor);
+        assert_eq!(
+            texts(&seg),
+            [
+                " ",
+                "q:5h 5% 2h13m ",
+                " / ",
+                " 7d 50",
+                "% 4d ",
+                " / ",
+                " 1",
+                "d 20% ",
+            ]
+        );
+        let fill = |fg, bg| Style {
+            fg: Some(fg),
+            bg: Some(bg),
+            bold: false,
+        };
+        let empty = Style {
+            fg: Some(palette.context_empty_fg),
+            bg: Some(palette.context_empty_bg),
+            bold: false,
+        };
+        assert_eq!(
+            seg.runs[0].style,
+            fill(palette.context_critical_fg, palette.quota_critical)
+        );
+        assert_eq!(seg.runs[1].style, empty);
+        assert_eq!(seg.runs[2].style, Style::fg(palette.separator));
+        assert_eq!(
+            seg.runs[3].style,
+            fill(palette.context_empty_bg, palette.quota_ok)
+        );
+        assert_eq!(seg.runs[4].style, empty);
+        assert_eq!(
+            seg.runs[6].style,
+            fill(palette.context_warn_fg, palette.quota_warn)
+        );
+        assert_eq!(seg.runs[7].style, empty);
 
         // show_below_percent hides the roomy window, and the icon moves to
         // the first window still shown.
@@ -778,41 +845,35 @@ mod tests {
             None,
         )
         .unwrap();
-        let seg_low = build_one(
-            SegmentId::Quota,
-            &HudState {
-                quotas: vec![window("5h", 0.97, None), window("7d", 0.40, None)],
-                ..HudState::default()
-            },
-            &cfg_low,
-            &palette,
-            &icons,
-            ResolvedColorMode::TrueColor,
-        )
-        .unwrap();
-        let texts: Vec<&str> = seg_low.runs.iter().map(|r| r.text.as_str()).collect();
-        assert_eq!(texts, ["q:7d 40%"]);
+        let low = HudState {
+            quotas: vec![window("5h", 0.97, None), window("7d", 0.40, None)],
+            ..HudState::default()
+        };
+        let seg_low = build(&cfg_low, &low, ResolvedColorMode::None);
+        assert_eq!(texts(&seg_low), ["q:7d 40%"]);
 
-        // A segment background carries across the separator between windows.
+        // A segment bg replaces the gauge's empty background, and bold applies
+        // to the filled share.
         let cfg_bg = Config::parse_str(
             "icons = \"ascii\"\n[segments.quota]\nbg = \"#202020\"\nbold = true\n",
             None,
         )
         .unwrap();
-        let seg_bg = build_one(
-            SegmentId::Quota,
-            &state,
-            &cfg_bg,
-            &palette,
-            &icons,
-            ResolvedColorMode::TrueColor,
+        let seg_bg = build(&cfg_bg, &state, ResolvedColorMode::TrueColor);
+        assert!(seg_bg.runs[0].style.bold);
+        assert_eq!(seg_bg.runs[1].style.bg, Some(Color::rgb(0x20, 0x20, 0x20)));
+        assert!(!seg_bg.runs[1].style.bold);
+
+        // fg = "default" keeps the window's color as the fill, and bg = "none"
+        // removes the empty background.
+        let cfg_reset = Config::parse_str(
+            "icons = \"ascii\"\n[segments.quota]\nfg = \"default\"\nbg = \"none\"\n",
+            None,
         )
         .unwrap();
-        assert_eq!(seg_bg.runs[1].text, " / ");
-        assert_eq!(seg_bg.runs[1].style.fg, Some(palette.separator));
-        assert_eq!(seg_bg.runs[1].style.bg, seg_bg.runs[0].style.bg);
-        assert!(seg_bg.runs[1].style.bg.is_some());
-        assert!(seg_bg.runs[1].style.bold);
+        let seg_reset = build(&cfg_reset, &state, ResolvedColorMode::TrueColor);
+        assert_eq!(seg_reset.runs[0].style.bg, Some(palette.quota_critical));
+        assert_eq!(seg_reset.runs[1].style.bg, None);
     }
 
     #[test]

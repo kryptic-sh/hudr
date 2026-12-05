@@ -615,15 +615,37 @@ mod tests {
         assert!(ColorSpec::Hex("#zzzzzz".into()).resolve(&base).is_err());
     }
 
+    const PRESETS: [ThemePreset; 5] = [
+        ThemePreset::Tokyonight,
+        ThemePreset::TokyonightStorm,
+        ThemePreset::Classic,
+        ThemePreset::CatppuccinMocha,
+        ThemePreset::Nord,
+    ];
+
+    // No wildcard arm: a new preset fails to compile here until it is added to
+    // PRESETS above.
+    const _: () = match ThemePreset::Tokyonight {
+        ThemePreset::Tokyonight
+        | ThemePreset::TokyonightStorm
+        | ThemePreset::Classic
+        | ThemePreset::CatppuccinMocha
+        | ThemePreset::Nord => (),
+    };
+
+    #[test]
+    fn quota_warn_and_critical_match_context_gauge_backgrounds() {
+        // build_quota pairs these with the context gauge's warn/critical text.
+        for preset in PRESETS {
+            let p = Palette::for_preset(preset);
+            assert_eq!(p.quota_warn, p.context_warn_bg, "{preset:?}");
+            assert_eq!(p.quota_critical, p.context_critical_bg, "{preset:?}");
+        }
+    }
+
     #[test]
     fn builtin_palettes_never_quantize_into_base16_reserved_indices() {
-        for preset in [
-            ThemePreset::Tokyonight,
-            ThemePreset::TokyonightStorm,
-            ThemePreset::Classic,
-            ThemePreset::CatppuccinMocha,
-            ThemePreset::Nord,
-        ] {
+        for preset in PRESETS {
             let p = Palette::for_preset(preset);
             let colors = [
                 p.dir,
