@@ -433,7 +433,7 @@ fn color_sgr(color: Color, is_bg: bool, mode: ResolvedColorMode) -> Option<Strin
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::state::{IngestOptions, ingest_bytes_with};
+    use crate::state::{IngestOptions, ingest_bytes};
     use crate::theme::ThemePreset;
 
     fn strip_ansi(s: &str) -> String {
@@ -473,7 +473,7 @@ mod tests {
             "task_count": 2,
             "terminal_width": 160
         }"#;
-        let state = ingest_bytes_with(json, &IngestOptions::default(), None, None).unwrap();
+        let state = ingest_bytes(json, &IngestOptions::default()).unwrap();
         let cfg = Config {
             theme: ThemePreset::Classic,
             ..Config::default()
@@ -509,7 +509,7 @@ mod tests {
             }
         }"#
         .as_bytes();
-        let state = ingest_bytes_with(json, &IngestOptions::default(), None, None).unwrap();
+        let state = ingest_bytes(json, &IngestOptions::default()).unwrap();
         let cfg = Config::default();
 
         for width in 0..=160usize {
@@ -540,7 +540,7 @@ mod tests {
                 "current_usage": { "input_tokens": 84000 }
             }
         }"#;
-        let state = ingest_bytes_with(json, &IngestOptions::default(), None, None).unwrap();
+        let state = ingest_bytes(json, &IngestOptions::default()).unwrap();
         let cfg = Config::default();
 
         let out = render_with(&state, &cfg, ResolvedColorMode::None, Some(100));
@@ -568,7 +568,7 @@ mod tests {
                 "current_usage": { "input_tokens": 100000 }
             }
         }"#;
-        let state = ingest_bytes_with(json, &IngestOptions::default(), None, None).unwrap();
+        let state = ingest_bytes(json, &IngestOptions::default()).unwrap();
         let cfg = Config::parse_str(
             r#"
             icons = "ascii"
@@ -603,7 +603,7 @@ mod tests {
             "branch": "feat/long-branch-name",
             "model": { "display_name": "Gemini 4 Neon" }
         }"#;
-        let state = ingest_bytes_with(json, &IngestOptions::default(), None, None).unwrap();
+        let state = ingest_bytes(json, &IngestOptions::default()).unwrap();
         let cfg = Config::parse_str(
             r#"
             icons = "ascii"
@@ -631,7 +631,7 @@ mod tests {
             "workspace": { "current_dir": "/tmp/hudr" },
             "session_name": "sess-1"
         }"#;
-        let state = ingest_bytes_with(json, &IngestOptions::default(), None, None).unwrap();
+        let state = ingest_bytes(json, &IngestOptions::default()).unwrap();
         let cfg = Config::parse_str(
             r#"
             icons = "ascii"

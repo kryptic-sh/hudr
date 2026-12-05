@@ -32,18 +32,6 @@ hold shipped history).
   (always shown when present); can be switched to e.g. `25.0` if low-quota-only
   display is preferred.
 
-- **Claude `effortLevel` settings fallback
-  (`segments.effort.claude_settings_fallback`, default `true`):** when the
-  Claude Code payload has no effort, `ingest_bytes_with` reads `effortLevel`
-  from Claude's `settings.json`. Claude Code (2.1.337+) sends `effort.level` as
-  the live session level and omits it when the model has no effort support, so
-  the fallback can show a stale value, or a level for a model that has none.
-  Options: (a) default it to `false` and keep it opt-in for older Claude Code
-  that never sent effort, (b) remove it, (c) keep as is. Trade-off: (a)/(b) lose
-  the segment on Claude Code versions that predate the stdin field; (c) keeps
-  showing a possibly wrong level. Raised by the dotfiles session on 2026-12-06;
-  needs the user's call.
-
 ---
 
 ## Post-MVP backlog
@@ -91,7 +79,7 @@ cached or index-only mode is requested.
 
 `RawPayload` in `src/state.rs` is strictly typed, so one optional field whose
 shape a harness changes (as Claude Code 2.1.337 did with `effort`, fixed by
-`RawEffort`) makes `ingest_bytes_with` fail and blanks the entire status line.
+`RawEffort`) makes `ingest_bytes` fail and blanks the entire status line.
 Unknown fields are already ignored; the risk is only known fields changing type.
 Option: deserialize each optional field leniently (for example a
 `deserialize_with` helper that maps a type mismatch to `None`), so a bad field
@@ -122,6 +110,14 @@ Raised by the dotfiles session on 2026-12-06; not started.
   Antigravity's `model.display_name` is a fixed string suffix check; compiling
   DFA tables or linking `regex-automata` is pure startup and binary overhead for
   one fixed pattern.
+
+- **Keeping the effort fallbacks that read harness config files, or making them
+  opt-in:** declined 2026-12-06 and removed. Claude's `settings.json`
+  `effortLevel` and Codex's `config.toml` `model_reasoning_effort` showed stale
+  levels (Codex's ignored profiles, `-c` overrides and `/model` switches), and
+  Claude Code (2.1.337+) leaves `effort` out on purpose for models without
+  effort support. Cost accepted: Claude Code versions that predate the `stdin`
+  `effort` field, and Codex payloads without effort, show no effort segment.
 
 ---
 

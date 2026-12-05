@@ -7,7 +7,7 @@ use hudr::cli::{ColorArg, IconsArg, RenderArgs};
 use hudr::config::Config;
 use hudr::git::{self, DetachedMode, GitOptions};
 use hudr::render;
-use hudr::state::{IngestOptions, ingest_bytes_with};
+use hudr::state::{IngestOptions, ingest_bytes};
 use hudr::theme::ResolvedColorMode;
 use unicode_width::UnicodeWidthStr;
 
@@ -183,7 +183,7 @@ fn escape_csi_osc_c1_nul_bidi_and_wide_chars_are_stripped_and_clamped_across_wid
         }
     });
     let bytes = serde_json::to_vec(&payload).unwrap();
-    let state = ingest_bytes_with(&bytes, &IngestOptions::default(), None, None).unwrap();
+    let state = ingest_bytes(&bytes, &IngestOptions::default()).unwrap();
 
     let cfg = Config::parse_str(
         r#"
@@ -244,7 +244,7 @@ fn deterministic_mutated_byte_sweep_never_panics() {
             let idx = (state_rng as usize) % buf.len();
             buf[idx] = (state_rng >> 32) as u8;
         }
-        if let Ok(st) = ingest_bytes_with(&buf, &opts, None, None) {
+        if let Ok(st) = ingest_bytes(&buf, &opts) {
             let _ = render::render_with(&st, &cfg, ResolvedColorMode::TrueColor, Some(80));
         }
     }

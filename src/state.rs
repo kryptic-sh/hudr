@@ -1,22 +1,16 @@
 //! Harness-independent statusline state ingestion and normalization.
 //!
 //! Accepts JSON payloads from Antigravity CLI (`agy`), Claude Code (`claude`),
-//! `hrdr`, Codex CLI (`codex`), and generic harnesses, applies optional
-//! settings-file effort fallbacks, resolves Git metadata directly from disk,
-//! and sanitizes every untrusted string.
+//! `hrdr`, Codex CLI (`codex`), and generic harnesses, resolves Git metadata
+//! directly from disk, and sanitizes every untrusted string.
 
 use std::collections::BTreeMap;
-use std::fs::File;
-use std::io::Read;
 use std::path::Path;
 
 use serde::Deserialize;
 
 use crate::format::{clamp_percent, sanitize_text, strip_effort_suffix};
 use crate::git::{self, GitHead, GitInfo, GitOptions};
-use crate::paths;
-
-const MAX_SETTINGS_FILE_BYTES: u64 = 256 * 1024;
 
 /// Detected or forced LLM CLI harness.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
@@ -29,13 +23,11 @@ pub enum HarnessKind {
     Generic,
 }
 
-/// Options controlling state ingestion, fallback lookups, and Git resolution.
+/// Options controlling state ingestion and Git resolution.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct IngestOptions {
     pub harness_override: Option<HarnessKind>,
     pub strip_effort_suffix: bool,
-    pub claude_settings_fallback: bool,
-    pub codex_config_fallback: bool,
     pub git: GitOptions,
 }
 
@@ -44,8 +36,6 @@ impl Default for IngestOptions {
         Self {
             harness_override: None,
             strip_effort_suffix: true,
-            claude_settings_fallback: true,
-            codex_config_fallback: true,
             git: GitOptions::default(),
         }
     }
@@ -97,34 +87,8 @@ pub struct HudState {
     pub terminal_width: Option<u16>,
 }
 
-/// Ingest a harness JSON payload from `bytes` using default system paths for
-/// optional Claude/Codex effort fallbacks.
+/// Ingest a harness JSON payload from `bytes`.
 pub fn ingest_bytes(bytes: &[u8], options: &IngestOptions) -> Result<HudState, serde_json::Error> {
-    let claude_path = if options.claude_settings_fallback {
-        paths::claude_settings_path()
-    } else {
-        None
-    };
-    let codex_path = if options.codex_config_fallback {
-        paths::codex_config_path(None)
-    } else {
-        None
-    };
-    ingest_bytes_with(
-        bytes,
-        options,
-        claude_path.as_deref(),
-        codex_path.as_deref(),
-    )
-}
-
-/// Pure testable ingestion entry point with explicit fallback file paths.
-pub fn ingest_bytes_with(
-    bytes: &[u8],
-    options: &IngestOptions,
-    claude_settings_path: Option<&Path>,
-    codex_config_path: Option<&Path>,
-) -> Result<HudState, serde_json::Error> {
     let trimmed = trim_ascii_bytes(bytes);
     let raw: RawPayload = if trimmed.is_empty() {
         RawPayload::default()
@@ -183,25 +147,13 @@ pub fn ingest_bytes_with(
         raw.model.as_ref().and_then(RawModel::provider),
     ]);
 
-    let mut effort = first_non_empty([
+    let effort = first_non_empty([
         raw.model.as_ref().and_then(RawModel::effort),
         raw.effort.as_ref().and_then(RawEffort::level),
         raw.effort_level.as_deref(),
         raw.model_reasoning_effort.as_deref(),
         raw.reasoning_effort.as_deref(),
     ]);
-
-    if effort.is_none() {
-        match harness {
-            HarnessKind::Claude if options.claude_settings_fallback => {
-                effort = claude_settings_path.and_then(read_claude_effort_level);
-            }
-            HarnessKind::Codex if options.codex_config_fallback => {
-                effort = codex_config_path.and_then(read_codex_reasoning_effort);
-            }
-            _ => {}
-        }
-    }
 
     let model_name = raw
         .model
@@ -516,49 +468,6 @@ fn extract_sandbox(raw: &RawPayload) -> Option<String> {
     from_sandbox.or_else(|| clean_opt(raw.sandbox_policy.as_deref()))
 }
 
-fn read_claude_effort_level(path: &Path) -> Option<String> {
-    let file = File::open(path).ok()?;
-    let mut buf = Vec::new();
-    file.take(MAX_SETTINGS_FILE_BYTES)
-        .read_to_end(&mut buf)
-        .ok()?;
-    let settings: ClaudeSettings = serde_json::from_slice(&buf).ok()?;
-    clean_opt(settings.effort_level.as_deref())
-}
-
-fn read_codex_reasoning_effort(path: &Path) -> Option<String> {
-    let file = File::open(path).ok()?;
-    let mut buf = Vec::new();
-    file.take(MAX_SETTINGS_FILE_BYTES)
-        .read_to_end(&mut buf)
-        .ok()?;
-    let text = std::str::from_utf8(&buf).ok()?;
-    // Top-level keys appear before the first `[table]` header in TOML.
-    for line in text.lines() {
-        let trimmed = line.trim();
-        if trimmed.starts_with('[') {
-            break;
-        }
-        if trimmed.is_empty() || trimmed.starts_with('#') {
-            continue;
-        }
-        let Some((k, v)) = trimmed.split_once('=') else {
-            continue;
-        };
-        if k.trim() != "model_reasoning_effort" {
-            continue;
-        }
-        let val = v.split('#').next().unwrap_or("").trim();
-        let unquoted = val
-            .strip_prefix('"')
-            .and_then(|s| s.strip_suffix('"'))
-            .or_else(|| val.strip_prefix('\'').and_then(|s| s.strip_suffix('\'')))
-            .unwrap_or(val);
-        return clean_opt(Some(unquoted));
-    }
-    None
-}
-
 fn clean_opt(raw: Option<&str>) -> Option<String> {
     let s = raw?.trim();
     if s.is_empty() {
@@ -590,12 +499,6 @@ fn trim_ascii_bytes(bytes: &[u8]) -> &[u8] {
 }
 
 // ── Wire deserialization structs ─────────────────────────────────────────────
-
-#[derive(Debug, Deserialize)]
-struct ClaudeSettings {
-    #[serde(rename = "effortLevel")]
-    effort_level: Option<String>,
-}
 
 #[derive(Debug, Default, Deserialize)]
 struct RawPayload {
@@ -899,7 +802,7 @@ mod tests {
             "cost": { "total_usd": 0.4213 }
         }"#;
 
-        let state = ingest_bytes_with(json, &IngestOptions::default(), None, None).unwrap();
+        let state = ingest_bytes(json, &IngestOptions::default()).unwrap();
         assert_eq!(state.harness, HarnessKind::Antigravity);
         assert_eq!(state.model_name.as_deref(), Some("Gemini 4 Argon"));
         assert_eq!(state.effort.as_deref(), Some("medium"));
@@ -922,11 +825,7 @@ mod tests {
     }
 
     #[test]
-    fn ingests_claude_payload_with_settings_effort_fallback_and_zero_ctx() {
-        let tmp = tempfile::tempdir().unwrap();
-        let settings = tmp.path().join("settings.json");
-        std::fs::write(&settings, r#"{"effortLevel": "high"}"#).unwrap();
-
+    fn ingests_claude_payload_without_effort_and_zero_ctx() {
         let json = br#"{
             "session_id": "abc-123",
             "workspace": { "current_dir": "/" },
@@ -938,11 +837,10 @@ mod tests {
             "rate_limits": { "five_hour": { "used_percentage": 15.0 } }
         }"#;
 
-        let state =
-            ingest_bytes_with(json, &IngestOptions::default(), Some(&settings), None).unwrap();
+        let state = ingest_bytes(json, &IngestOptions::default()).unwrap();
         assert_eq!(state.harness, HarnessKind::Claude);
         assert_eq!(state.cwd.as_deref(), Some("/"));
-        assert_eq!(state.effort.as_deref(), Some("high"));
+        assert_eq!(state.effort, None);
         assert_eq!(state.ctx_used, Some(0));
         assert_eq!(state.ctx_window, Some(200_000));
         let q = state.quota.expect("claude rate limit");
@@ -984,7 +882,7 @@ mod tests {
             "rate_limits": { "seven_day": { "used_percentage": 0, "resets_at": 1797030000 } }
         }"#;
 
-        let state = ingest_bytes_with(json, &IngestOptions::default(), None, None).unwrap();
+        let state = ingest_bytes(json, &IngestOptions::default()).unwrap();
         assert_eq!(state.harness, HarnessKind::Claude);
         assert_eq!(state.effort.as_deref(), Some("high"));
         assert_eq!(state.model_name.as_deref(), Some("Opus 5.5"));
@@ -992,21 +890,25 @@ mod tests {
     }
 
     #[test]
-    fn object_effort_without_level_falls_back_to_claude_settings() {
-        let tmp = tempfile::tempdir().unwrap();
-        let settings = tmp.path().join("settings.json");
-        std::fs::write(&settings, r#"{"effortLevel": "max"}"#).unwrap();
-
+    fn object_effort_without_level_yields_no_effort() {
         for effort in ["{}", r#"{"level": null}"#] {
             let json = format!(r#"{{"session_id": "abc-123", "effort": {effort}}}"#);
-            let state = ingest_bytes_with(
-                json.as_bytes(),
-                &IngestOptions::default(),
-                Some(&settings),
-                None,
-            )
-            .unwrap();
-            assert_eq!(state.effort.as_deref(), Some("max"), "effort = {effort}");
+            let state = ingest_bytes(json.as_bytes(), &IngestOptions::default()).unwrap();
+            assert_eq!(state.effort, None, "effort = {effort}");
+        }
+    }
+
+    #[test]
+    fn ingests_each_stdin_effort_spelling() {
+        for (key, harness) in [
+            ("effortLevel", HarnessKind::Claude),
+            ("model_reasoning_effort", HarnessKind::Codex),
+            ("reasoning_effort", HarnessKind::Claude),
+        ] {
+            let json = format!(r#"{{"session_id": "s-1", "{key}": "high"}}"#);
+            let state = ingest_bytes(json.as_bytes(), &IngestOptions::default()).unwrap();
+            assert_eq!(state.harness, harness, "key = {key}");
+            assert_eq!(state.effort.as_deref(), Some("high"), "key = {key}");
         }
     }
 
@@ -1017,7 +919,7 @@ mod tests {
             "model": { "display_name": "Gemini 4 Neon", "effort": { "level": "medium" } }
         }"#;
 
-        let state = ingest_bytes_with(json, &IngestOptions::default(), None, None).unwrap();
+        let state = ingest_bytes(json, &IngestOptions::default()).unwrap();
         assert_eq!(state.effort.as_deref(), Some("medium"));
     }
 
@@ -1041,7 +943,7 @@ mod tests {
             "ttft": 1.5
         }"#;
 
-        let state = ingest_bytes_with(json, &IngestOptions::default(), None, None).unwrap();
+        let state = ingest_bytes(json, &IngestOptions::default()).unwrap();
         assert_eq!(state.harness, HarnessKind::Hrdr);
         assert_eq!(state.provider.as_deref(), Some("zen"));
         assert_eq!(state.model_name.as_deref(), Some("qwen3"));
@@ -1063,15 +965,7 @@ mod tests {
     }
 
     #[test]
-    fn ingests_codex_payload_with_config_toml_effort_fallback() {
-        let tmp = tempfile::tempdir().unwrap();
-        let codex_cfg = tmp.path().join("config.toml");
-        std::fs::write(
-            &codex_cfg,
-            "model = \"gpt-5.6-sol\"\nmodel_reasoning_effort = \"medium\" # comment\n[tui]\nanimations = false\n",
-        )
-        .unwrap();
-
+    fn ingests_codex_payload_without_effort() {
         let json = br#"{
             "thread_id": "t-1",
             "cwd": "/home/me/repo",
@@ -1084,10 +978,9 @@ mod tests {
             }
         }"#;
 
-        let state =
-            ingest_bytes_with(json, &IngestOptions::default(), None, Some(&codex_cfg)).unwrap();
+        let state = ingest_bytes(json, &IngestOptions::default()).unwrap();
         assert_eq!(state.harness, HarnessKind::Codex);
-        assert_eq!(state.effort.as_deref(), Some("medium"));
+        assert_eq!(state.effort, None);
         assert_eq!(state.sandbox.as_deref(), Some("workspace-write"));
         assert_eq!(state.tokens_in, Some(5000));
         assert_eq!(state.tokens_out, Some(800));
@@ -1096,27 +989,18 @@ mod tests {
     }
 
     #[test]
-    fn blank_display_name_falls_back_to_model_id_and_generic_skips_claude_fallback() {
-        let tmp = tempfile::tempdir().unwrap();
-        let settings = tmp.path().join("settings.json");
-        std::fs::write(&settings, r#"{"effortLevel": "high"}"#).unwrap();
-
+    fn blank_display_name_falls_back_to_model_id() {
         let json = br#"{
             "model": { "id": "claude-sonnet-4", "display_name": "   \u001b\u0007\u202e  " }
         }"#;
-        let state =
-            ingest_bytes_with(json, &IngestOptions::default(), Some(&settings), None).unwrap();
+        let state = ingest_bytes(json, &IngestOptions::default()).unwrap();
         assert_eq!(state.harness, HarnessKind::Generic);
         assert_eq!(state.model_name.as_deref(), Some("claude-sonnet-4"));
         assert_eq!(state.effort, None);
     }
 
     #[test]
-    fn nested_hrdr_zero_window_used_pct_derivation_and_malformed_settings() {
-        let tmp = tempfile::tempdir().unwrap();
-        let bad_settings = tmp.path().join("bad.json");
-        std::fs::write(&bad_settings, "{not valid json").unwrap();
-
+    fn nested_hrdr_zero_window_used_pct_derivation() {
         let nested_hrdr = br#"{
             "product": "hrdr",
             "model": { "id": "qwen3", "provider": "zen" },
@@ -1126,7 +1010,7 @@ mod tests {
             },
             "compaction": { "enabled": true, "trigger_at": 80000 }
         }"#;
-        let state = ingest_bytes_with(nested_hrdr, &IngestOptions::default(), None, None).unwrap();
+        let state = ingest_bytes(nested_hrdr, &IngestOptions::default()).unwrap();
         assert_eq!(state.harness, HarnessKind::Hrdr);
         assert_eq!(state.provider.as_deref(), Some("zen"));
         assert_eq!(state.ctx_used, Some(50_000));
@@ -1142,13 +1026,7 @@ mod tests {
             "session_id": "s-1",
             "context_window": { "context_window_size": 0 }
         }"#;
-        let z = ingest_bytes_with(
-            zero_win,
-            &IngestOptions::default(),
-            Some(&bad_settings),
-            None,
-        )
-        .unwrap();
+        let z = ingest_bytes(zero_win, &IngestOptions::default()).unwrap();
         assert_eq!(z.harness, HarnessKind::Claude);
         assert_eq!(z.ctx_window, None);
         assert_eq!(z.effort, None);
@@ -1156,14 +1034,14 @@ mod tests {
 
     #[test]
     fn empty_json_and_malformed_json_behave_cleanly() {
-        let empty = ingest_bytes_with(b"{}", &IngestOptions::default(), None, None).unwrap();
+        let empty = ingest_bytes(b"{}", &IngestOptions::default()).unwrap();
         assert_eq!(empty.harness, HarnessKind::Generic);
         assert_eq!(empty.model_name, None);
 
-        let blank = ingest_bytes_with(b"  \n ", &IngestOptions::default(), None, None).unwrap();
+        let blank = ingest_bytes(b"  \n ", &IngestOptions::default()).unwrap();
         assert_eq!(blank.harness, HarnessKind::Generic);
 
-        assert!(ingest_bytes_with(b"{not json", &IngestOptions::default(), None, None).is_err());
+        assert!(ingest_bytes(b"{not json", &IngestOptions::default()).is_err());
     }
 
     #[test]
@@ -1175,7 +1053,7 @@ mod tests {
             "model": { "display_name": "Gemini\u001b[31m" }
         }"#;
 
-        let state = ingest_bytes_with(json, &IngestOptions::default(), None, None).unwrap();
+        let state = ingest_bytes(json, &IngestOptions::default()).unwrap();
         assert!(!state.cwd.unwrap().contains('\u{009b}'));
         let title = state.session_name.unwrap();
         assert!(!title.contains('\x1b'));

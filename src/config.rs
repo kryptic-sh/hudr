@@ -403,9 +403,6 @@ impl Config {
         IngestOptions {
             harness_override,
             strip_effort_suffix: self.segments.model.strip_effort_suffix && effort_active,
-            claude_settings_fallback: self.segments.effort.claude_settings_fallback
-                && effort_active,
-            codex_config_fallback: effort_active,
             git: GitOptions {
                 detached: self.segments.git.detached.into(),
                 show_state: self.segments.git.show_state,
@@ -592,7 +589,6 @@ struct RawModelSegmentConfig {
 struct RawEffortSegmentConfig {
     #[serde(flatten)]
     common: CommonSegmentPatch,
-    claude_settings_fallback: Option<bool>,
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -696,9 +692,6 @@ impl From<RawSegmentsConfig> for SegmentsConfig {
         }
         if let Some(patch) = raw.effort {
             cfg.effort.style_cfg = patch.common.apply(cfg.effort.style_cfg);
-            if let Some(v) = patch.claude_settings_fallback {
-                cfg.effort.claude_settings_fallback = v;
-            }
         }
         if let Some(patch) = raw.subagents {
             cfg.subagents.style_cfg = patch.common.apply(cfg.subagents.style_cfg);
@@ -881,14 +874,12 @@ impl Default for ModelSegmentConfig {
 #[derive(Debug, Clone)]
 pub struct EffortSegmentConfig {
     pub style_cfg: CommonSegmentConfig,
-    pub claude_settings_fallback: bool,
 }
 
 impl Default for EffortSegmentConfig {
     fn default() -> Self {
         Self {
             style_cfg: CommonSegmentConfig::new(true, 4, None),
-            claude_settings_fallback: true,
         }
     }
 }
@@ -980,6 +971,16 @@ mod tests {
 
         let bad_simple_key = Config::parse_str("[segments.cost]\nbogus = 1\n", None);
         assert!(bad_simple_key.is_err());
+
+        let removed_key =
+            Config::parse_str("[segments.effort]\nclaude_settings_fallback = true\n", None)
+                .unwrap_err();
+        assert!(
+            removed_key
+                .to_string()
+                .contains("unknown field `claude_settings_fallback`"),
+            "error should name the removed key: {removed_key}"
+        );
 
         let bad_hex = Config::parse_str("[segments.dir]\nfg = \"#nothex\"\n", None).unwrap_err();
         assert!(

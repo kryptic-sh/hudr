@@ -120,6 +120,55 @@ fn piped_json_exits_zero_for_zero_arg_and_flag_paths() {
 }
 
 #[test]
+fn effort_is_not_read_from_harness_config_files() {
+    let sandbox = tempfile::tempdir().unwrap();
+    let home = sandbox.path().join("home");
+    let claude_dir = home.join(".claude");
+    let codex_dir = home.join(".codex");
+    std::fs::create_dir_all(&claude_dir).unwrap();
+    std::fs::create_dir_all(&codex_dir).unwrap();
+    std::fs::write(
+        claude_dir.join("settings.json"),
+        r#"{"effortLevel":"high"}"#,
+    )
+    .unwrap();
+    std::fs::write(
+        codex_dir.join("config.toml"),
+        "model_reasoning_effort = \"high\"\n",
+    )
+    .unwrap();
+    let cfg_path = sandbox.path().join("nonexistent.toml");
+
+    for payload in [
+        &br#"{"session_id":"s-1","model":{"display_name":"Opus 5.5"}}"#[..],
+        &br#"{"thread_id":"t-1","model":"gpt-5.6-sol"}"#[..],
+    ] {
+        let mut child = hudr_cmd()
+            .args(["--config", cfg_path.to_str().unwrap()])
+            .args(["--color", "never", "--icons", "ascii"])
+            .env("HOME", &home)
+            .env("USERPROFILE", &home)
+            .env("CLAUDE_CONFIG_DIR", &claude_dir)
+            .env("CODEX_HOME", &codex_dir)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        child.stdin.as_mut().unwrap().write_all(payload).unwrap();
+        let out = child.wait_with_output().unwrap();
+        assert!(
+            out.status.success(),
+            "stderr: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        let rendered = String::from_utf8(out.stdout).unwrap();
+        assert!(rendered.contains("mdl:"), "got {rendered:?}");
+        assert!(!rendered.contains("eff:"), "got {rendered:?}");
+    }
+}
+
+#[test]
 fn codex_preview_and_doctor_subcommands_run_cleanly_in_sandbox() {
     let sandbox = tempfile::tempdir().unwrap();
     let home = sandbox.path().join("home");

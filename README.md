@@ -20,9 +20,8 @@ TokyoNight defaults. Part of the [kryptic.sh](https://kryptic.sh) suite.
   - **Antigravity CLI (`agy`):** `.product == "antigravity"`, `model.effort`
     (with duplicate effort-suffix stripping), `quota`, `subagents`,
     `task_count`, and live `terminal_width`.
-  - **Claude Code (`claude`):** reads `effortLevel` from
-    `${CLAUDE_CONFIG_DIR:-~/.claude}/settings.json` when omitted from `stdin`
-    JSON.
+  - **Claude Code (`claude`):** `effort.level` (live session effort),
+    `context_window`, `rate_limits`, and `cost`.
   - **`hrdr`:** native ingestion of `hrdr_app::StatusInputs` fields
     (`provider://model`, compaction thresholds, sandbox, session, TTFT).
   - **Codex CLI (`codex`):** `hudr codex sync` surgically updates

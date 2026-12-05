@@ -8,6 +8,17 @@ and this project adheres to
 
 ## [Unreleased]
 
+### Removed
+
+- **Breaking:** the effort segment no longer reads a level from harness config
+  files when the `stdin` JSON has none: `effortLevel` from Claude Code's
+  `settings.json` and `model_reasoning_effort` from Codex's `config.toml` are
+  gone. Both could show a stale level, or one for a model without effort
+  support; the segment now shows only what the harness sends. The
+  `segments.effort.claude_settings_fallback` config key is removed, and a config
+  that still sets it fails to load, which blanks the status line until the key
+  is deleted (`hudr doctor` names it).
+
 ## [0.1.1] - 2026-12-06
 
 ### Fixed

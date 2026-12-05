@@ -14,7 +14,7 @@ use std::time::Instant;
 
 use hudr::config::Config;
 use hudr::render;
-use hudr::state::{HarnessKind, ingest_bytes_with};
+use hudr::state::{HarnessKind, ingest_bytes};
 use hudr::theme::ResolvedColorMode;
 
 const ITERS: usize = 10_000;
@@ -97,7 +97,7 @@ fn main() {
         serde_json::to_string(&repo1.to_string_lossy()).unwrap()
     );
 
-    // 2. Custom config + Claude Code JSON + settings.json effortLevel + linked worktree
+    // 2. Custom config + Claude Code JSON (object `effort`) + linked worktree
     let wt_dir = setup_linked_worktree(&tmp.path().join("wt"));
     let custom_cfg = tmp.path().join("hudr.toml");
     fs::write(
@@ -105,10 +105,8 @@ fn main() {
         "theme = \"tokyonight\"\nicons = \"nerd\"\n[segments.git]\nshow_worktree = true\n",
     )
     .unwrap();
-    let claude_settings = tmp.path().join("claude-settings.json");
-    fs::write(&claude_settings, r#"{"effortLevel":"high"}"#).unwrap();
     let claude_payload = format!(
-        r#"{{"product":"claude","workspace":{{"current_dir":{}}},"model":{{"id":"claude-opus-4-6","display_name":"Opus 4.6"}},"context_window":{{"total_input_tokens":240000,"total_output_tokens":18500,"context_window_size":200000,"used_percentage":76.0,"current_usage":{{"input_tokens":152000}}}},"terminal_width":140}}"#,
+        r#"{{"product":"claude","workspace":{{"current_dir":{}}},"model":{{"id":"claude-opus-4-6","display_name":"Opus 4.6"}},"effort":{{"level":"high"}},"context_window":{{"total_input_tokens":240000,"total_output_tokens":18500,"context_window_size":200000,"used_percentage":76.0,"current_usage":{{"input_tokens":152000}}}},"terminal_width":140}}"#,
         serde_json::to_string(&wt_dir.to_string_lossy()).unwrap()
     );
 
@@ -125,11 +123,9 @@ fn main() {
     // Pre-benchmark sanity checks ensuring each scenario exercises its full code path.
     {
         let (cfg1, _) = Config::load_from(Some(&missing_cfg)).unwrap();
-        let st1 = ingest_bytes_with(
+        let st1 = ingest_bytes(
             agy_payload.as_bytes(),
             &cfg1.ingest_options(Some(HarnessKind::Antigravity)),
-            None,
-            None,
         )
         .unwrap();
         assert_eq!(
@@ -141,11 +137,9 @@ fn main() {
         );
 
         let (cfg2, _) = Config::load_from(Some(&custom_cfg)).unwrap();
-        let st2 = ingest_bytes_with(
+        let st2 = ingest_bytes(
             claude_payload.as_bytes(),
             &cfg2.ingest_options(Some(HarnessKind::Claude)),
-            Some(&claude_settings),
-            None,
         )
         .unwrap();
         assert_eq!(st2.effort.as_deref(), Some("high"));
@@ -157,11 +151,9 @@ fn main() {
         assert_eq!(b2.worktree.as_deref(), Some("feat-wt"));
 
         let (cfg3, _) = Config::load_from(Some(&tag_cfg)).unwrap();
-        let st3 = ingest_bytes_with(
+        let st3 = ingest_bytes(
             detached_payload.as_bytes(),
             &cfg3.ingest_options(Some(HarnessKind::Antigravity)),
-            None,
-            None,
         )
         .unwrap();
         assert!(matches!(
@@ -177,25 +169,19 @@ fn main() {
     let (p50_1, _, p99_1) = bench_scenario("1. defaults + agy + standard .git/HEAD", || {
         let (cfg, _) = Config::load_from(Some(&missing_cfg)).unwrap();
         let opts = cfg.ingest_options(Some(HarnessKind::Antigravity));
-        let st = ingest_bytes_with(agy_payload.as_bytes(), &opts, None, None).unwrap();
+        let st = ingest_bytes(agy_payload.as_bytes(), &opts).unwrap();
         render::render_with(&st, &cfg, ResolvedColorMode::TrueColor, Some(140)).len()
     });
-    let (p50_2, _, p99_2) = bench_scenario("2. custom toml + claude + settings + worktree", || {
+    let (p50_2, _, p99_2) = bench_scenario("2. custom toml + claude + worktree", || {
         let (cfg, _) = Config::load_from(Some(&custom_cfg)).unwrap();
         let opts = cfg.ingest_options(Some(HarnessKind::Claude));
-        let st = ingest_bytes_with(
-            claude_payload.as_bytes(),
-            &opts,
-            Some(&claude_settings),
-            None,
-        )
-        .unwrap();
+        let st = ingest_bytes(claude_payload.as_bytes(), &opts).unwrap();
         render::render_with(&st, &cfg, ResolvedColorMode::TrueColor, Some(140)).len()
     });
     let (p50_3, _, p99_3) = bench_scenario("3. detached HEAD + 10k-line packed-refs", || {
         let (cfg, _) = Config::load_from(Some(&tag_cfg)).unwrap();
         let opts = cfg.ingest_options(Some(HarnessKind::Antigravity));
-        let st = ingest_bytes_with(detached_payload.as_bytes(), &opts, None, None).unwrap();
+        let st = ingest_bytes(detached_payload.as_bytes(), &opts).unwrap();
         render::render_with(&st, &cfg, ResolvedColorMode::TrueColor, Some(120)).len()
     });
 

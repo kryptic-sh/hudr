@@ -6,7 +6,7 @@ use std::io::{self, Write};
 use crate::cli::HarnessArg;
 use crate::config::Config;
 use crate::render;
-use crate::state::{HarnessKind, ingest_bytes_with};
+use crate::state::{HarnessKind, ingest_bytes};
 
 struct PreviewCase {
     title: &'static str,
@@ -145,7 +145,7 @@ pub fn run_preview(
             continue;
         }
         let opts = config.ingest_options(Some(case.harness));
-        let Ok(state) = ingest_bytes_with(case.payload.as_bytes(), &opts, None, None) else {
+        let Ok(state) = ingest_bytes(case.payload.as_bytes(), &opts) else {
             continue;
         };
         let effective_width = match (width, case.width_override) {
