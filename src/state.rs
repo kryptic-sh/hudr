@@ -185,7 +185,7 @@ pub fn ingest_bytes_with(
 
     let mut effort = first_non_empty([
         raw.model.as_ref().and_then(RawModel::effort),
-        raw.effort.as_deref(),
+        raw.effort.as_ref().and_then(RawEffort::level),
         raw.effort_level.as_deref(),
         raw.model_reasoning_effort.as_deref(),
         raw.reasoning_effort.as_deref(),
@@ -607,7 +607,7 @@ struct RawPayload {
     model: Option<RawModel>,
     provider: Option<String>,
     model_provider: Option<String>,
-    effort: Option<String>,
+    effort: Option<RawEffort>,
     #[serde(rename = "effortLevel")]
     effort_level: Option<String>,
     model_reasoning_effort: Option<String>,
@@ -661,7 +661,7 @@ enum RawModel {
     Object {
         id: Option<String>,
         display_name: Option<String>,
-        effort: Option<String>,
+        effort: Option<RawEffort>,
         provider: Option<String>,
     },
 }
@@ -679,7 +679,7 @@ impl RawModel {
     fn effort(&self) -> Option<&str> {
         match self {
             Self::Name(_) => None,
-            Self::Object { effort, .. } => effort.as_deref(),
+            Self::Object { effort, .. } => effort.as_ref().and_then(RawEffort::level),
         }
     }
 
@@ -687,6 +687,24 @@ impl RawModel {
         match self {
             Self::Name(_) => None,
             Self::Object { provider, .. } => provider.as_deref(),
+        }
+    }
+}
+
+/// Effort as a bare string (`"high"`) or as the object Claude Code sends
+/// (`{"level": "high"}`).
+#[derive(Debug, Deserialize)]
+#[serde(untagged)]
+enum RawEffort {
+    Level(String),
+    Object { level: Option<String> },
+}
+
+impl RawEffort {
+    fn level(&self) -> Option<&str> {
+        match self {
+            Self::Level(level) => Some(level),
+            Self::Object { level } => level.as_deref(),
         }
     }
 }
@@ -933,6 +951,77 @@ mod tests {
     }
 
     #[test]
+    fn ingests_claude_payload_with_object_effort() {
+        // Shape sent by Claude Code 2.1.337: `effort` is an object, alongside
+        // fields hudr does not read and null usage fields.
+        let json = br#"{
+            "session_id": "abc-123",
+            "transcript_path": "/tmp/hudr/abc-123.jsonl",
+            "cwd": "/",
+            "scratchpad_dir": "/tmp/hudr/scratchpad",
+            "effort": { "level": "high" },
+            "model": { "id": "claude-opus-5-5", "display_name": "Opus 5.5" },
+            "workspace": {
+                "current_dir": "/",
+                "project_dir": "/",
+                "added_dirs": [],
+                "repo": { "host": "github.com", "owner": "o", "name": "r" }
+            },
+            "version": "2.1.337",
+            "output_style": { "name": "default" },
+            "cost": { "total_cost_usd": 0, "total_duration_ms": 1636 },
+            "context_window": {
+                "total_input_tokens": 0,
+                "total_output_tokens": 0,
+                "context_window_size": 1000000,
+                "current_usage": null,
+                "used_percentage": null,
+                "remaining_percentage": null
+            },
+            "exceeds_200k_tokens": false,
+            "fast_mode": false,
+            "thinking": { "enabled": true },
+            "rate_limits": { "seven_day": { "used_percentage": 0, "resets_at": 1797030000 } }
+        }"#;
+
+        let state = ingest_bytes_with(json, &IngestOptions::default(), None, None).unwrap();
+        assert_eq!(state.harness, HarnessKind::Claude);
+        assert_eq!(state.effort.as_deref(), Some("high"));
+        assert_eq!(state.model_name.as_deref(), Some("Opus 5.5"));
+        assert_eq!(state.ctx_window, Some(1_000_000));
+    }
+
+    #[test]
+    fn object_effort_without_level_falls_back_to_claude_settings() {
+        let tmp = tempfile::tempdir().unwrap();
+        let settings = tmp.path().join("settings.json");
+        std::fs::write(&settings, r#"{"effortLevel": "max"}"#).unwrap();
+
+        for effort in ["{}", r#"{"level": null}"#] {
+            let json = format!(r#"{{"session_id": "abc-123", "effort": {effort}}}"#);
+            let state = ingest_bytes_with(
+                json.as_bytes(),
+                &IngestOptions::default(),
+                Some(&settings),
+                None,
+            )
+            .unwrap();
+            assert_eq!(state.effort.as_deref(), Some("max"), "effort = {effort}");
+        }
+    }
+
+    #[test]
+    fn ingests_object_effort_nested_in_model() {
+        let json = br#"{
+            "product": "antigravity",
+            "model": { "display_name": "Gemini 4 Neon", "effort": { "level": "medium" } }
+        }"#;
+
+        let state = ingest_bytes_with(json, &IngestOptions::default(), None, None).unwrap();
+        assert_eq!(state.effort.as_deref(), Some("medium"));
+    }
+
+    #[test]
     fn ingests_hrdr_flat_status_inputs_and_compaction_threshold() {
         let json = br#"{
             "product": "hrdr",
@@ -969,6 +1058,7 @@ mod tests {
         );
         assert_eq!(state.session_name.as_deref(), Some("my-session"));
         assert_eq!(state.sandbox.as_deref(), Some("Write"));
+        assert_eq!(state.effort.as_deref(), Some("high"));
         assert_eq!(state.ttft_secs, Some(1.5));
     }
 

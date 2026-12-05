@@ -75,6 +75,18 @@ binary `.git/index` v2/v3/v4 format, which exceeds the `< 2 ms` cold budget on
 large repositories — especially on Windows NTFS. Deferred unless an opt-in
 cached or index-only mode is requested.
 
+### 4. Degrade per field instead of failing the whole payload
+
+`RawPayload` in `src/state.rs` is strictly typed, so one optional field whose
+shape a harness changes (as Claude Code 2.1.337 did with `effort`, fixed by
+`RawEffort`) makes `ingest_bytes_with` fail and blanks the entire status line.
+Unknown fields are already ignored; the risk is only known fields changing type.
+Option: deserialize each optional field leniently (for example a
+`deserialize_with` helper that maps a type mismatch to `None`), so a bad field
+drops only its segment. Trade-off: silent degradation hides harness changes that
+an error would surface, so pair it with a `hudr doctor` or stderr warning.
+Raised by the dotfiles session on 2026-12-06; not started.
+
 ---
 
 ## Considered and declined

@@ -8,6 +8,14 @@ and this project adheres to
 
 ## [Unreleased]
 
+### Fixed
+
+- Claude Code 2.1.337 sends `effort` as an object (`{"level": "high"}`) instead
+  of a string, which made `hudr` reject the whole payload with
+  `invalid stdin JSON` and print nothing. Top-level `effort` and `model.effort`
+  now accept either shape, so the status line renders again and the effort
+  segment shows the level.
+
 ## [0.1.0] - 2026-12-05
 
 ### Added
