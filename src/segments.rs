@@ -7,7 +7,7 @@ use crate::format::{clamp_percent, dir_basename, fmt_cost, fmt_duration, fmt_tok
 use crate::git::GitHead;
 use crate::paths;
 use crate::render::{truncate_runs_to_width, truncate_text_to_width};
-use crate::state::HudState;
+use crate::state::{HudState, QuotaStatus};
 use crate::theme::{Color, IconSet, Palette, ResolvedColorMode, Style};
 
 /// One styled text run within a segment.
@@ -518,6 +518,11 @@ fn build_tasks(
     )
 }
 
+/// Windows the quota segment shows in full; with more (Antigravity sends four),
+/// it drops reset times and gauge padding, so the segment is far less likely to
+/// be dropped whole from a narrow line.
+const QUOTA_FULL_WINDOWS: usize = 2;
+
 fn build_quota(
     state: &HudState,
     config: &Config,
@@ -529,12 +534,15 @@ fn build_quota(
     if !cfg.style_cfg.enabled {
         return None;
     }
+    let shown: Vec<&QuotaStatus> = state
+        .quotas
+        .iter()
+        .filter(|q| clamp_percent(q.remaining_fraction * 100.0) <= cfg.show_below_percent)
+        .collect();
+    let compact = shown.len() > QUOTA_FULL_WINDOWS;
     let mut windows: Vec<(String, Color, Color, f64)> = Vec::new();
-    for quota in &state.quotas {
+    for quota in shown {
         let remaining_pct = clamp_percent(quota.remaining_fraction * 100.0);
-        if remaining_pct > cfg.show_below_percent {
-            continue;
-        }
         // Gauge text per state: the quota warn/critical colors are the context
         // gauge's warn/critical backgrounds, so they take its text colors too.
         let (state_color, fill_text) = if remaining_pct <= cfg.critical_remaining_percent {
@@ -544,11 +552,14 @@ fn build_quota(
         } else {
             (palette.quota_ok, palette.context_empty_bg)
         };
-        let mut text = match quota.label {
+        let label = quota
+            .label
+            .or_else(|| Some(quota.bucket.as_str()).filter(|b| !b.is_empty()));
+        let mut text = match label {
             Some(label) => format!("{label} {remaining_pct:.0}%"),
             None => format!("{remaining_pct:.0}%"),
         };
-        if let Some(secs) = quota.reset_in_seconds {
+        if let Some(secs) = quota.reset_in_seconds.filter(|_| !compact) {
             text.push(' ');
             text.push_str(&fmt_duration(secs));
         }
@@ -582,9 +593,18 @@ fn build_quota(
             color => color,
         };
         let empty_bg = resolve_color(&cfg.style_cfg.bg, palette.context_empty_bg, palette);
+        let label = if compact { text } else { format!(" {text} ") };
+        // Keep one filled cell while any quota is left, so a nearly spent
+        // window still shows its warn/critical color.
+        let cells = label.chars().count().max(1) as f64;
+        let fill_frac = if remaining > 0.0 {
+            remaining.max(1.0 / cells)
+        } else {
+            0.0
+        };
         runs.extend(gauge_runs(
-            &format!(" {text} "),
-            remaining,
+            &label,
+            fill_frac,
             Style::fg_bg(fill_text, fill_bg, cfg.style_cfg.bold),
             Style::fg_bg(palette.context_empty_fg, empty_bg, false),
         ));
@@ -763,7 +783,6 @@ mod tests {
 
     #[test]
     fn build_quota_draws_a_remaining_gauge_per_window() {
-        use crate::state::QuotaStatus;
         let window = |label, remaining_fraction, reset_in_seconds| QuotaStatus {
             bucket: String::new(),
             label: Some(label),
@@ -774,7 +793,6 @@ mod tests {
             quotas: vec![
                 window("5h", 0.05, Some(2 * 3_600 + 13 * 60)),
                 window("7d", 0.50, Some(4 * 86_400)),
-                window("1d", 0.20, None),
             ],
             ..HudState::default()
         };
@@ -790,26 +808,14 @@ mod tests {
 
         // Without color each window is plain text.
         let plain = build(&cfg, &state, ResolvedColorMode::None);
-        assert_eq!(
-            texts(&plain),
-            ["q:5h 5% 2h13m", " / ", "7d 50% 4d", " / ", "1d 20%"]
-        );
+        assert_eq!(texts(&plain), ["q:5h 5% 2h13m", " / ", "7d 50% 4d"]);
 
         // With color each padded window is a gauge filled by what is left:
-        // 5% of 15 columns rounds to 1, 50% of 11 to 6 and 20% of 8 to 2.
+        // 5% of 15 columns rounds to 1 and 50% of 11 to 6.
         let seg = build(&cfg, &state, ResolvedColorMode::TrueColor);
         assert_eq!(
             texts(&seg),
-            [
-                " ",
-                "q:5h 5% 2h13m ",
-                " / ",
-                " 7d 50",
-                "% 4d ",
-                " / ",
-                " 1",
-                "d 20% ",
-            ]
+            [" ", "q:5h 5% 2h13m ", " / ", " 7d 50", "% 4d "]
         );
         let fill = |fg, bg| Style {
             fg: Some(fg),
@@ -832,11 +838,6 @@ mod tests {
             fill(palette.context_empty_bg, palette.quota_ok)
         );
         assert_eq!(seg.runs[4].style, empty);
-        assert_eq!(
-            seg.runs[6].style,
-            fill(palette.context_warn_fg, palette.quota_warn)
-        );
-        assert_eq!(seg.runs[7].style, empty);
 
         // show_below_percent hides the roomy window, and the icon moves to
         // the first window still shown.
@@ -851,6 +852,66 @@ mod tests {
         };
         let seg_low = build(&cfg_low, &low, ResolvedColorMode::None);
         assert_eq!(texts(&seg_low), ["q:7d 40%"]);
+
+        // A bucket with no short label is shown by its name.
+        let unlabelled = HudState {
+            quotas: vec![QuotaStatus {
+                bucket: "custom-bucket".to_string(),
+                label: None,
+                remaining_fraction: 0.3,
+                reset_in_seconds: None,
+            }],
+            ..HudState::default()
+        };
+        let seg_unlabelled = build(&cfg, &unlabelled, ResolvedColorMode::None);
+        assert_eq!(texts(&seg_unlabelled), ["q:custom-bucket 30%"]);
+        let nameless = HudState {
+            quotas: vec![QuotaStatus {
+                bucket: String::new(),
+                ..unlabelled.quotas[0].clone()
+            }],
+            ..HudState::default()
+        };
+        let seg_nameless = build(&cfg, &nameless, ResolvedColorMode::None);
+        assert_eq!(texts(&seg_nameless), ["q:30%"]);
+
+        // More than QUOTA_FULL_WINDOWS windows: no reset times or padding. A
+        // nearly spent window keeps one filled cell (5% of 9 would round to
+        // 0), and 20% of 9 rounds to 2.
+        let four = HudState {
+            quotas: vec![
+                window("gem 5h", 0.89, Some(3_230)),
+                window("gem 7d", 0.05, Some(428_771)),
+                window("3p 5h", 1.0, None),
+                window("3p 7d", 0.20, Some(434_621)),
+            ],
+            ..HudState::default()
+        };
+        let seg_four = build(&cfg, &four, ResolvedColorMode::TrueColor);
+        assert_eq!(
+            texts(&seg_four),
+            [
+                "q:gem 5h 89",
+                "%",
+                " / ",
+                "g",
+                "em 7d 5%",
+                " / ",
+                "3p 5h 100%",
+                " / ",
+                "3p",
+                " 7d 20%",
+            ]
+        );
+        assert_eq!(
+            seg_four.runs[3].style,
+            fill(palette.context_critical_fg, palette.quota_critical)
+        );
+        assert_eq!(
+            seg_four.runs[8].style,
+            fill(palette.context_warn_fg, palette.quota_warn)
+        );
+        assert_eq!(seg_four.runs[9].style, empty);
 
         // A segment bg replaces the gauge's empty background, and bold applies
         // to the filled share.

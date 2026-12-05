@@ -8,6 +8,20 @@ and this project adheres to
 
 ## [Unreleased]
 
+### Fixed
+
+- Antigravity CLI: the quota segment showed only the `quota` bucket with the
+  least left, so with four limits (Gemini and third-party Claude/GPT models,
+  each 5-hour and weekly) three were hidden. Every enabled bucket is now shown,
+  labelled `gem 5h`, `gem 7d`, `3p 5h` and `3p 7d` in that order; a bucket
+  without a known label is shown by its name. A window that has not started
+  (Antigravity sends `reset_in_seconds: 0`) shows no reset time. With more than
+  two windows the segment drops reset times and gauge padding, so it is far less
+  likely to be dropped whole on a narrow line.
+- A quota gauge with any quota left now keeps at least one filled cell, so a
+  nearly spent window still shows its warn/critical color instead of rounding to
+  an empty bar.
+
 ## [0.2.1] - 2026-12-06
 
 ### Changed

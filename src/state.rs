@@ -54,8 +54,8 @@ pub struct CompactionThreshold {
 pub struct QuotaStatus {
     /// Bucket name as sent by the harness (`five_hour`, `gemini-weekly`).
     pub bucket: String,
-    /// Short display label for a rate-limit window (`5h`, `7d`); `None` for
-    /// a harness `quota` map bucket.
+    /// Short display label (`5h`, `gem 7d`); `None` for a `quota` map bucket
+    /// without a known short name, which is then shown by its `bucket` name.
     pub label: Option<&'static str>,
     pub remaining_fraction: f64,
     pub reset_in_seconds: Option<u64>,
@@ -78,8 +78,7 @@ pub struct HudState {
     pub provider: Option<String>,
     pub model_name: Option<String>,
     pub effort: Option<String>,
-    /// Every rate-limit window the harness reports, or the tightest bucket of
-    /// a harness `quota` map.
+    /// Every rate-limit window or `quota` map bucket the harness reports.
     pub quotas: Vec<QuotaStatus>,
     pub subagents_running: usize,
     pub subagents_total: usize,
@@ -388,32 +387,40 @@ fn extract_compaction(raw: &RawPayload, ctx_window: Option<u64>) -> Option<Compa
     })
 }
 
+/// Short labels for Antigravity's `quota` buckets, in display order: `gemini-*`
+/// limit Gemini models, `3p-*` third-party (Claude, GPT) ones.
+const QUOTA_BUCKET_LABELS: [(&str, &str); 4] = [
+    ("gemini-5h", "gem 5h"),
+    ("gemini-weekly", "gem 7d"),
+    ("3p-5h", "3p 5h"),
+    ("3p-weekly", "3p 7d"),
+];
+
 fn extract_quotas(raw: &RawPayload, now_unix: Option<u64>) -> Vec<QuotaStatus> {
     if let Some(ref map) = raw.quota {
-        let mut tightest: Option<QuotaStatus> = None;
-        for (bucket, entry) in map {
-            if entry.disabled.unwrap_or(false) {
-                continue;
-            }
-            let Some(frac) = entry.remaining_fraction.filter(|f| f.is_finite()) else {
-                continue;
-            };
-            let clamped = frac.clamp(0.0, 1.0);
-            let replace = match &tightest {
-                None => true,
-                Some(cur) => clamped < cur.remaining_fraction,
-            };
-            if replace {
-                tightest = Some(QuotaStatus {
+        let mut out: Vec<(usize, QuotaStatus)> = map
+            .iter()
+            .filter(|(_, entry)| !entry.disabled.unwrap_or(false))
+            .filter_map(|(bucket, entry)| {
+                let frac = entry.remaining_fraction.filter(|f| f.is_finite())?;
+                let known = QUOTA_BUCKET_LABELS
+                    .iter()
+                    .position(|(name, _)| name == bucket);
+                let status = QuotaStatus {
                     bucket: sanitize_text(bucket).into_owned(),
-                    label: None,
-                    remaining_fraction: clamped,
-                    reset_in_seconds: entry.reset_in_seconds,
-                });
-            }
-        }
-        if let Some(q) = tightest {
-            return vec![q];
+                    label: known.map(|i| QUOTA_BUCKET_LABELS[i].1),
+                    remaining_fraction: frac.clamp(0.0, 1.0),
+                    // Antigravity sends 0 (with a 1970 `reset_time`) for a
+                    // window that has not started, so there is no reset to show.
+                    reset_in_seconds: entry.reset_in_seconds.filter(|&secs| secs > 0),
+                };
+                Some((known.unwrap_or(QUOTA_BUCKET_LABELS.len()), status))
+            })
+            .collect();
+        if !out.is_empty() {
+            // Known buckets in table order; the rest keep the map's name order.
+            out.sort_by_key(|(rank, _)| *rank);
+            return out.into_iter().map(|(_, status)| status).collect();
         }
     }
 
@@ -789,7 +796,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn ingests_antigravity_payload_strips_effort_and_selects_tightest_quota() {
+    fn ingests_antigravity_payload_strips_effort_and_lists_every_quota_bucket() {
         let json = br#"{
             "product": "antigravity",
             "cwd": "/home/user/hudr",
@@ -816,8 +823,11 @@ mod tests {
                 }
             },
             "quota": {
-                "gemini-weekly": { "remaining_fraction": 0.9378, "reset_in_seconds": 560580 },
-                "gemini-burst": { "remaining_fraction": 0.22, "reset_in_seconds": 3600 },
+                "3p-5h": { "remaining_fraction": 1, "reset_time": "1970-01-01T00:00:00Z", "reset_in_seconds": 0 },
+                "3p-weekly": { "remaining_fraction": 0.5, "reset_in_seconds": 434621 },
+                "custom-bucket": { "remaining_fraction": 0.3 },
+                "gemini-5h": { "remaining_fraction": 0.8864109, "reset_in_seconds": 3230 },
+                "gemini-weekly": { "remaining_fraction": 0.059248995, "reset_in_seconds": 428771 },
                 "disabled-bucket": { "remaining_fraction": 0.01, "disabled": true }
             },
             "subagents": [
@@ -849,12 +859,24 @@ mod tests {
         assert_eq!(state.terminal_width, Some(111));
         assert_eq!(state.cost_usd, Some(0.4213));
 
-        let [quota] = state.quotas.as_slice() else {
-            panic!("expected only the tightest bucket, got {:?}", state.quotas);
-        };
-        assert_eq!(quota.bucket, "gemini-burst");
-        assert_eq!(quota.label, None);
-        assert!((quota.remaining_fraction - 0.22).abs() < 1e-9);
+        // Every enabled bucket, known ones labelled in display order, then the
+        // rest by name; a window that has not started has no reset.
+        let shown: Vec<_> = state
+            .quotas
+            .iter()
+            .map(|q| (q.bucket.as_str(), q.label, q.reset_in_seconds))
+            .collect();
+        assert_eq!(
+            shown,
+            [
+                ("gemini-5h", Some("gem 5h"), Some(3_230)),
+                ("gemini-weekly", Some("gem 7d"), Some(428_771)),
+                ("3p-5h", Some("3p 5h"), None),
+                ("3p-weekly", Some("3p 7d"), Some(434_621)),
+                ("custom-bucket", None, None),
+            ]
+        );
+        assert!((state.quotas[1].remaining_fraction - 0.059_248_995).abs() < 1e-9);
     }
 
     #[test]
