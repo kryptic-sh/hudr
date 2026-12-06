@@ -8,6 +8,8 @@ and this project adheres to
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-06
+
 ### Removed
 
 - **Breaking (library API):** `IconSet::quota_separator`. It was `" "` in every
@@ -271,7 +273,8 @@ and this project adheres to
   tag-gated publish pipeline in `.github/workflows/ci.yml`, and installation and
   harness setup docs in `README.md`.
 
-[Unreleased]: https://github.com/kryptic-sh/hudr/compare/v0.3.1...HEAD
+[Unreleased]: https://github.com/kryptic-sh/hudr/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/kryptic-sh/hudr/compare/v0.3.1...v0.4.0
 [0.3.1]: https://github.com/kryptic-sh/hudr/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/kryptic-sh/hudr/compare/v0.2.6...v0.3.0
 [0.2.6]: https://github.com/kryptic-sh/hudr/compare/v0.2.5...v0.2.6
