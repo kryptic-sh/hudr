@@ -15,6 +15,19 @@ and this project adheres to
 
 ### Changed
 
+- Under Claude Code the context gauge measures usage against the auto-compact
+  window instead of the model's full window, matching the percentage Claude Code
+  reports (measured against that window since Claude Code 2.1.336): with
+  auto-compact at 500k on a 1M model, 450k of context reads `450k of 500k` at
+  90% instead of `450k of 1m`. Claude Code does not report the window itself, so
+  hudr works it out from the tokens and the percentage. That is approximate
+  while usage is low: with a whole-number percentage the window can be off by
+  tens of percent in the first few percent of usage, and moves between turns
+  until the percentage reaches the tens. With auto-compact off, and for payloads
+  identified as another harness (Antigravity's percentage counts output tokens
+  too), the gauge uses the full window. Library: `HudState::ctx_window` is now
+  the window `used_pct` is measured against, so under Claude Code it can be
+  narrower than the model's window.
 - Quota windows are separated by a single space instead of `·` (`/` with ASCII
   icons), and with color every window keeps the padding at the ends of its
   gauge, also in the compact form used for more than two windows, so each window

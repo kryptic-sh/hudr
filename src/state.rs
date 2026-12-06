@@ -75,6 +75,9 @@ pub struct HudState {
     pub tokens_in: Option<u64>,
     pub tokens_out: Option<u64>,
     pub ctx_used: Option<u64>,
+    /// The window `used_pct` is measured against: for Claude Code, the
+    /// auto-compact window its percentage implies; else the model's full
+    /// context window.
     pub ctx_window: Option<u64>,
     pub used_pct: Option<f64>,
     pub compaction: Option<CompactionThreshold>,
@@ -177,8 +180,9 @@ fn ingest_bytes_at(
         info.worktree = git_worktree.clone();
     }
 
-    let usage = extract_usage(&raw);
-    let compaction = extract_compaction(&raw, usage.ctx_window);
+    let usage = extract_usage(&raw, harness);
+    // A compaction reserve is counted from the model's window.
+    let compaction = extract_compaction(&raw, usage.full_window);
 
     let provider = first_non_empty([
         raw.model_provider.as_deref(),
@@ -497,10 +501,12 @@ struct ExtractedUsage {
     tokens_out: Option<u64>,
     ctx_used: Option<u64>,
     ctx_window: Option<u64>,
+    /// The model's context window, which `ctx_window` may be narrower than.
+    full_window: Option<u64>,
     used_pct: Option<f64>,
 }
 
-fn extract_usage(raw: &RawPayload) -> ExtractedUsage {
+fn extract_usage(raw: &RawPayload, harness: HarnessKind) -> ExtractedUsage {
     let cw = raw.context_window.as_ref();
     let tu = raw.token_usage.as_ref();
 
@@ -519,15 +525,17 @@ fn extract_usage(raw: &RawPayload) -> ExtractedUsage {
                 .and_then(|u| u.output_tokens)
         });
 
-    let ctx_window = cw
+    let full_window = cw
         .and_then(RawContextWindow::window_size)
         .or_else(|| tu.and_then(|t| t.model_context_window))
         .filter(|&w| w > 0);
 
-    let explicit_pct = cw
+    // Unclamped for deriving the window: past 100% the tokens are over the
+    // auto-compact threshold, and the window is still the threshold.
+    let reported_pct = cw
         .and_then(RawContextWindow::used_percentage)
-        .filter(|p| p.is_finite())
-        .map(clamp_percent);
+        .filter(|p| p.is_finite());
+    let explicit_pct = reported_pct.map(clamp_percent);
 
     let current_usage_sum = cw.and_then(RawContextWindow::current_usage_sum);
     let last_codex_sum = tu.and_then(|t| t.last_token_usage.as_ref()).map(|u| {
@@ -536,14 +544,22 @@ fn extract_usage(raw: &RawPayload) -> ExtractedUsage {
             .saturating_add(u.cached_input_tokens.unwrap_or(0))
     });
 
-    let ctx_used = current_usage_sum
+    let token_count = current_usage_sum
         .or(raw.ctx_used)
         .or(raw.used_tokens)
-        .or(last_codex_sum)
-        .or_else(|| match (explicit_pct, ctx_window) {
-            (Some(pct), Some(w)) => Some(((pct / 100.0) * w as f64).round() as u64),
-            _ => None,
-        });
+        .or(last_codex_sum);
+    // Only Claude Code documents its percentage as input tokens over the
+    // auto-compact window; Antigravity's counts output tokens too, so it
+    // cannot be turned back into a window.
+    let ctx_window = if harness == HarnessKind::Claude {
+        gauge_window(token_count, reported_pct, full_window)
+    } else {
+        full_window
+    };
+    let ctx_used = token_count.or_else(|| match (explicit_pct, ctx_window) {
+        (Some(pct), Some(w)) => Some(((pct / 100.0) * w as f64).round() as u64),
+        _ => None,
+    });
 
     let used_pct = explicit_pct.or_else(|| match (ctx_used, ctx_window) {
         (Some(used), Some(w)) if w > 0 => Some(clamp_percent((used as f64 / w as f64) * 100.0)),
@@ -555,8 +571,44 @@ fn extract_usage(raw: &RawPayload) -> ExtractedUsage {
         tokens_out,
         ctx_used,
         ctx_window,
+        full_window,
         used_pct,
     }
+}
+
+/// The window Claude Code's `used_pct` of `used` input tokens is measured
+/// against, capped at `full`, the model's context window. Claude Code
+/// (2.1.336+) measures it against the auto-compact window, which it reports
+/// nowhere else, so a 500k auto-compact window on a 1M model shows as 500k.
+///
+/// A whole-number percentage may have been rounded, and a fractional one to
+/// at least one place, so `full` stands whenever it is consistent with the
+/// percentage within that rounding (auto-compact off); otherwise the window is
+/// `used * 100 / used_pct`. With a whole-number percentage that is rough while
+/// usage is low (2% stands for anything from 1.5% to 2.5%) and settles as
+/// usage grows.
+fn gauge_window(used: Option<u64>, used_pct: Option<f64>, full: Option<u64>) -> Option<u64> {
+    const WHOLE_ROUNDING: f64 = 0.5;
+    const FRACTION_ROUNDING: f64 = 0.05;
+    let (Some(used), Some(pct), Some(full)) = (used, used_pct, full) else {
+        return full;
+    };
+    let rounding = if pct.fract() == 0.0 {
+        WHOLE_ROUNDING
+    } else {
+        FRACTION_ROUNDING
+    };
+    if used == 0 || pct <= rounding {
+        return Some(full);
+    }
+    let window_at = |pct: f64| used as f64 * 100.0 / pct;
+    let full_f = full as f64;
+    if (window_at(pct + rounding)..=window_at(pct - rounding)).contains(&full_f)
+        || window_at(pct) >= full_f
+    {
+        return Some(full);
+    }
+    Some(window_at(pct).round() as u64)
 }
 
 fn extract_compaction(raw: &RawPayload, ctx_window: Option<u64>) -> Option<CompactionThreshold> {
@@ -1104,6 +1156,75 @@ mod tests {
         assert_eq!(q.bucket, "five_hour");
         assert_eq!(q.label, Some("5h"));
         assert!((q.remaining_fraction - 0.85).abs() < 1e-9);
+    }
+
+    #[test]
+    fn context_gauge_window_follows_the_window_the_percentage_is_measured_against() {
+        let ingest = |used: u64, pct: f64, window: u64| {
+            let json = format!(
+                r#"{{"session_id": "s", "context_window": {{
+                    "context_window_size": {window},
+                    "used_percentage": {pct},
+                    "current_usage": {{ "input_tokens": {used} }}
+                }}}}"#
+            );
+            let state = ingest_bytes(json.as_bytes(), &IngestOptions::default()).unwrap();
+            (state.ctx_used, state.ctx_window, state.used_pct)
+        };
+        // Claude Code with auto-compact at 500k on a 1M model.
+        assert_eq!(
+            ingest(450_000, 90.0, 1_000_000),
+            (Some(450_000), Some(500_000), Some(90.0))
+        );
+        // A fractional percentage is taken as rounded to at least one place:
+        // 8.86% of 84.2k is a 950k window, not the 1M one.
+        assert_eq!(ingest(84_200, 8.86, 1_000_000).1, Some(950_339));
+        // Past the threshold the window stays the threshold.
+        assert_eq!(
+            ingest(520_000, 104.0, 1_000_000),
+            (Some(520_000), Some(500_000), Some(100.0))
+        );
+        // A percentage at or below zero says nothing about the window.
+        assert_eq!(ingest(1_000, -1.0, 1_000_000).1, Some(1_000_000));
+        // A whole-number percentage consistent with the full window: 15.5k of
+        // 200k is 7.75%, reported as 8.
+        assert_eq!(ingest(15_500, 8.0, 200_000).1, Some(200_000));
+        // A percentage lower than the tokens imply never widens past the
+        // model's window.
+        assert_eq!(ingest(300_000, 10.0, 1_000_000).1, Some(1_000_000));
+        // No tokens to measure: the full window.
+        assert_eq!(ingest(0, 50.0, 1_000_000).1, Some(1_000_000));
+
+        // Other harnesses mean something else by the percentage (Antigravity
+        // counts output tokens too), so their window is the model's.
+        let json = br#"{"product": "antigravity", "context_window": {
+            "context_window_size": 1000000,
+            "used_percentage": 90,
+            "current_usage": { "input_tokens": 450000 }
+        }}"#;
+        let state = ingest_bytes(json, &IngestOptions::default()).unwrap();
+        assert_eq!(state.ctx_window, Some(1_000_000));
+        // Unless the harness is set to Claude Code.
+        let claude = IngestOptions {
+            harness_override: Some(HarnessKind::Claude),
+            ..IngestOptions::default()
+        };
+        assert_eq!(
+            ingest_bytes(json, &claude).unwrap().ctx_window,
+            Some(500_000)
+        );
+
+        // A compaction reserve counts from the model's window, not the
+        // derived one.
+        let json = br#"{"session_id": "s", "compaction": { "reserved": 100000 },
+            "context_window": {
+                "context_window_size": 1000000,
+                "used_percentage": 90,
+                "current_usage": { "input_tokens": 450000 }
+            }}"#;
+        let state = ingest_bytes(json, &IngestOptions::default()).unwrap();
+        assert_eq!(state.ctx_window, Some(500_000));
+        assert_eq!(state.compaction.map(|c| c.trigger_tokens), Some(900_000));
     }
 
     #[test]
