@@ -122,19 +122,34 @@ pub fn ingest_bytes_reporting(
     bytes: &[u8],
     options: &IngestOptions,
 ) -> Result<(HudState, Vec<String>), serde_json::Error> {
+    ingest_bytes_reporting_with_compact_window(bytes, options, || None)
+}
+
+/// [`ingest_bytes_reporting`] given the auto-compact window Claude Code is
+/// configured with (see [`crate::claude::auto_compact_window`]), which is only
+/// called for a Claude Code payload. The window is used when the payload's
+/// percentage agrees with it within rounding and it fits the model's window;
+/// otherwise the window is worked out from the payload as usual.
+pub fn ingest_bytes_reporting_with_compact_window(
+    bytes: &[u8],
+    options: &IngestOptions,
+    compact_window: impl FnOnce() -> Option<u64>,
+) -> Result<(HudState, Vec<String>), serde_json::Error> {
     let now_unix = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .ok()
         .map(|d| d.as_secs());
-    ingest_bytes_at(bytes, options, now_unix)
+    ingest_bytes_at(bytes, options, now_unix, compact_window)
 }
 
-/// [`ingest_bytes_reporting`] with the current Unix time passed in, used to
-/// turn absolute rate-limit reset times into seconds remaining.
+/// [`ingest_bytes_reporting_with_compact_window`] with the current Unix time
+/// passed in, used to turn absolute rate-limit reset times into seconds
+/// remaining.
 fn ingest_bytes_at(
     bytes: &[u8],
     options: &IngestOptions,
     now_unix: Option<u64>,
+    compact_window: impl FnOnce() -> Option<u64>,
 ) -> Result<(HudState, Vec<String>), serde_json::Error> {
     let (raw, dropped) = parse_payload(trim_ascii_bytes(bytes))?;
 
@@ -180,7 +195,7 @@ fn ingest_bytes_at(
         info.worktree = git_worktree.clone();
     }
 
-    let usage = extract_usage(&raw, harness);
+    let usage = extract_usage(&raw, harness, compact_window);
     // A compaction reserve is counted from the model's window.
     let compaction = extract_compaction(&raw, usage.full_window);
 
@@ -506,7 +521,11 @@ struct ExtractedUsage {
     used_pct: Option<f64>,
 }
 
-fn extract_usage(raw: &RawPayload, harness: HarnessKind) -> ExtractedUsage {
+fn extract_usage(
+    raw: &RawPayload,
+    harness: HarnessKind,
+    compact_window: impl FnOnce() -> Option<u64>,
+) -> ExtractedUsage {
     let cw = raw.context_window.as_ref();
     let tu = raw.token_usage.as_ref();
 
@@ -552,7 +571,7 @@ fn extract_usage(raw: &RawPayload, harness: HarnessKind) -> ExtractedUsage {
     // auto-compact window; Antigravity's counts output tokens too, so it
     // cannot be turned back into a window.
     let ctx_window = if harness == HarnessKind::Claude {
-        gauge_window(token_count, reported_pct, full_window)
+        gauge_window(token_count, reported_pct, full_window, compact_window)
     } else {
         full_window
     };
@@ -586,10 +605,21 @@ fn extract_usage(raw: &RawPayload, harness: HarnessKind) -> ExtractedUsage {
 /// percentage within that rounding (auto-compact off); otherwise the window is
 /// `used * 100 / used_pct`. With a whole-number percentage that is rough while
 /// usage is low (2% stands for anything from 1.5% to 2.5%) and settles as
-/// usage grows.
-fn gauge_window(used: Option<u64>, used_pct: Option<f64>, full: Option<u64>) -> Option<u64> {
+/// usage grows. `configured` (asked for only when there are tokens and a
+/// percentage to check it against) is the window Claude Code's settings name;
+/// it is taken instead whenever the percentage agrees with it within that
+/// rounding, which pins the window exactly. It never widens past `full`.
+fn gauge_window(
+    used: Option<u64>,
+    used_pct: Option<f64>,
+    full: Option<u64>,
+    configured: impl FnOnce() -> Option<u64>,
+) -> Option<u64> {
     const WHOLE_ROUNDING: f64 = 0.5;
     const FRACTION_ROUNDING: f64 = 0.05;
+    // Slack for a fractional percentage that sits exactly on a rounding
+    // boundary: `pct - 0.05` is inexact, so the division may land a hair off.
+    const BOUNDARY_SLACK: f64 = 1e-9;
     let (Some(used), Some(pct), Some(full)) = (used, used_pct, full) else {
         return full;
     };
@@ -598,10 +628,21 @@ fn gauge_window(used: Option<u64>, used_pct: Option<f64>, full: Option<u64>) -> 
     } else {
         FRACTION_ROUNDING
     };
+    let window_at = |pct: f64| used as f64 * 100.0 / pct;
+    if used > 0
+        && pct >= 0.0
+        && let Some(configured) = configured().filter(|&w| w <= full)
+    {
+        let w = configured as f64;
+        let agrees = w >= window_at(pct + rounding) * (1.0 - BOUNDARY_SLACK)
+            && (pct <= rounding || w <= window_at(pct - rounding) * (1.0 + BOUNDARY_SLACK));
+        if agrees {
+            return Some(configured);
+        }
+    }
     if used == 0 || pct <= rounding {
         return Some(full);
     }
-    let window_at = |pct: f64| used as f64 * 100.0 / pct;
     let full_f = full as f64;
     if (window_at(pct + rounding)..=window_at(pct - rounding)).contains(&full_f)
         || window_at(pct) >= full_f
@@ -1228,6 +1269,64 @@ mod tests {
     }
 
     #[test]
+    fn a_configured_compact_window_pins_the_gauge_when_the_percentage_agrees() {
+        let ingest = |used: u64, pct: f64, configured: Option<u64>| {
+            let json = format!(
+                r#"{{"session_id": "s", "context_window": {{
+                    "context_window_size": 1000000,
+                    "used_percentage": {pct},
+                    "current_usage": {{ "input_tokens": {used} }}
+                }}}}"#
+            );
+            let (state, _) =
+                ingest_bytes_at(json.as_bytes(), &IngestOptions::default(), None, || {
+                    configured
+                })
+                .unwrap();
+            state.ctx_window
+        };
+        // 446k at 89% works out to 501k; the configured 500k is within the
+        // rounding, so it is shown exactly.
+        assert_eq!(ingest(446_000, 89.0, None), Some(501_124));
+        assert_eq!(ingest(446_000, 89.0, Some(500_000)), Some(500_000));
+        // Early in a session the percentage barely narrows the window.
+        assert_eq!(ingest(12_000, 2.0, None), Some(600_000));
+        assert_eq!(ingest(12_000, 2.0, Some(500_000)), Some(500_000));
+        assert_eq!(ingest(2_000, 0.0, Some(500_000)), Some(500_000));
+        // A percentage that disagrees (a per-model window, say) wins.
+        assert_eq!(ingest(450_000, 75.0, Some(500_000)), Some(600_000));
+        // On a rounding boundary: 10.25k of 500k is 2.05%, reported as 2.1,
+        // and 10.25k * 100 / 2.05 divides to a hair under 500k.
+        assert_eq!(ingest(10_250, 2.1, None), Some(488_095));
+        assert_eq!(ingest(10_250, 2.1, Some(500_000)), Some(500_000));
+        // Never wider than the model's window; no tokens, or a negative
+        // percentage, confirm nothing.
+        assert_eq!(ingest(450_000, 30.0, Some(1_500_000)), Some(1_000_000));
+        assert_eq!(ingest(0, 0.0, Some(500_000)), Some(1_000_000));
+        assert_eq!(ingest(1_000, -1.0, Some(500_000)), Some(1_000_000));
+
+        // Nothing to check it against: the settings are not read.
+        let json = br#"{"session_id": "s", "context_window": {"context_window_size": 1000000}}"#;
+        let (state, _) = ingest_bytes_at(json, &IngestOptions::default(), None, || {
+            panic!("asked for Claude Code's window")
+        })
+        .unwrap();
+        assert_eq!(state.ctx_window, Some(1_000_000));
+
+        // Only a Claude Code payload asks for the configured window.
+        let json = br#"{"product": "antigravity", "context_window": {
+            "context_window_size": 1000000,
+            "used_percentage": 90,
+            "current_usage": { "input_tokens": 450000 }
+        }}"#;
+        let (state, _) = ingest_bytes_at(json, &IngestOptions::default(), None, || {
+            panic!("asked for Claude Code's window")
+        })
+        .unwrap();
+        assert_eq!(state.ctx_window, Some(1_000_000));
+    }
+
+    #[test]
     fn ingests_claude_payload_with_object_effort() {
         // Shape sent by Claude Code 2.1.337: `effort` is an object, alongside
         // fields hudr does not read and null usage fields.
@@ -1313,7 +1412,8 @@ mod tests {
             }
         }"#;
 
-        let (state, _) = ingest_bytes_at(json, &IngestOptions::default(), Some(now)).unwrap();
+        let (state, _) =
+            ingest_bytes_at(json, &IngestOptions::default(), Some(now), || None).unwrap();
         let labels: Vec<_> = state.quotas.iter().map(|q| q.label).collect();
         assert_eq!(labels, [Some("5h"), Some("7d")]);
         assert!((state.quotas[0].remaining_fraction - 0.85).abs() < 1e-9);
@@ -1322,7 +1422,8 @@ mod tests {
         assert_eq!(state.quotas[1].reset_in_seconds, Some(345_600));
 
         // Without a clock the absolute reset time cannot be converted.
-        let (no_clock, _) = ingest_bytes_at(json, &IngestOptions::default(), None).unwrap();
+        let (no_clock, _) =
+            ingest_bytes_at(json, &IngestOptions::default(), None, || None).unwrap();
         assert_eq!(no_clock.quotas[0].reset_in_seconds, None);
     }
 
@@ -1335,7 +1436,8 @@ mod tests {
                 "seven_day": { "used_percentage": 1, "resets_at": 10 }
             }
         }"#;
-        let (state, _) = ingest_bytes_at(json, &IngestOptions::default(), Some(1_000)).unwrap();
+        let (state, _) =
+            ingest_bytes_at(json, &IngestOptions::default(), Some(1_000), || None).unwrap();
         assert_eq!(state.quotas[0].reset_in_seconds, Some(60));
         assert_eq!(state.quotas[1].reset_in_seconds, Some(0));
     }
@@ -1348,7 +1450,8 @@ mod tests {
                 "five_hour": { "used_percentage": 15, "resets_at": "2026-12-06T12:00:00Z" }
             }
         }"#;
-        let (state, _) = ingest_bytes_at(json, &IngestOptions::default(), Some(1_000)).unwrap();
+        let (state, _) =
+            ingest_bytes_at(json, &IngestOptions::default(), Some(1_000), || None).unwrap();
         assert_eq!(state.quotas.len(), 1);
         assert!((state.quotas[0].remaining_fraction - 0.85).abs() < 1e-9);
         assert_eq!(state.quotas[0].reset_in_seconds, None);

@@ -5,6 +5,7 @@
 use std::fmt;
 use std::io::{self, Read, Write};
 
+pub mod claude;
 pub mod cli;
 pub mod codex;
 pub mod config;
@@ -71,7 +72,8 @@ impl From<serde_json::Error> for RenderError {
 
 /// Read harness JSON from `stdin`, load `~/.config/hudr/config.toml` (or
 /// defaults), resolve Git metadata directly from disk, and write the rendered
-/// ANSI status bar to `stdout`.
+/// ANSI status bar to `stdout`. For a Claude Code payload it also reads the
+/// configured auto-compact window ([`claude::auto_compact_window`]).
 ///
 /// Payload fields of the wrong type are dropped without a word; use
 /// [`run_render_reporting`] to learn which.
@@ -95,7 +97,11 @@ pub fn run_render_reporting(
     let cfg = load_render_config(args)?;
     let buf = read_stdin(stdin)?;
     let ingest_opts = cfg.ingest_options(harness_override(args));
-    let (hud_state, dropped) = state::ingest_bytes_reporting(&buf, &ingest_opts)?;
+    let (hud_state, dropped) = state::ingest_bytes_reporting_with_compact_window(
+        &buf,
+        &ingest_opts,
+        claude::auto_compact_window,
+    )?;
     let rendered = render::render(&hud_state, &cfg, args.width);
     stdout.write_all(rendered.as_bytes())?;
     Ok(dropped)
@@ -133,15 +139,19 @@ pub fn run_render_best_effort(
         Vec::new()
     });
     let ingest_opts = cfg.ingest_options(harness_override(args));
-    let (hud_state, dropped) = state::ingest_bytes_reporting(&buf, &ingest_opts)
-        .or_else(|err| {
-            problems.push(format!(
-                "{}; rendered without the payload",
-                RenderError::Json(err)
-            ));
-            state::ingest_bytes_reporting(b"", &ingest_opts)
-        })
-        .unwrap_or_default();
+    let (hud_state, dropped) = state::ingest_bytes_reporting_with_compact_window(
+        &buf,
+        &ingest_opts,
+        claude::auto_compact_window,
+    )
+    .or_else(|err| {
+        problems.push(format!(
+            "{}; rendered without the payload",
+            RenderError::Json(err)
+        ));
+        state::ingest_bytes_reporting(b"", &ingest_opts)
+    })
+    .unwrap_or_default();
     if !dropped.is_empty() {
         problems.push(dropped_fields_warning(&dropped));
     }

@@ -378,3 +378,43 @@ fn codex_preview_and_doctor_subcommands_run_cleanly_in_sandbox() {
         "got {doctor_text}"
     );
 }
+
+#[test]
+fn a_claude_render_pins_the_context_window_claude_code_is_configured_with() {
+    let sandbox = tempfile::tempdir().unwrap();
+    let claude_dir = sandbox.path().join("claude");
+    std::fs::create_dir_all(&claude_dir).unwrap();
+    // 12k tokens at 2% works out to a 600k window; 500k is configured.
+    let payload = br#"{"session_id": "s", "context_window": {
+        "context_window_size": 1000000,
+        "used_percentage": 2,
+        "current_usage": { "input_tokens": 12000 }
+    }}"#;
+    let render = || {
+        let mut child = hudr_cmd()
+            .args(["--color", "never", "--icons", "ascii", "--width", "200"])
+            .env("HUDR_CONFIG", sandbox.path().join("hudr.toml"))
+            .env("HUDR_LOG", sandbox.path().join("hudr.log"))
+            .env("CLAUDE_CONFIG_DIR", &claude_dir)
+            .env_remove("CLAUDE_CODE_AUTO_COMPACT_WINDOW")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        child.stdin.as_mut().unwrap().write_all(payload).unwrap();
+        let out = child.wait_with_output().unwrap();
+        assert!(out.status.success());
+        String::from_utf8(out.stdout).unwrap()
+    };
+
+    let derived = render();
+    assert!(derived.contains("12k/600k"), "{derived:?}");
+
+    std::fs::write(
+        claude_dir.join("settings.json"),
+        r#"{"autoCompactWindow": 500000}"#,
+    )
+    .unwrap();
+    let pinned = render();
+    assert!(pinned.contains("12k/500k"), "{pinned:?}");
+}

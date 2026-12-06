@@ -8,6 +8,24 @@ and this project adheres to
 
 ## [Unreleased]
 
+### Added
+
+- Library: `claude::auto_compact_window`, which reads the auto-compact window
+  Claude Code is configured with, and
+  `state::ingest_bytes_reporting_with_compact_window`, which ingests a payload
+  given that window.
+
+### Fixed
+
+- Under Claude Code the context gauge's window no longer jitters between turns
+  or starts far off early in a session. hudr reads the configured auto-compact
+  window (`$CLAUDE_CODE_AUTO_COMPACT_WINDOW`, else `autoCompactWindow` in
+  `settings.json` under `$CLAUDE_CONFIG_DIR` or `~/.claude`; none when
+  `autoCompactEnabled` is `false`) and shows it exactly whenever Claude Code's
+  rounded percentage agrees with it and it fits the model's window. Otherwise (a
+  per-model `/autocompact` window, `--autocompact`, project settings) the window
+  is still worked out from the payload as in 0.3.0.
+
 ## [0.3.0] - 2026-12-06
 
 ### Added
