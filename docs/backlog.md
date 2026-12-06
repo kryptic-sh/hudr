@@ -60,29 +60,16 @@ crates.io library (`src/lib.rs`). Post-MVP options in `kryptic-sh/hrdr`:
 3. Keep `hrdr`'s internal renderer independent and use `hudr`'s `hrdr` adapter
    only for external wrappers/scripts.
 
-### 2. Codex MCP `tui.status_line_provider` (`openai/codex`)
-
-Verified in upstream `openai/codex` (`codex-rs/config/src/types.rs`,
-`StatusLineSelection::Mcp(StatusLineProviderId)`) on 2026-12-04: in addition to
-`[tui].status_line` item arrays, Codex has an MCP-backed status line provider
-setting (`tui.status_line_provider`). Deferred: an MCP server is a long-lived
-daemon, whereas `hudr codex sync` (`[tui].status_line`) + `hudr`'s stdin JSON
-adapter needs no background process. Revisit `hudr mcp` only if Codex's MCP
-status surface adds custom styling capabilities worth running an stdio server
-for.
-
-### 3. Fold `IconSet::quota_separator` into a constant at the next breaking release
-
-Every icon mode sets it to `" "` since quota windows became separate padded
-gauges, so the field no longer varies. It is a public field of a public struct
-(`hudr::theme::IconSet`), so removing it breaks library callers; do it with the
-next minor (breaking) release and keep the separator as a constant in
-`src/segments.rs`.
-
 ---
 
 ## Considered and declined
 
+- **Codex MCP status line provider (`tui.status_line_provider`, a `hudr mcp`
+  server):** declined 2026-12-06. Upstream `openai/codex` has an MCP-backed
+  status line setting (`StatusLineSelection::Mcp` in
+  `codex-rs/config/src/types.rs`), but an MCP server is a long-lived daemon,
+  while `hudr codex sync` (`[tui].status_line`) plus the stdin JSON adapter
+  needs no background process. Not planned even if Codex adds styling there.
 - **Git working-tree dirty / ahead-behind counts:** declined 2026-12-06. Without
   spawning `git`, dirty counts mean stat'ing every tracked entry against the
   binary `.git/index`, which exceeds the `< 2 ms` budget on large repositories
