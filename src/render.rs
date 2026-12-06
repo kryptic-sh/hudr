@@ -22,9 +22,9 @@ pub fn render(state: &HudState, config: &Config, cli_width: Option<u16>) -> Stri
 /// Under Antigravity CLI, auto-detected truecolor is lowered to 256 colors.
 /// Antigravity re-quantizes truecolor onto the 6x6x6 cube alone, so very dark
 /// colors (near black or bluish black) land on indices `16..=21`, which base16
-/// terminal themes repurpose. [`rgb_to_ansi256`] also considers the grayscale
-/// ramp, and Antigravity passes 256-color indices through unchanged. An
-/// explicit `color = "always"` keeps truecolor.
+/// terminal themes repurpose. [`rgb_to_ansi256`] never picks those, and
+/// Antigravity passes 256-color indices through unchanged. An explicit
+/// `color = "always"` keeps truecolor.
 fn render_in_env(
     state: &HudState,
     config: &Config,

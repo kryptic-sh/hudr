@@ -129,7 +129,9 @@ pub fn resolve_color_mode_with(
 }
 
 /// Quantize a 24-bit RGB color to the nearest xterm 256-color index (6x6x6
-/// color cube `16..=231` or 24-step grayscale ramp `232..=255`).
+/// color cube `16..=231` or 24-step grayscale ramp `232..=255`), skipping
+/// `16..=21`: base16 terminal themes repurpose those slots, so their color
+/// depends on the theme.
 pub fn rgb_to_ansi256(r: u8, g: u8, b: u8) -> u8 {
     const CUBE: [u8; 6] = [0x00, 0x5f, 0x87, 0xaf, 0xd7, 0xff];
 
@@ -146,9 +148,21 @@ pub fn rgb_to_ansi256(r: u8, g: u8, b: u8) -> u8 {
         best
     }
 
-    let ri = nearest_cube(r);
-    let gi = nearest_cube(g);
+    let mut ri = nearest_cube(r);
+    let mut gi = nearest_cube(g);
     let bi = nearest_cube(b);
+    // Red and green both at level 0 is a base16 slot (`16..=21`). Distance is
+    // a sum over channels, so the nearest allowed cube cell raises whichever
+    // of red and green costs less to level 1 (red on a tie).
+    if ri == 0 && gi == 0 {
+        let sq = |d: u8| u32::from(d) * u32::from(d);
+        let cost = |v: u8| sq(v.abs_diff(CUBE[1])) - sq(v);
+        if cost(r) <= cost(g) {
+            ri = 1;
+        } else {
+            gi = 1;
+        }
+    }
     let cube_idx = 16 + 36 * ri as u8 + 6 * gi as u8 + bi as u8;
     let cube_dist = sq_dist(r, g, b, CUBE[ri], CUBE[gi], CUBE[bi]);
 
@@ -361,9 +375,9 @@ impl Palette {
                 context_filled_bg: Color::ansi256(30),
                 context_filled_fg: Color::ansi256(255),
                 context_warn_bg: Color::ansi256(214),
-                context_warn_fg: Color::ansi256(16),
+                context_warn_fg: Color::ansi256(232),
                 context_critical_bg: Color::ansi256(204),
-                context_critical_fg: Color::ansi256(16),
+                context_critical_fg: Color::ansi256(232),
                 context_empty_bg: Color::ansi256(236),
                 context_empty_fg: Color::ansi256(250),
                 model: Color::ansi256(83),
@@ -644,7 +658,7 @@ mod tests {
     }
 
     #[test]
-    fn builtin_palettes_never_quantize_into_base16_reserved_indices() {
+    fn builtin_palettes_never_use_base16_reserved_indices() {
         for preset in PRESETS {
             let p = Palette::for_preset(preset);
             let colors = [
@@ -677,11 +691,24 @@ mod tests {
                 p.separator,
             ];
             for color in colors {
-                if let Color::Rgb(r, g, b) = color {
+                if let Color::Ansi256(idx) = color {
+                    assert!(!(16..=21).contains(&idx), "{preset:?} uses ansi256({idx})");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn rgb_to_ansi256_never_returns_base16_reserved_indices() {
+        // Only red and green both nearest cube level 0 can reach 16..=21;
+        // this sweeps both channels up to cube level 1.
+        for r in 0..=95 {
+            for g in 0..=95 {
+                for b in 0..=255 {
                     let idx = rgb_to_ansi256(r, g, b);
                     assert!(
                         !(16..=21).contains(&idx),
-                        "{preset:?} rgb({r},{g},{b}) quantizes to {idx}"
+                        "rgb({r},{g},{b}) quantizes to {idx}"
                     );
                 }
             }
@@ -690,8 +717,14 @@ mod tests {
 
     #[test]
     fn rgb_to_ansi256_maps_black_white_and_primary_colors() {
-        assert_eq!(rgb_to_ansi256(0, 0, 0), 16);
+        // Black takes the darkest gray, not cube slot 16.
+        assert_eq!(rgb_to_ansi256(0, 0, 0), 232);
         assert_eq!(rgb_to_ansi256(255, 255, 255), 231);
         assert_eq!(rgb_to_ansi256(0x87, 0xaf, 0xff), 111);
+        // Pure blue would be slot 21. Raising red (`#5f00ff`, 57) or green
+        // (`#005fff`, 27) to level 1 is equally near, and ties raise red.
+        assert_eq!(rgb_to_ansi256(0, 0, 255), 57);
+        // Blue with a little green raises green rather than red.
+        assert_eq!(rgb_to_ansi256(0, 40, 255), 27);
     }
 }

@@ -8,6 +8,20 @@ and this project adheres to
 
 ## [Unreleased]
 
+### Fixed
+
+- 256-color output never uses indices `16..=21`, which base16 terminal themes
+  repurpose for their own colors. A `#rrggbb` that used to quantize there (near
+  black, deep blue) now takes the nearest gray or cube color outside them, so it
+  no longer changes with the terminal theme. This affects all 256-color output,
+  including Antigravity CLI under `color = "auto"`. The `classic` preset's
+  context and quota gauge text moves from index 16 to 232 for the same reason.
+
+### Changed
+
+- `hudr doctor` notes that under Antigravity CLI `color = "auto"` lowers
+  truecolor to 256 colors, and that `color = "always"` keeps truecolor.
+
 ## [0.2.3] - 2026-12-06
 
 ### Fixed

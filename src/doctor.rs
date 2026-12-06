@@ -10,6 +10,7 @@ use crate::codex;
 use crate::config::{Config, ConfigSource, MAX_CONFIG_BYTES};
 use crate::git::{self, DetachedMode, GitHead, GitOptions};
 use crate::paths;
+use crate::theme::ColorMode;
 
 /// Resolved paths inspected by [`run_doctor_with`].
 #[derive(Debug, Default)]
@@ -85,6 +86,12 @@ pub fn run_doctor_with(paths: &DoctorPaths, out: &mut impl Write) -> io::Result<
         "  theme={:?} color={:?} icons={:?}",
         cfg.theme, cfg.color, cfg.icons
     )?;
+    if cfg.color == ColorMode::Auto {
+        writeln!(
+            out,
+            "  under Antigravity CLI, color = \"auto\" lowers truecolor to 256 colors; color = \"always\" keeps truecolor"
+        )?;
+    }
 
     // 2. Git discovery timing
     writeln!(out)?;
@@ -296,12 +303,32 @@ mod tests {
         assert!(ok);
         let text = String::from_utf8(out).unwrap();
         assert!(text.contains("using defaults"));
+        assert!(text.contains("color = \"auto\" lowers truecolor to 256 colors"));
         assert!(text.contains("antigravity (shared-settings)"));
         assert!(text.contains("statusLine references hudr"));
         assert!(text.contains("claude-work"));
         assert!(text.contains("drifted:"));
         assert!(text.contains("omitted: subagents"));
         assert!(!text.contains("secret@example.com"));
+    }
+
+    #[test]
+    fn doctor_notes_antigravity_256_colors_only_for_auto_color() {
+        let tmp = tempfile::tempdir().unwrap();
+        let hudr_cfg = tmp.path().join("hudr.toml");
+        fs::write(&hudr_cfg, "color = \"always\"\n").unwrap();
+
+        let paths = DoctorPaths {
+            hudr_config: Some(hudr_cfg),
+            cwd: Some(tmp.path().to_path_buf()),
+            ..DoctorPaths::default()
+        };
+
+        let mut out = Vec::new();
+        assert!(run_doctor_with(&paths, &mut out).unwrap());
+        let text = String::from_utf8(out).unwrap();
+        assert!(text.contains("color=Always"));
+        assert!(!text.contains("lowers truecolor"));
     }
 
     #[test]
