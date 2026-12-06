@@ -120,6 +120,33 @@ fn piped_json_exits_zero_for_zero_arg_and_flag_paths() {
 }
 
 #[test]
+fn a_field_of_the_wrong_type_drops_only_itself_and_warns_on_stderr() {
+    let sandbox = tempfile::tempdir().unwrap();
+    let cfg_path = sandbox.path().join("nonexistent.toml");
+    let payload =
+        br#"{"product":"antigravity","model":{"display_name":"Gemini"},"terminal_width":"wide"}"#;
+
+    let mut child = hudr_cmd()
+        .args(["--config", cfg_path.to_str().unwrap()])
+        .args(["--color", "never", "--icons", "ascii"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    child.stdin.as_mut().unwrap().write_all(payload).unwrap();
+    let out = child.wait_with_output().unwrap();
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(out.status.success(), "stderr: {stderr}");
+    let rendered = String::from_utf8(out.stdout).unwrap();
+    assert!(rendered.contains("mdl:Gemini"), "got {rendered:?}");
+    assert_eq!(
+        stderr,
+        "hudr: ignored payload fields of the wrong type: terminal_width\n"
+    );
+}
+
+#[test]
 fn effort_is_not_read_from_harness_config_files() {
     let sandbox = tempfile::tempdir().unwrap();
     let home = sandbox.path().join("home");

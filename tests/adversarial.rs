@@ -7,7 +7,7 @@ use hudr::cli::{ColorArg, IconsArg, RenderArgs};
 use hudr::config::Config;
 use hudr::git::{self, DetachedMode, GitOptions};
 use hudr::render;
-use hudr::state::{IngestOptions, ingest_bytes};
+use hudr::state::{IngestOptions, ingest_bytes, ingest_bytes_reporting};
 use hudr::theme::ResolvedColorMode;
 use unicode_width::UnicodeWidthStr;
 
@@ -97,6 +97,33 @@ fn malformed_non_utf8_deeply_nested_and_oversized_stdin_never_panics() {
         res.is_ok(),
         "stdin past MAX_STDIN_BYTES should be ignored by take() cap"
     );
+}
+
+#[test]
+fn a_deep_wide_value_in_a_field_of_the_wrong_type_is_dropped_quickly() {
+    // `cwd` is a string, so the object in it is dropped whole without
+    // searching the deep, wide tree inside for fields to keep.
+    let mut payload = String::from(r#"{"model":"gem","cwd":"#);
+    let depth = 100;
+    payload.push_str(&r#"{"a":"#.repeat(depth));
+    payload.push('{');
+    let keys: Vec<String> = (0..40_000).map(|i| format!(r#""k{i}":0"#)).collect();
+    payload.push_str(&keys.join(","));
+    payload.push('}');
+    payload.push_str(&"}".repeat(depth));
+    payload.push('}');
+    assert!(payload.len() < hudr::MAX_STDIN_BYTES as usize);
+
+    let start = std::time::Instant::now();
+    let (state, dropped) =
+        ingest_bytes_reporting(payload.as_bytes(), &IngestOptions::default()).unwrap();
+    let elapsed = start.elapsed();
+    assert_eq!(dropped, ["cwd"]);
+    assert_eq!(state.model_name.as_deref(), Some("gem"));
+    // `dropped` above is what shows the tree was not searched; this bound,
+    // generous for a debug build on a loaded machine, only backstops a
+    // large slowdown.
+    assert!(elapsed.as_secs() < 2, "took {elapsed:?}");
 }
 
 #[test]

@@ -21,6 +21,13 @@ pub mod theme;
 /// Maximum bytes read from `stdin` on a render invocation (1 MiB).
 pub const MAX_STDIN_BYTES: u64 = 1024 * 1024;
 
+/// Dropped payload fields named in the stderr warning; the rest are counted.
+const MAX_REPORTED_FIELDS: usize = 5;
+
+/// Characters of each dropped field's path shown in the stderr warning; a
+/// longer path is cut and ends in `…`.
+const MAX_REPORTED_FIELD_CHARS: usize = 80;
+
 /// Top-level error returned by [`run_render_from_reader`].
 #[derive(Debug)]
 pub enum RenderError {
@@ -62,6 +69,9 @@ impl From<serde_json::Error> for RenderError {
 /// Read harness JSON from `stdin`, load `~/.config/hudr/config.toml` (or
 /// defaults), resolve Git metadata directly from disk, and write the rendered
 /// ANSI status bar to `stdout`.
+///
+/// Payload fields dropped for having the wrong type are named in one warning
+/// line on the process's stderr; the status bar still renders.
 pub fn run_render_from_reader(
     stdin: impl Read,
     stdout: &mut impl Write,
@@ -84,8 +94,62 @@ pub fn run_render_from_reader(
     stdin.take(MAX_STDIN_BYTES).read_to_end(&mut buf)?;
 
     let ingest_opts = cfg.ingest_options(harness_override);
-    let hud_state = state::ingest_bytes(&buf, &ingest_opts)?;
+    let (hud_state, dropped) = state::ingest_bytes_reporting(&buf, &ingest_opts)?;
+    if !dropped.is_empty() {
+        // Best effort: a closed stderr must not cost the status bar.
+        let _ = writeln!(io::stderr(), "{}", dropped_fields_warning(&dropped));
+    }
     let rendered = render::render(&hud_state, &cfg, args.width);
     stdout.write_all(rendered.as_bytes())?;
     Ok(())
+}
+
+/// The stderr warning naming `dropped` payload fields, at most
+/// [`MAX_REPORTED_FIELDS`] of them, each cut to [`MAX_REPORTED_FIELD_CHARS`],
+/// so a payload full of bad fields or long keys cannot flood stderr.
+fn dropped_fields_warning(dropped: &[String]) -> String {
+    let shown = &dropped[..dropped.len().min(MAX_REPORTED_FIELDS)];
+    let names: Vec<String> = shown
+        .iter()
+        .map(
+            |path| match path.char_indices().nth(MAX_REPORTED_FIELD_CHARS) {
+                Some((cut, _)) => format!("{}…", &path[..cut]),
+                None => path.clone(),
+            },
+        )
+        .collect();
+    let mut warning = format!(
+        "hudr: ignored payload fields of the wrong type: {}",
+        names.join(", ")
+    );
+    let hidden = dropped.len() - shown.len();
+    if hidden > 0 {
+        warning.push_str(&format!(" and {hidden} more"));
+    }
+    warning
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn dropped_fields_warning_names_a_bounded_number_of_fields() {
+        let fields = |n: usize| (0..n).map(|i| format!("f{i}")).collect::<Vec<_>>();
+        assert_eq!(
+            dropped_fields_warning(&fields(2)),
+            "hudr: ignored payload fields of the wrong type: f0, f1"
+        );
+        let many = dropped_fields_warning(&fields(MAX_REPORTED_FIELDS + 3));
+        assert!(many.ends_with(&format!("f{} and 3 more", MAX_REPORTED_FIELDS - 1)));
+        assert!(!many.contains(&format!("f{MAX_REPORTED_FIELDS}")));
+
+        let long = "é".repeat(MAX_REPORTED_FIELD_CHARS + 1);
+        let cut = dropped_fields_warning(&[long]);
+        assert!(cut.ends_with(&format!("{}…", "é".repeat(MAX_REPORTED_FIELD_CHARS))));
+        let exact = "é".repeat(MAX_REPORTED_FIELD_CHARS);
+        assert!(
+            dropped_fields_warning(std::slice::from_ref(&exact)).ends_with(&format!(": {exact}"))
+        );
+    }
 }

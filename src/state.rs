@@ -9,6 +9,7 @@ use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::Deserialize;
+use serde_json::{Map, Value};
 
 use crate::format::{clamp_percent, sanitize_text, strip_effort_suffix};
 use crate::git::{self, GitHead, GitInfo, GitOptions};
@@ -94,7 +95,26 @@ pub struct HudState {
 }
 
 /// Ingest a harness JSON payload from `bytes`.
+///
+/// A field whose value has the wrong type (a string where a number belongs,
+/// say) is dropped with only the segments that read it; see
+/// [`ingest_bytes_reporting`] to learn which. Malformed JSON and a payload that
+/// is not a JSON object are still errors. A repeated field is an error too,
+/// unless another field is dropped, in which case its last value wins. Next
+/// to a field of the wrong type, anything [`serde_json::Value`] cannot hold
+/// (a lone UTF-16 surrogate escape, nesting past its recursion limit) still
+/// fails the payload.
 pub fn ingest_bytes(bytes: &[u8], options: &IngestOptions) -> Result<HudState, serde_json::Error> {
+    ingest_bytes_reporting(bytes, options).map(|(state, _)| state)
+}
+
+/// [`ingest_bytes`], also returning the path of every payload field it dropped
+/// for having the wrong type, its keys joined by `.` and stripped of terminal
+/// controls (for example `rate_limits.five_hour.reset_in_seconds`).
+pub fn ingest_bytes_reporting(
+    bytes: &[u8],
+    options: &IngestOptions,
+) -> Result<(HudState, Vec<String>), serde_json::Error> {
     let now_unix = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .ok()
@@ -102,19 +122,14 @@ pub fn ingest_bytes(bytes: &[u8], options: &IngestOptions) -> Result<HudState, s
     ingest_bytes_at(bytes, options, now_unix)
 }
 
-/// [`ingest_bytes`] with the current Unix time passed in, used to turn
-/// absolute rate-limit reset times into seconds remaining.
+/// [`ingest_bytes_reporting`] with the current Unix time passed in, used to
+/// turn absolute rate-limit reset times into seconds remaining.
 fn ingest_bytes_at(
     bytes: &[u8],
     options: &IngestOptions,
     now_unix: Option<u64>,
-) -> Result<HudState, serde_json::Error> {
-    let trimmed = trim_ascii_bytes(bytes);
-    let raw: RawPayload = if trimmed.is_empty() {
-        RawPayload::default()
-    } else {
-        serde_json::from_slice(trimmed)?
-    };
+) -> Result<(HudState, Vec<String>), serde_json::Error> {
+    let (raw, dropped) = parse_payload(trim_ascii_bytes(bytes))?;
 
     let harness = options
         .harness_override
@@ -214,7 +229,7 @@ fn ingest_bytes_at(
         .filter(|v| v.is_finite() && *v >= 0.0);
     let terminal_width = raw.terminal_width.filter(|&w| w > 0);
 
-    Ok(HudState {
+    let state = HudState {
         harness,
         cwd,
         project_dir,
@@ -241,7 +256,79 @@ fn ingest_bytes_at(
         cost_usd,
         ttft_secs,
         terminal_width,
-    })
+    };
+    Ok((state, dropped))
+}
+
+/// Parse `bytes` (already trimmed) into a [`RawPayload`], dropping every field
+/// it cannot read instead of failing the whole payload. Returns the dotted
+/// paths of the dropped fields.
+///
+/// A well-formed payload parses in one strict pass; only a failed one is
+/// re-read as a [`serde_json::Value`] to find and drop the bad fields.
+fn parse_payload(bytes: &[u8]) -> Result<(RawPayload, Vec<String>), serde_json::Error> {
+    if bytes.is_empty() {
+        return Ok((RawPayload::default(), Vec::new()));
+    }
+    let strict_err = match serde_json::from_slice(bytes) {
+        Ok(raw) => return Ok((raw, Vec::new())),
+        Err(err) => err,
+    };
+    // Malformed JSON, or a root that is not an object, has no field to drop.
+    let Ok(Value::Object(mut root)) = serde_json::from_slice::<Value>(bytes) else {
+        return Err(strict_err);
+    };
+    let mut dropped = Vec::new();
+    drop_unreadable_fields(&mut root, "", &|v| v, &mut dropped);
+    // Nothing to drop means the strict pass failed on something pruning
+    // cannot see, such as a repeated field (`Value` keeps only the last).
+    if dropped.is_empty() {
+        return Err(strict_err);
+    }
+    let raw = RawPayload::deserialize(Value::Object(root)).map_err(|_| strict_err)?;
+    Ok((raw, dropped))
+}
+
+/// Remove from `obj` each field that [`RawPayload`] cannot read, recording its
+/// path (prefixed by `path`) in `dropped`. A bad field whose type is an object
+/// loses only the bad fields inside it; any other bad field, an array
+/// included, is dropped whole.
+///
+/// `wrap` rebuilds a whole payload around a value at `obj`'s depth, so each
+/// field is checked alone: field types do not depend on their siblings.
+fn drop_unreadable_fields(
+    obj: &mut Map<String, Value>,
+    path: &str,
+    wrap: &dyn Fn(Value) -> Value,
+    dropped: &mut Vec<String>,
+) {
+    let keys: Vec<String> = obj.keys().cloned().collect();
+    for key in keys {
+        let alone = |v: Value| wrap(Value::Object(Map::from_iter([(key.clone(), v)])));
+        let readable = |v: &Value| RawPayload::deserialize(alone(v.clone())).is_ok();
+        if readable(&obj[&key]) {
+            continue;
+        }
+        let key_text = sanitize_text(&key);
+        let field_path = if path.is_empty() {
+            key_text.into_owned()
+        } else {
+            format!("{path}.{key_text}")
+        };
+        // Search inside only where the field's type is an object, which an
+        // empty one satisfies; anything else (`{}` where a string or array
+        // belongs) cannot be repaired, so the search stops at the schema's
+        // depth however deep the payload nests.
+        match obj.get_mut(&key) {
+            Some(Value::Object(child)) if readable(&Value::Object(Map::new())) => {
+                drop_unreadable_fields(child, &field_path, &alone, dropped);
+            }
+            _ => {
+                obj.remove(&key);
+                dropped.push(field_path);
+            }
+        }
+    }
 }
 
 fn detect_harness(raw: &RawPayload) -> HarnessKind {
@@ -992,7 +1079,7 @@ mod tests {
             }
         }"#;
 
-        let state = ingest_bytes_at(json, &IngestOptions::default(), Some(now)).unwrap();
+        let (state, _) = ingest_bytes_at(json, &IngestOptions::default(), Some(now)).unwrap();
         let labels: Vec<_> = state.quotas.iter().map(|q| q.label).collect();
         assert_eq!(labels, [Some("5h"), Some("7d")]);
         assert!((state.quotas[0].remaining_fraction - 0.85).abs() < 1e-9);
@@ -1001,7 +1088,7 @@ mod tests {
         assert_eq!(state.quotas[1].reset_in_seconds, Some(345_600));
 
         // Without a clock the absolute reset time cannot be converted.
-        let no_clock = ingest_bytes_at(json, &IngestOptions::default(), None).unwrap();
+        let (no_clock, _) = ingest_bytes_at(json, &IngestOptions::default(), None).unwrap();
         assert_eq!(no_clock.quotas[0].reset_in_seconds, None);
     }
 
@@ -1014,7 +1101,7 @@ mod tests {
                 "seven_day": { "used_percentage": 1, "resets_at": 10 }
             }
         }"#;
-        let state = ingest_bytes_at(json, &IngestOptions::default(), Some(1_000)).unwrap();
+        let (state, _) = ingest_bytes_at(json, &IngestOptions::default(), Some(1_000)).unwrap();
         assert_eq!(state.quotas[0].reset_in_seconds, Some(60));
         assert_eq!(state.quotas[1].reset_in_seconds, Some(0));
     }
@@ -1027,7 +1114,7 @@ mod tests {
                 "five_hour": { "used_percentage": 15, "resets_at": "2026-12-06T12:00:00Z" }
             }
         }"#;
-        let state = ingest_bytes_at(json, &IngestOptions::default(), Some(1_000)).unwrap();
+        let (state, _) = ingest_bytes_at(json, &IngestOptions::default(), Some(1_000)).unwrap();
         assert_eq!(state.quotas.len(), 1);
         assert!((state.quotas[0].remaining_fraction - 0.85).abs() < 1e-9);
         assert_eq!(state.quotas[0].reset_in_seconds, None);
@@ -1152,6 +1239,87 @@ mod tests {
         assert_eq!(blank.harness, HarnessKind::Generic);
 
         assert!(ingest_bytes(b"{not json", &IngestOptions::default()).is_err());
+    }
+
+    #[test]
+    fn fields_of_the_wrong_type_drop_alone_and_are_reported() {
+        let ingest = |json: &[u8]| ingest_bytes_reporting(json, &IngestOptions::default()).unwrap();
+
+        // A well-formed payload drops nothing.
+        let (_, dropped) = ingest(br#"{"model": {"display_name": "Gem"}}"#);
+        assert!(dropped.is_empty());
+
+        // A bad top-level field goes; the rest of the payload stays.
+        let (state, dropped) =
+            ingest(br#"{"model": {"display_name": "Gem"}, "terminal_width": "wide"}"#);
+        assert_eq!(state.model_name.as_deref(), Some("Gem"));
+        assert_eq!(state.terminal_width, None);
+        assert_eq!(dropped, ["terminal_width"]);
+
+        // Inside an object only the bad field goes: the 5h window keeps its
+        // usage and loses its reset time, and the 7d window is untouched.
+        let (state, dropped) = ingest(
+            br#"{
+                "session_id": "s-1",
+                "rate_limits": {
+                    "five_hour": { "used_percentage": 15.0, "reset_in_seconds": -5 },
+                    "seven_day": { "used_percentage": 3, "reset_in_seconds": 60 }
+                }
+            }"#,
+        );
+        assert_eq!(dropped, ["rate_limits.five_hour.reset_in_seconds"]);
+        let labels: Vec<_> = state.quotas.iter().map(|q| q.label).collect();
+        assert_eq!(labels, [Some("5h"), Some("7d")]);
+        assert!((state.quotas[0].remaining_fraction - 0.85).abs() < 1e-9);
+        assert_eq!(state.quotas[0].reset_in_seconds, None);
+        assert_eq!(state.quotas[1].reset_in_seconds, Some(60));
+
+        // An object where a list belongs is dropped whole, and reported once
+        // rather than with the fields inside it.
+        let (state, dropped) =
+            ingest(br#"{"subagents": {"a": {"status": 5}}, "model": {"display_name": "Gem"}}"#);
+        assert_eq!(dropped, ["subagents"]);
+        assert_eq!(state.subagents_total, 0);
+        assert_eq!(state.model_name.as_deref(), Some("Gem"));
+
+        // An array is all or nothing: one bad entry drops every subagent.
+        let (state, dropped) = ingest(br#"{"subagents": [{"status": "running"}, {"status": 5}]}"#);
+        assert_eq!(dropped, ["subagents"]);
+        assert_eq!(state.subagents_total, 0);
+
+        // A bad entry in Antigravity's quota map loses only its reset time.
+        let (state, dropped) = ingest(
+            br#"{"product": "antigravity", "quota": {
+                "gemini-5h": { "remaining_fraction": 0.5, "reset_in_seconds": -1 },
+                "gemini-weekly": { "remaining_fraction": 0.9, "reset_in_seconds": 60 }
+            }}"#,
+        );
+        assert_eq!(dropped, ["quota.gemini-5h.reset_in_seconds"]);
+        assert_eq!(state.quotas.len(), 2);
+        assert_eq!(state.quotas[0].reset_in_seconds, None);
+        assert_eq!(state.quotas[1].reset_in_seconds, Some(60));
+
+        // Inside an untagged object only the bad field goes, so the model
+        // name falls back to the id.
+        let (state, dropped) = ingest(br#"{"model": {"display_name": 5, "id": "gem-x"}}"#);
+        assert_eq!(dropped, ["model.display_name"]);
+        assert_eq!(state.model_name.as_deref(), Some("gem-x"));
+
+        // Payload keys reach the warning with terminal controls stripped.
+        let (_, dropped) =
+            ingest(br#"{"quota": {"g\u001b]52;c;x\u0007": {"reset_in_seconds": -1}}}"#);
+        assert_eq!(dropped, ["quota.g]52;c;x.reset_in_seconds"]);
+    }
+
+    #[test]
+    fn a_repeated_field_fails_the_payload_unless_another_field_is_dropped() {
+        let json = br#"{"cwd": "/a", "cwd": "/b"}"#;
+        assert!(ingest_bytes(json, &IngestOptions::default()).is_err());
+
+        let json = br#"{"cwd": "/a", "cwd": "/b", "terminal_width": "wide"}"#;
+        let (state, dropped) = ingest_bytes_reporting(json, &IngestOptions::default()).unwrap();
+        assert_eq!(state.cwd.as_deref(), Some("/b"));
+        assert_eq!(dropped, ["terminal_width"]);
     }
 
     #[test]

@@ -8,6 +8,11 @@ and this project adheres to
 
 ## [Unreleased]
 
+### Added
+
+- `state::ingest_bytes_reporting`: `ingest_bytes` that also returns the paths of
+  the payload fields it dropped for having the wrong type.
+
 ### Fixed
 
 - 256-color output never uses indices `16..=21`, which base16 terminal themes
@@ -19,6 +24,14 @@ and this project adheres to
 
 ### Changed
 
+- A payload field whose value has the wrong type (a string where a number
+  belongs, say) is dropped on its own, with the segments that read it, instead
+  of failing the whole payload and blanking the status line. Inside an object
+  only the bad field goes: a negative `reset_in_seconds` drops just that value,
+  not the window's usage. An array with one bad entry is dropped whole. hudr
+  names the dropped fields in one
+  `hudr: ignored payload fields of the wrong type: …` line on stderr. Malformed
+  JSON is still an error.
 - `hudr doctor` notes that under Antigravity CLI `color = "auto"` lowers
   truecolor to 256 colors, and that `color = "always"` keeps truecolor.
 

@@ -68,22 +68,27 @@ adapter needs no background process. Revisit `hudr mcp` only if Codex's MCP
 status surface adds custom styling capabilities worth running an stdio server
 for.
 
-### 3. Degrade per field instead of failing the whole payload
+### 3. Payload values `serde_json::Value` cannot hold still fail the payload
 
-`RawPayload` in `src/state.rs` is strictly typed, so one optional field whose
-shape a harness changes (as Claude Code 2.1.337 did with `effort`, fixed by
-`RawEffort`) makes `ingest_bytes` fail and blanks the entire status line.
-Unknown fields are already ignored; the risk is only known fields changing type.
-Option: deserialize each optional field leniently (for example a
-`deserialize_with` helper that maps a type mismatch to `None`), so a bad field
-drops only its segment. Trade-off: silent degradation hides harness changes that
-an error would surface, so pair it with a `hudr doctor` or stderr warning.
-**Decided 2026-12-06: lenient parsing plus a warning** naming the fields that
-failed to parse; where the warning surfaces (`hudr doctor` on a saved payload,
-stderr) is still to design. Known strict fields of this kind: `reset_in_seconds`
-(`u64`, so a negative or fractional value fails the payload); `resets_at`
-already reads leniently via `serde_json::Value`. Raised by the dotfiles session
-on 2026-12-06; not started.
+A payload field of the wrong type is dropped alone (`parse_payload` and
+`drop_unreadable_fields` in `src/state.rs`), but that second pass re-reads the
+payload as a `serde_json::Value`, which rejects two things the strict pass
+accepts in unknown fields: a lone UTF-16 surrogate escape (`\ud800`) and nesting
+past its recursion limit. So a bad field next to either still fails the whole
+payload. A lone surrogate in a known string field (`conversation_title`, for
+example, if a harness truncates a title mid-pair) has always failed the payload,
+lenient pass or not. Read from serde_json 1.0.154's source on 2026-12-06; not
+reproduced against a real harness. Fixing it means reading strings leniently
+(`deserialize_with` on the string fields) or pre-scanning for surrogates.
+
+### 4. Where the dropped-field warning surfaces
+
+The warning goes to stderr from `run_render_from_reader` (`src/lib.rs`), capped
+at `MAX_REPORTED_FIELDS` names. Not verified: whether Claude Code or Antigravity
+CLI show or log a statusline command's stderr. Deferred alternatives: a
+`hudr doctor` mode that reads a saved payload and lists the dropped fields, and
+returning the list from `run_render_from_reader` so callers can route it (a
+public signature change, so a minor release).
 
 ---
 
