@@ -76,6 +76,12 @@ tests (a breaking library change).
 
 ## Considered and declined
 
+- **Declaring a lower minimum Rust version than 1.95:** declined 2026-12-06.
+  hudr's real floor is 1.89 (`File::try_lock` in `logfile::rotate_if_full`;
+  edition 2024 alone needs 1.85; 1.88 fails to build, 1.89 builds and passes).
+  `rust-version = "1.95"` is declared on purpose, to match most kryptic-sh
+  projects and leave room to use features up to 1.95. The `msrv` CI job reads
+  that value from `Cargo.toml` and tests on it.
 - **Codex MCP status line provider (`tui.status_line_provider`, a `hudr mcp`
   server):** declined 2026-12-06. Upstream `openai/codex` has an MCP-backed
   status line setting (`StatusLineSelection::Mcp` in
@@ -119,13 +125,11 @@ tests (a breaking library change).
 
 ## Coverage and verification gaps
 
-- **Minimum Rust version is undeclared:** `Cargo.toml` has no `rust-version`.
-  Edition 2024 needs 1.85, and `logfile::rotate_if_full` uses `File::try_lock`,
-  which is newer (1.89, from memory, not checked against a 1.89 toolchain);
-  dependencies may need newer still. Nothing builds hudr on an old toolchain, so
-  a crates.io install on an older Rust fails with a compile error rather than a
-  clear message. Fix: find the real minimum (`cargo msrv` or a build on each
-  candidate toolchain) and declare it.
+- **The minimum Rust version is only checked on Linux:** the `msrv` CI job runs
+  on ubuntu, so Windows- and macOS-only code (hudr's own `#[cfg(windows)]` and
+  platform-specific dependency code) is never built on 1.95; only stable builds
+  it, in the `clippy` and `test` matrices. Low risk; add those OSes to `msrv` if
+  a platform-only build ever breaks on 1.95.
 - **Configured compact window, what is still not read
   (`claude::auto_compact_window`):** managed settings, a per-model window saved
   with `/autocompact` (under `modelSettings`, format undocumented) and the

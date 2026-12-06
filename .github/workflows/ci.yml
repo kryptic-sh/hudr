@@ -41,7 +41,7 @@ jobs:
           {
             echo "### Job groups for this $GITHUB_EVENT_NAME run"
             echo
-            echo '- `rust` (rustfmt, clippy, machete, test, leak-guard, smoke):' \
+            echo '- `rust` (rustfmt, clippy, machete, test, msrv, leak-guard, smoke):' \
               "$(sed -n 's/^rust=//p' "$RUNNER_TEMP/selected")"
             echo '- `deps` (cargo-deny, cargo-audit):' \
               "$(sed -n 's/^deps=//p' "$RUNNER_TEMP/selected")"
@@ -149,6 +149,30 @@ jobs:
           tool: nextest
       - run: cargo nextest run --all-features --locked --no-fail-fast
       - run: cargo test --doc --all-features --locked
+
+  msrv:
+    name: msrv (rust-version)
+    needs: [changes]
+    if: needs.changes.outputs.rust == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # The oldest compiler Cargo.toml's rust-version promises, read from it so
+      # the two cannot drift; a newer feature fails here even though every
+      # other job builds on stable.
+      - id: msrv
+        shell: bash
+        run: |
+          version=$(sed -n 's/^rust-version = "\(.*\)"$/\1/p' Cargo.toml)
+          test -n "$version"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - uses: actions-rust-lang/setup-rust-toolchain@a188e68d0fd2bd36ad51dccb2b07ba6e75105f30 # v2.0.1
+        with:
+          toolchain: ${{ steps.msrv.outputs.version }}
+          cache: false
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - run: rustc --version
+      - run: cargo test --all-targets --all-features --locked
 
   leak-guard:
     name: no test writes real user state ${{ matrix.os }}
@@ -482,6 +506,7 @@ jobs:
         deny,
         audit,
         machete,
+        msrv,
         leak-guard,
         smoke,
         test,
@@ -772,6 +797,7 @@ jobs:
         deny,
         audit,
         test,
+        msrv,
         leak-guard,
         smoke,
         build,
@@ -807,6 +833,7 @@ jobs:
         deny,
         audit,
         test,
+        msrv,
         leak-guard,
         smoke,
         build,

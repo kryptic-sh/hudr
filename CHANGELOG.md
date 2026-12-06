@@ -8,6 +8,12 @@ and this project adheres to
 
 ## [Unreleased]
 
+### Changed
+
+- hudr declares its minimum Rust version, 1.95 (`rust-version` in `Cargo.toml`),
+  so `cargo install hudr` on an older toolchain stops with cargo's own message
+  naming the version instead of a compile error.
+
 ## [0.4.0] - 2026-12-06
 
 ### Removed
