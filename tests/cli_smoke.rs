@@ -119,31 +119,64 @@ fn piped_json_exits_zero_for_zero_arg_and_flag_paths() {
     assert!(rendered.contains("eff:high"), "got {rendered:?}");
 }
 
-#[test]
-fn a_field_of_the_wrong_type_drops_only_itself_and_warns_on_stderr() {
-    let sandbox = tempfile::tempdir().unwrap();
-    let cfg_path = sandbox.path().join("nonexistent.toml");
-    let payload =
-        br#"{"product":"antigravity","model":{"display_name":"Gemini"},"terminal_width":"wide"}"#;
-
+/// Render `payload` with no config, plain output and the log at `log`.
+fn render_logging_to(log: &std::path::Path, payload: &[u8]) -> std::process::Output {
+    let cfg_path = log.with_file_name("nonexistent.toml");
     let mut child = hudr_cmd()
         .args(["--config", cfg_path.to_str().unwrap()])
         .args(["--color", "never", "--icons", "ascii"])
+        .env("HUDR_LOG", log)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
         .unwrap();
     child.stdin.as_mut().unwrap().write_all(payload).unwrap();
-    let out = child.wait_with_output().unwrap();
+    child.wait_with_output().unwrap()
+}
+
+#[test]
+fn a_field_of_the_wrong_type_drops_only_itself_and_is_logged_not_printed() {
+    let sandbox = tempfile::tempdir().unwrap();
+    let log = sandbox.path().join("logs").join("hudr.log");
+    let payload =
+        br#"{"product":"antigravity","model":{"display_name":"Gemini"},"terminal_width":"wide"}"#;
+
+    let out = render_logging_to(&log, payload);
     let stderr = String::from_utf8_lossy(&out.stderr);
     assert!(out.status.success(), "stderr: {stderr}");
     let rendered = String::from_utf8(out.stdout).unwrap();
     assert!(rendered.contains("mdl:Gemini"), "got {rendered:?}");
-    assert_eq!(
-        stderr,
-        "hudr: ignored payload fields of the wrong type: terminal_width\n"
+    assert_eq!(stderr, "");
+    let logged = std::fs::read_to_string(&log).unwrap();
+    assert!(
+        logged.ends_with("Z ignored payload fields of the wrong type: terminal_width\n"),
+        "got {logged:?}"
     );
+
+    // A clean payload logs nothing more.
+    render_logging_to(&log, br#"{"model":"gem"}"#);
+    assert_eq!(std::fs::read_to_string(&log).unwrap(), logged);
+}
+
+#[test]
+fn a_failed_render_is_printed_and_logged() {
+    let sandbox = tempfile::tempdir().unwrap();
+    let log = sandbox.path().join("hudr.log");
+
+    let out = render_logging_to(&log, b"{not json");
+    assert!(!out.status.success());
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        stderr.starts_with("hudr: invalid stdin JSON:"),
+        "got {stderr:?}"
+    );
+    let logged = std::fs::read_to_string(&log).unwrap();
+    assert!(
+        logged.contains("Z render failed: invalid stdin JSON:"),
+        "got {logged:?}"
+    );
+    assert_eq!(logged.lines().count(), 1);
 }
 
 #[test]
@@ -200,6 +233,7 @@ fn codex_preview_and_doctor_subcommands_run_cleanly_in_sandbox() {
     let sandbox = tempfile::tempdir().unwrap();
     let home = sandbox.path().join("home");
     let xdg = sandbox.path().join("xdg");
+    let state = sandbox.path().join("state");
     let codex_dir = home.join(".codex");
     std::fs::create_dir_all(&codex_dir).unwrap();
     std::fs::create_dir_all(&xdg).unwrap();
@@ -212,6 +246,8 @@ fn codex_preview_and_doctor_subcommands_run_cleanly_in_sandbox() {
         cmd.env("HOME", &home)
             .env("USERPROFILE", &home)
             .env("XDG_CONFIG_HOME", &xdg)
+            .env("XDG_STATE_HOME", &state)
+            .env_remove("HUDR_LOG")
             .env("CODEX_HOME", &codex_dir)
             .env_remove("HUDR_CONFIG")
             .env_remove("CLAUDE_CONFIG_DIR");
@@ -274,4 +310,9 @@ fn codex_preview_and_doctor_subcommands_run_cleanly_in_sandbox() {
     let doctor_text = String::from_utf8(doctor_out.stdout).unwrap();
     assert!(doctor_text.contains("hudr doctor"));
     assert!(doctor_text.contains("in sync"));
+    let log = state.join("hudr").join("hudr.log");
+    assert!(
+        doctor_text.contains(&format!("log: {} (nothing logged)", log.display())),
+        "got {doctor_text}"
+    );
 }

@@ -2,12 +2,13 @@
 
 use std::io::{self, IsTerminal, Write};
 use std::process::ExitCode;
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use clap::Parser;
 use hudr::cli::{Cli, CodexCommand, Command, RenderArgs, write_completions, write_man};
 use hudr::codex::{self, SyncOutcome};
 use hudr::config::Config;
-use hudr::{doctor, paths, preview};
+use hudr::{doctor, logfile, paths, preview};
 
 fn run_render(args: &RenderArgs) -> ExitCode {
     let stdin = io::stdin();
@@ -20,11 +21,33 @@ fn run_render(args: &RenderArgs) -> ExitCode {
     }
 
     let mut stdout = io::stdout().lock();
-    if let Err(err) = hudr::run_render_from_reader(stdin.lock(), &mut stdout, args) {
-        let _ = writeln!(io::stderr(), "hudr: {err}");
-        return ExitCode::FAILURE;
+    match hudr::run_render_reporting(stdin.lock(), &mut stdout, args) {
+        Ok(dropped) => {
+            // Logged only: what a harness does with stderr is unknown, and the
+            // status bar rendered.
+            if !dropped.is_empty() {
+                log(&hudr::dropped_fields_warning(&dropped));
+            }
+            ExitCode::SUCCESS
+        }
+        Err(err) => {
+            let _ = writeln!(io::stderr(), "hudr: {err}");
+            log(&format!("render failed: {err}"));
+            ExitCode::FAILURE
+        }
     }
-    ExitCode::SUCCESS
+}
+
+/// Best effort: append `message` to the log at [`paths::hudr_log_path`]. A
+/// log that cannot be written must not cost the status bar.
+fn log(message: &str) {
+    let Some(path) = paths::hudr_log_path() else {
+        return;
+    };
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs());
+    let _ = logfile::append(&path, message, now);
 }
 
 fn load_config(args: &RenderArgs) -> Result<Config, ExitCode> {

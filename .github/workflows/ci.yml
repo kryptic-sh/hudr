@@ -180,6 +180,7 @@ jobs:
           real_home="$HOME"
           HOME="$sentinel" USERPROFILE="$sentinel" \
             XDG_CONFIG_HOME="$sentinel/config" \
+            XDG_STATE_HOME="$sentinel/state" \
             CLAUDE_CONFIG_DIR="$sentinel/claude" \
             CODEX_HOME="$sentinel/codex" \
             cargo nextest run --all-features --locked --no-fail-fast \
@@ -188,7 +189,7 @@ jobs:
           # Exclude Windows's own AppData/ profile tree (which WinInet creates
           # under USERPROFILE with a broken INetCache/Content.IE5 junction).
           leaked="$(find "$sentinel" -mindepth 1 -maxdepth 1 ! -name AppData)"
-          for d in .config/hudr .claude .codex .gemini/antigravity-cli; do
+          for d in .config/hudr .local/state/hudr .claude .codex .gemini/antigravity-cli; do
             if [ -e "$real_home/$d" ]; then
               hit="$(find "$real_home/$d" -newer "$marker")"
               if [ -n "$hit" ]; then

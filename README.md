@@ -146,6 +146,11 @@ style = "basename"   # basename | tilde | project_rel
 Run `hudr preview` to inspect your theme and layout across sample payloads, and
 `hudr doctor` to validate your config and harness integrations.
 
+Warnings never go to stdout or stderr: a payload field of the wrong type is
+dropped and noted in a log. A render that fails prints its error on stderr and
+logs it too. The log is `$HUDR_LOG`, else `$XDG_STATE_HOME/hudr/hudr.log`, else
+`~/.local/state/hudr/hudr.log` (on every OS). `hudr doctor` shows the path.
+
 ## License
 
 MIT — see [LICENSE](LICENSE).

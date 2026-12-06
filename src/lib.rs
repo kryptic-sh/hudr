@@ -11,6 +11,7 @@ pub mod config;
 pub mod doctor;
 pub mod format;
 pub mod git;
+pub mod logfile;
 pub mod paths;
 pub mod preview;
 pub mod render;
@@ -21,14 +22,16 @@ pub mod theme;
 /// Maximum bytes read from `stdin` on a render invocation (1 MiB).
 pub const MAX_STDIN_BYTES: u64 = 1024 * 1024;
 
-/// Dropped payload fields named in the stderr warning; the rest are counted.
+/// Dropped payload fields named in [`dropped_fields_warning`]; the rest are
+/// counted.
 const MAX_REPORTED_FIELDS: usize = 5;
 
-/// Characters of each dropped field's path shown in the stderr warning; a
-/// longer path is cut and ends in `…`.
+/// Characters of each dropped field's path shown in [`dropped_fields_warning`];
+/// a longer path is cut and ends in `…`.
 const MAX_REPORTED_FIELD_CHARS: usize = 80;
 
-/// Top-level error returned by [`run_render_from_reader`].
+/// Top-level error returned by [`run_render_from_reader`] and
+/// [`run_render_reporting`].
 #[derive(Debug)]
 pub enum RenderError {
     Io(io::Error),
@@ -70,13 +73,25 @@ impl From<serde_json::Error> for RenderError {
 /// defaults), resolve Git metadata directly from disk, and write the rendered
 /// ANSI status bar to `stdout`.
 ///
-/// Payload fields dropped for having the wrong type are named in one warning
-/// line on the process's stderr; the status bar still renders.
+/// Payload fields of the wrong type are dropped without a word; use
+/// [`run_render_reporting`] to learn which.
 pub fn run_render_from_reader(
     stdin: impl Read,
     stdout: &mut impl Write,
     args: &cli::RenderArgs,
 ) -> Result<(), RenderError> {
+    run_render_reporting(stdin, stdout, args).map(|_| ())
+}
+
+/// [`run_render_from_reader`], also returning the paths of the payload fields
+/// dropped for having the wrong type (see
+/// [`state::ingest_bytes_reporting`]); the status bar still renders without
+/// them.
+pub fn run_render_reporting(
+    stdin: impl Read,
+    stdout: &mut impl Write,
+    args: &cli::RenderArgs,
+) -> Result<Vec<String>, RenderError> {
     let cfg_path = paths::hudr_config_path(args.config.as_deref());
     let (mut cfg, _) = config::Config::load_from(cfg_path.as_deref())?;
     cfg.apply_cli_overrides(args);
@@ -95,19 +110,15 @@ pub fn run_render_from_reader(
 
     let ingest_opts = cfg.ingest_options(harness_override);
     let (hud_state, dropped) = state::ingest_bytes_reporting(&buf, &ingest_opts)?;
-    if !dropped.is_empty() {
-        // Best effort: a closed stderr must not cost the status bar.
-        let _ = writeln!(io::stderr(), "{}", dropped_fields_warning(&dropped));
-    }
     let rendered = render::render(&hud_state, &cfg, args.width);
     stdout.write_all(rendered.as_bytes())?;
-    Ok(())
+    Ok(dropped)
 }
 
-/// The stderr warning naming `dropped` payload fields, at most
-/// [`MAX_REPORTED_FIELDS`] of them, each cut to [`MAX_REPORTED_FIELD_CHARS`],
-/// so a payload full of bad fields or long keys cannot flood stderr.
-fn dropped_fields_warning(dropped: &[String]) -> String {
+/// A one-line warning naming `dropped` payload fields. Only the first few are
+/// named, the rest counted, and a very long path is cut short, so a payload
+/// full of bad fields or long keys cannot flood the log.
+pub fn dropped_fields_warning(dropped: &[String]) -> String {
     let shown = &dropped[..dropped.len().min(MAX_REPORTED_FIELDS)];
     let names: Vec<String> = shown
         .iter()
@@ -119,7 +130,7 @@ fn dropped_fields_warning(dropped: &[String]) -> String {
         )
         .collect();
     let mut warning = format!(
-        "hudr: ignored payload fields of the wrong type: {}",
+        "ignored payload fields of the wrong type: {}",
         names.join(", ")
     );
     let hidden = dropped.len() - shown.len();
@@ -138,7 +149,7 @@ mod tests {
         let fields = |n: usize| (0..n).map(|i| format!("f{i}")).collect::<Vec<_>>();
         assert_eq!(
             dropped_fields_warning(&fields(2)),
-            "hudr: ignored payload fields of the wrong type: f0, f1"
+            "ignored payload fields of the wrong type: f0, f1"
         );
         let many = dropped_fields_warning(&fields(MAX_REPORTED_FIELDS + 3));
         assert!(many.ends_with(&format!("f{} and 3 more", MAX_REPORTED_FIELDS - 1)));

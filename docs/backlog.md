@@ -81,15 +81,6 @@ lenient pass or not. Read from serde_json 1.0.154's source on 2026-12-06; not
 reproduced against a real harness. Fixing it means reading strings leniently
 (`deserialize_with` on the string fields) or pre-scanning for surrogates.
 
-### 4. Where the dropped-field warning surfaces
-
-The warning goes to stderr from `run_render_from_reader` (`src/lib.rs`), capped
-at `MAX_REPORTED_FIELDS` names. Not verified: whether Claude Code or Antigravity
-CLI show or log a statusline command's stderr. Deferred alternatives: a
-`hudr doctor` mode that reads a saved payload and lists the dropped fields, and
-returning the list from `run_render_from_reader` so callers can route it (a
-public signature change, so a minor release).
-
 ---
 
 ## Considered and declined
@@ -131,6 +122,12 @@ public signature change, so a minor release).
 
 ## Coverage and verification gaps
 
+- **Log rotation race (`logfile::append` in `src/logfile.rs`):** two renders
+  that both find the log full can both rotate it, so the second move replaces
+  the just-rotated history with a one-line log. It needs two warnings or errors
+  logged at the moment of rotation; a failed move is ignored and the line is
+  still written. Not fixed: a lock file or rotate-after-write bookkeeping costs
+  more than the history it would save.
 - **Harness payload verification sources:** Antigravity CLI payload fields and
   execution limits (`300 ms` debounce, `5 s` timeout, `30` consecutive failures)
   were verified against `antigravity.google/docs/cli/statusline.md`; Codex

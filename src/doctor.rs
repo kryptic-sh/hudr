@@ -53,7 +53,10 @@ impl DoctorPaths {
 /// is invalid.
 pub fn run_doctor(config_override: Option<&Path>, out: &mut impl Write) -> io::Result<bool> {
     let resolved = DoctorPaths::from_env(config_override);
-    run_doctor_with(&resolved, out)
+    let ok = run_doctor_with(&resolved, out)?;
+    writeln!(out)?;
+    inspect_log(paths::hudr_log_path().as_deref(), out)?;
+    Ok(ok)
 }
 
 /// Pure, sandbox-testable implementation of `hudr doctor`.
@@ -251,6 +254,20 @@ fn inspect_codex(cfg: &Config, path: Option<&Path>, out: &mut impl Write) -> io:
     Ok(())
 }
 
+/// Report where render warnings and errors are logged, and whether any were.
+fn inspect_log(path: Option<&Path>, out: &mut impl Write) -> io::Result<()> {
+    let Some(p) = path else {
+        return writeln!(out, "log: unresolved");
+    };
+    match std::fs::metadata(p) {
+        Ok(meta) => writeln!(out, "log: {} ({} bytes)", p.display(), meta.len()),
+        Err(err) if err.kind() == io::ErrorKind::NotFound => {
+            writeln!(out, "log: {} (nothing logged)", p.display())
+        }
+        Err(err) => writeln!(out, "log: {} (unreadable: {err})", p.display()),
+    }
+}
+
 fn inspect_file_presence(label: &str, path: Option<&Path>, out: &mut impl Write) -> io::Result<()> {
     let Some(p) = path else {
         return writeln!(out, "  {label}: unresolved");
@@ -329,6 +346,28 @@ mod tests {
         let text = String::from_utf8(out).unwrap();
         assert!(text.contains("color=Always"));
         assert!(!text.contains("lowers truecolor"));
+    }
+
+    #[test]
+    fn doctor_reports_the_log_path_and_whether_anything_was_logged() {
+        let tmp = tempfile::tempdir().unwrap();
+        let log = tmp.path().join("hudr.log");
+        let report = |path: Option<&Path>| {
+            let mut out = Vec::new();
+            inspect_log(path, &mut out).unwrap();
+            String::from_utf8(out).unwrap()
+        };
+
+        assert_eq!(
+            report(Some(&log)),
+            format!("log: {} (nothing logged)\n", log.display())
+        );
+        fs::write(&log, "12345").unwrap();
+        assert_eq!(
+            report(Some(&log)),
+            format!("log: {} (5 bytes)\n", log.display())
+        );
+        assert_eq!(report(None), "log: unresolved\n");
     }
 
     #[test]

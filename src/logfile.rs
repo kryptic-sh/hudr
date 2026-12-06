@@ -1,0 +1,141 @@
+//! Append-only log of render warnings and errors, so they can be read however
+//! a harness treats a statusline command's stderr. Its path comes from
+//! [`crate::paths::hudr_log_path`].
+
+use std::fs::{self, OpenOptions};
+use std::io::{self, Write};
+use std::path::{Path, PathBuf};
+
+use crate::format::sanitize_text;
+
+/// Size at which the log is moved aside to [`rotated_path`] and a new one
+/// started, which keeps it bounded as long as the move succeeds (see
+/// [`append`]).
+pub const MAX_LOG_BYTES: u64 = 1024 * 1024;
+
+/// Append `message` to the log at `path` as one line, prefixed with
+/// `now_unix` as an RFC 3339 UTC timestamp. Creates the log's directory when
+/// missing, and first moves a log of [`MAX_LOG_BYTES`] or more to
+/// [`rotated_path`], replacing the previous one. A move that fails (another
+/// render rotated first, say) is ignored: the line is still appended, to
+/// whichever log is current, so logging never stops over it.
+pub fn append(path: &Path, message: &str, now_unix: u64) -> io::Result<()> {
+    if let Some(dir) = path.parent().filter(|d| !d.as_os_str().is_empty()) {
+        fs::create_dir_all(dir)?;
+    }
+    if fs::metadata(path).is_ok_and(|m| m.len() >= MAX_LOG_BYTES) {
+        let _ = fs::rename(path, rotated_path(path));
+    }
+    let line = format!("{} {}\n", rfc3339_utc(now_unix), sanitize_text(message));
+    OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(path)?
+        .write_all(line.as_bytes())
+}
+
+/// Where [`append`] moves a full log: `path` with `.old` appended.
+pub fn rotated_path(path: &Path) -> PathBuf {
+    let mut rotated = path.as_os_str().to_owned();
+    rotated.push(".old");
+    PathBuf::from(rotated)
+}
+
+/// `secs` since the Unix epoch as `YYYY-MM-DDTHH:MM:SSZ`.
+fn rfc3339_utc(secs: u64) -> String {
+    let (year, month, day) = civil_from_days(secs / 86_400);
+    let rem = secs % 86_400;
+    format!(
+        "{year:04}-{month:02}-{day:02}T{:02}:{:02}:{:02}Z",
+        rem / 3_600,
+        rem % 3_600 / 60,
+        rem % 60
+    )
+}
+
+/// Proleptic Gregorian `(year, month, day)` for `days` since 1970-01-01:
+/// Howard Hinnant's `civil_from_days`
+/// (<https://howardhinnant.github.io/date_algorithms.html>), for non-negative
+/// day counts only.
+fn civil_from_days(days: u64) -> (u64, u64, u64) {
+    let z = days + 719_468;
+    let era = z / 146_097;
+    let doe = z % 146_097;
+    let yoe = (doe - doe / 1_460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let day = doy - (153 * mp + 2) / 5 + 1;
+    let month = if mp < 10 { mp + 3 } else { mp - 9 };
+    let year = yoe + era * 400 + u64::from(month <= 2);
+    (year, month, day)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rfc3339_utc_matches_known_dates() {
+        // Expected values from Python's datetime.fromtimestamp(t, timezone.utc).
+        assert_eq!(rfc3339_utc(0), "1970-01-01T00:00:00Z");
+        assert_eq!(rfc3339_utc(951_782_400), "2000-02-29T00:00:00Z");
+        assert_eq!(rfc3339_utc(1_709_164_800), "2024-02-29T00:00:00Z");
+        assert_eq!(rfc3339_utc(1_797_000_000), "2026-12-11T14:40:00Z");
+        assert_eq!(rfc3339_utc(4_102_444_799), "2099-12-31T23:59:59Z");
+    }
+
+    #[test]
+    fn append_creates_the_directory_and_adds_one_sanitized_line_per_call() {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("state").join("hudr").join("hudr.log");
+
+        append(&path, "first", 0).unwrap();
+        append(&path, "second\nline\x1b[31m", 951_782_400).unwrap();
+
+        assert_eq!(
+            fs::read_to_string(&path).unwrap(),
+            "1970-01-01T00:00:00Z first\n2000-02-29T00:00:00Z second line[31m\n"
+        );
+    }
+
+    #[test]
+    fn append_moves_a_full_log_aside_before_writing() {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("hudr.log");
+        let full = vec![b'x'; usize::try_from(MAX_LOG_BYTES).unwrap()];
+        fs::write(&path, &full).unwrap();
+        fs::write(rotated_path(&path), "older").unwrap();
+
+        append(&path, "fresh", 0).unwrap();
+
+        assert_eq!(fs::read(rotated_path(&path)).unwrap(), full);
+        assert_eq!(
+            fs::read_to_string(&path).unwrap(),
+            "1970-01-01T00:00:00Z fresh\n"
+        );
+
+        // Just under the limit, the log keeps growing in place.
+        let almost = vec![b'x'; usize::try_from(MAX_LOG_BYTES - 1).unwrap()];
+        fs::write(&path, &almost).unwrap();
+        append(&path, "more", 0).unwrap();
+        assert!(fs::read(&path).unwrap().starts_with(&almost));
+        assert_eq!(fs::read(rotated_path(&path)).unwrap(), full);
+    }
+
+    #[test]
+    fn append_still_writes_when_the_log_cannot_be_moved_aside() {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("hudr.log");
+        let full = vec![b'x'; usize::try_from(MAX_LOG_BYTES).unwrap()];
+        fs::write(&path, &full).unwrap();
+        // A non-empty directory in the way makes the move fail on every OS.
+        fs::create_dir(rotated_path(&path)).unwrap();
+        fs::write(rotated_path(&path).join("keep"), "").unwrap();
+
+        append(&path, "kept", 0).unwrap();
+
+        let log = fs::read(&path).unwrap();
+        assert!(log.starts_with(&full));
+        assert!(log.ends_with(b"1970-01-01T00:00:00Z kept\n"));
+    }
+}

@@ -8,6 +8,22 @@ and this project adheres to
 
 ## [Unreleased]
 
+### Added
+
+- A log of render warnings and errors, readable whatever a harness does with a
+  statusline command's stderr: `$HUDR_LOG`, else
+  `$XDG_STATE_HOME/hudr/hudr.log`, else `~/.local/state/hudr/hudr.log`, on every
+  OS. Each line has an RFC 3339 UTC timestamp; at 1 MiB the log moves to
+  `hudr.log.old`. `hudr doctor` shows the path and whether anything was logged.
+- Library: `run_render_reporting`, `dropped_fields_warning`, the `logfile`
+  module and `paths::hudr_log_path`.
+
+### Changed
+
+- Payload fields dropped for having the wrong type are noted in the log only, no
+  longer on stderr, and `run_render_from_reader` no longer writes to stderr. A
+  failed render still prints its error on stderr, and logs it as well.
+
 ## [0.2.4] - 2026-12-06
 
 ### Added

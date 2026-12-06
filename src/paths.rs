@@ -48,6 +48,26 @@ fn resolve_hudr_config_with(
     Some(home.join(".config").join("hudr").join("config.toml"))
 }
 
+fn resolve_hudr_log_with(
+    env: impl Fn(&str) -> Option<OsString>,
+    is_windows: bool,
+    fallback_home: impl FnOnce() -> Option<PathBuf>,
+) -> Option<PathBuf> {
+    if let Some(p) = non_empty_path(env("HUDR_LOG")) {
+        return Some(p);
+    }
+    if let Some(xdg) = absolute_env_path(env("XDG_STATE_HOME")) {
+        return Some(xdg.join("hudr").join("hudr.log"));
+    }
+    let home = resolve_home_with(env, is_windows, fallback_home)?;
+    Some(
+        home.join(".local")
+            .join("state")
+            .join("hudr")
+            .join("hudr.log"),
+    )
+}
+
 fn resolve_claude_settings_with(
     env: impl Fn(&str) -> Option<OsString>,
     is_windows: bool,
@@ -104,6 +124,14 @@ pub fn hudr_config_path(cli_override: Option<&Path>) -> Option<PathBuf> {
         cfg!(windows),
         std::env::home_dir,
     )
+}
+
+/// Resolve the log file render warnings and errors are appended to.
+///
+/// Precedence: `$HUDR_LOG` -> `$XDG_STATE_HOME/hudr/hudr.log` (when absolute)
+/// -> `<home>/.local/state/hudr/hudr.log`.
+pub fn hudr_log_path() -> Option<PathBuf> {
+    resolve_hudr_log_with(|k| std::env::var_os(k), cfg!(windows), std::env::home_dir)
 }
 
 /// Resolve Claude Code's `settings.json` path (`$CLAUDE_CONFIG_DIR/settings.json`
@@ -325,6 +353,42 @@ mod tests {
     }
 
     #[test]
+    fn hudr_log_prefers_env_then_xdg_state_then_home() {
+        let tmp = tempfile::tempdir().unwrap();
+        let home = tmp.path().join("home");
+        let state = tmp.path().join("state");
+        let explicit = tmp.path().join("explicit.log");
+
+        let all = [
+            ("HOME", home.as_path()),
+            ("XDG_STATE_HOME", state.as_path()),
+            ("HUDR_LOG", explicit.as_path()),
+        ];
+        assert_eq!(
+            resolve_hudr_log_with(map_env(&all), false, panic_fallback),
+            Some(explicit.clone())
+        );
+        assert_eq!(
+            resolve_hudr_log_with(map_env(&all[..2]), false, panic_fallback),
+            Some(state.join("hudr").join("hudr.log"))
+        );
+        // A relative XDG_STATE_HOME is ignored, as the XDG spec says.
+        let rel_state = [
+            ("HOME", home.as_path()),
+            ("XDG_STATE_HOME", Path::new("rel/state")),
+        ];
+        assert_eq!(
+            resolve_hudr_log_with(map_env(&rel_state), false, panic_fallback),
+            Some(
+                home.join(".local")
+                    .join("state")
+                    .join("hudr")
+                    .join("hudr.log")
+            )
+        );
+    }
+
+    #[test]
     fn returns_none_when_no_home_or_env_is_available() {
         let empty: [(&str, &str); 0] = [];
         assert_eq!(resolve_home_with(str_env(&empty), true, no_fallback), None);
@@ -342,6 +406,10 @@ mod tests {
         );
         assert_eq!(
             resolve_agy_settings_with(str_env(&empty), true, no_fallback),
+            None
+        );
+        assert_eq!(
+            resolve_hudr_log_with(str_env(&empty), true, no_fallback),
             None
         );
     }
