@@ -39,7 +39,9 @@ hold shipped history).
 
 ### 1. Wire `hrdr` (`kryptic-sh/hrdr`) to `hudr`
 
-Deferred to post-MVP (to be decided once `hudr` ships). Inspected
+**Decided 2026-12-06: option 2, link the `hudr` crate in `hrdr-app`.** Not
+started; the work is in `kryptic-sh/hrdr`, and needs `hudr` output mapped onto
+ratatui spans (or a span-level `hudr` API). Background: inspected
 `kryptic-sh/hrdr` (`crates/hrdr-app/src/status.rs` and
 `crates/hrdr-tui/src/ui.rs`) on 2026-12-04: `hrdr` renders its status bar
 in-process via `hrdr_app::status_sections` and `hrdr_tui::ui::draw_statusbar`,
@@ -66,17 +68,7 @@ adapter needs no background process. Revisit `hudr mcp` only if Codex's MCP
 status surface adds custom styling capabilities worth running an stdio server
 for.
 
-### 3. Git working-tree dirty / ahead-behind indicators
-
-`hudr` resolves `.git/HEAD`, worktrees, submodules, `packed-refs`, and
-in-progress rebase/merge/bisect state markers directly from `.git` metadata.
-Computing working-tree dirty counts (`+N ~M`) or upstream ahead/behind counts
-without `git` requires stat'ing every tracked working-tree entry against the
-binary `.git/index` v2/v3/v4 format, which exceeds the `< 2 ms` cold budget on
-large repositories — especially on Windows NTFS. Deferred unless an opt-in
-cached or index-only mode is requested.
-
-### 4. Degrade per field instead of failing the whole payload
+### 3. Degrade per field instead of failing the whole payload
 
 `RawPayload` in `src/state.rs` is strictly typed, so one optional field whose
 shape a harness changes (as Claude Code 2.1.337 did with `effort`, fixed by
@@ -85,12 +77,15 @@ Unknown fields are already ignored; the risk is only known fields changing type.
 Option: deserialize each optional field leniently (for example a
 `deserialize_with` helper that maps a type mismatch to `None`), so a bad field
 drops only its segment. Trade-off: silent degradation hides harness changes that
-an error would surface, so pair it with a `hudr doctor` or stderr warning. Known
-strict fields of this kind: `reset_in_seconds` (`u64`, so a negative or
-fractional value fails the payload); `resets_at` already reads leniently via
-`serde_json::Value`. Raised by the dotfiles session on 2026-12-06; not started.
+an error would surface, so pair it with a `hudr doctor` or stderr warning.
+**Decided 2026-12-06: lenient parsing plus a warning** naming the fields that
+failed to parse; where the warning surfaces (`hudr doctor` on a saved payload,
+stderr) is still to design. Known strict fields of this kind: `reset_in_seconds`
+(`u64`, so a negative or fractional value fails the payload); `resets_at`
+already reads leniently via `serde_json::Value`. Raised by the dotfiles session
+on 2026-12-06; not started.
 
-### 5. 256-color output can still hit base16-repurposed indices `16..=21`
+### 4. 256-color output can still hit base16-repurposed indices `16..=21`
 
 Base16 terminal themes redefine palette slots `16..=21`. Built-in RGB palettes
 never quantize there
@@ -106,13 +101,19 @@ never quantize there
   Antigravity renders get 256 colors (`render_in_env` in `src/render.rs`).
 
 Option: make `rgb_to_ansi256` skip `16..=21` (prefer the gray ramp or the next
-cube cell) and move Classic's 16 to 232. Raised in review on 2026-12-06; not
-started.
+cube cell) and move Classic's 16 to 232. Raised in review on 2026-12-06.
+**Decided 2026-12-06: the full fix** (quantizer, Classic, and a `doctor` note);
+not started.
 
 ---
 
 ## Considered and declined
 
+- **Git working-tree dirty / ahead-behind counts:** declined 2026-12-06. Without
+  spawning `git`, dirty counts mean stat'ing every tracked entry against the
+  binary `.git/index`, which exceeds the `< 2 ms` budget on large repositories
+  (worst on Windows NTFS); ahead/behind needs a commit walk, and a cached mode
+  shows stale numbers. The segment shows the branch and in-progress state only.
 - **Arbitrary shell-command segments (`command = "..."` per segment, Starship
   style):** declined. Spawning even one subprocess per render breaks the
   zero-fork design and the `< 2 ms` latency target (particularly MSYS2/Git Bash
