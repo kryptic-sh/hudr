@@ -8,6 +8,8 @@ and this project adheres to
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-06
+
 ### Added
 
 - Library: `run_render_best_effort`, a render that never fails and returns its
@@ -224,7 +226,8 @@ and this project adheres to
   tag-gated publish pipeline in `.github/workflows/ci.yml`, and installation and
   harness setup docs in `README.md`.
 
-[Unreleased]: https://github.com/kryptic-sh/hudr/compare/v0.2.6...HEAD
+[Unreleased]: https://github.com/kryptic-sh/hudr/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/kryptic-sh/hudr/compare/v0.2.6...v0.3.0
 [0.2.6]: https://github.com/kryptic-sh/hudr/compare/v0.2.5...v0.2.6
 [0.2.5]: https://github.com/kryptic-sh/hudr/compare/v0.2.4...v0.2.5
 [0.2.4]: https://github.com/kryptic-sh/hudr/compare/v0.2.3...v0.2.4
