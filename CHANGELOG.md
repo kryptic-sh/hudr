@@ -8,6 +8,12 @@ and this project adheres to
 
 ## [Unreleased]
 
+### Removed
+
+- **Breaking (library API):** `IconSet::quota_separator`. It was `" "` in every
+  icon mode since 0.3.0; the quota segment now uses a fixed single space, so
+  code that reads the field or builds an `IconSet` by hand must be updated.
+
 ## [0.3.1] - 2026-12-06
 
 ### Added

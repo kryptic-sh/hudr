@@ -523,6 +523,11 @@ fn build_tasks(
 /// from a narrow line.
 const QUOTA_FULL_WINDOWS: usize = 2;
 
+/// Between quota windows within the quota segment, in every icon and color
+/// mode. With color each window is its own padded gauge; without, the windows
+/// are plain text and only their labels set them apart.
+const QUOTA_SEPARATOR: &str = " ";
+
 /// The quota windows `show_below_percent` lets through, in harness order.
 fn shown_quotas<'a>(quotas: &'a [QuotaStatus], config: &Config) -> Vec<&'a QuotaStatus> {
     let limit = config.segments.quota.show_below_percent;
@@ -607,7 +612,7 @@ fn build_quota(
     for (text, state_color, fill_text, remaining) in windows {
         if !runs.is_empty() {
             runs.push(StyledRun {
-                text: icons.quota_separator.to_string(),
+                text: QUOTA_SEPARATOR.to_string(),
                 style: Style::fg(palette.separator),
             });
         }
