@@ -126,6 +126,14 @@ next minor (breaking) release and keep the separator as a constant in
   logged at the moment of rotation; a failed move is ignored and the line is
   still written. Not fixed: a lock file or rotate-after-write bookkeeping costs
   more than the history it would save.
+- **Configured compact window vs. auto-compact turned off elsewhere
+  (`claude::auto_compact_window`, `gauge_window` in `src/state.rs`):** hudr only
+  sees `autoCompactEnabled` in the user `settings.json`. If auto-compact is off
+  somewhere it does not read (project settings, a flag), early in a session the
+  percentage agrees with both windows and the configured one wins, until usage
+  grows enough to disagree. Accepted: the payload corrects it within a few
+  percent. Claude Code exposing the window in the statusline JSON (feedback sent
+  2026-12-06) would remove the guess.
 - **Harness payload verification sources:** Antigravity CLI payload fields and
   execution limits (`300 ms` debounce, `5 s` timeout, `30` consecutive failures)
   were verified against `antigravity.google/docs/cli/statusline.md`; Codex
