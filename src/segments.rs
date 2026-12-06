@@ -519,8 +519,8 @@ fn build_tasks(
 }
 
 /// Windows the quota segment shows in full; with more (Antigravity sends four),
-/// it drops reset times and gauge padding, so the segment is far less likely to
-/// be dropped whole from a narrow line.
+/// it drops reset times, so the segment is far less likely to be dropped whole
+/// from a narrow line.
 const QUOTA_FULL_WINDOWS: usize = 2;
 
 /// The quota windows `show_below_percent` lets through, in harness order.
@@ -627,7 +627,7 @@ fn build_quota(
             color => color,
         };
         let empty_bg = resolve_color(&cfg.style_cfg.bg, palette.context_empty_bg, palette);
-        let label = if compact { text } else { format!(" {text} ") };
+        let label = format!(" {text} ");
         // Keep one filled cell while any quota is left, so a nearly spent
         // window still shows its warn/critical color.
         let cells = label.chars().count().max(1) as f64;
@@ -842,15 +842,12 @@ mod tests {
 
         // Without color each window is plain text.
         let plain = build(&cfg, &state, ResolvedColorMode::None);
-        assert_eq!(texts(&plain), ["q:5h 5% 2h13m", " / ", "7d 50% 4d"]);
+        assert_eq!(texts(&plain), ["q:5h 5% 2h13m", " ", "7d 50% 4d"]);
 
         // With color each padded window is a gauge filled by what is left:
         // 5% of 15 columns rounds to 1 and 50% of 11 to 6.
         let seg = build(&cfg, &state, ResolvedColorMode::TrueColor);
-        assert_eq!(
-            texts(&seg),
-            [" ", "q:5h 5% 2h13m ", " / ", " 7d 50", "% 4d "]
-        );
+        assert_eq!(texts(&seg), [" ", "q:5h 5% 2h13m ", " ", " 7d 50", "% 4d "]);
         let fill = |fg, bg| Style {
             fg: Some(fg),
             bg: Some(bg),
@@ -909,13 +906,14 @@ mod tests {
         let seg_nameless = build(&cfg, &nameless, ResolvedColorMode::None);
         assert_eq!(texts(&seg_nameless), ["q:30%"]);
 
-        // More than QUOTA_FULL_WINDOWS windows: no reset times or padding. A
-        // nearly spent window keeps one filled cell (5% of 9 would round to
-        // 0), and 20% of 9 rounds to 2.
+        // More than QUOTA_FULL_WINDOWS windows: no reset times, but each
+        // gauge keeps its padding. 89% of 14 columns rounds to 12, a nearly
+        // spent window keeps one filled cell (4% of 11 would round to 0), and
+        // 20% of 11 rounds to 2.
         let four = HudState {
             quotas: vec![
                 window("gem 5h", 0.89, Some(3_230)),
-                window("gem 7d", 0.05, Some(428_771)),
+                window("gem 7d", 0.04, Some(428_771)),
                 window("3p 5h", 1.0, None),
                 window("3p 7d", 0.20, Some(434_621)),
             ],
@@ -925,18 +923,19 @@ mod tests {
         assert_eq!(
             texts(&seg_four),
             [
-                "q:gem 5h 89",
-                "%",
-                " / ",
-                "g",
-                "em 7d 5%",
-                " / ",
-                "3p 5h 100%",
-                " / ",
-                "3p",
-                " 7d 20%",
+                " q:gem 5h 89",
+                "% ",
+                " ",
+                " ",
+                "gem 7d 4% ",
+                " ",
+                " 3p 5h 100% ",
+                " ",
+                " 3",
+                "p 7d 20% ",
             ]
         );
+        assert_eq!(seg_four.runs[2].style, Style::fg(palette.separator));
         assert_eq!(
             seg_four.runs[3].style,
             fill(palette.context_critical_fg, palette.quota_critical)

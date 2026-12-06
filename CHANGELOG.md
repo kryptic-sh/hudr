@@ -15,6 +15,10 @@ and this project adheres to
 
 ### Changed
 
+- Quota windows are separated by a single space instead of `·` (`/` with ASCII
+  icons), and with color every window keeps the padding at the ends of its
+  gauge, also in the compact form used for more than two windows, so each window
+  reads as its own block.
 - A render with stdin piped in (a harness running hudr with no subcommand) never
   writes to stderr and always exits 0, since a harness may mishandle stderr and
   Antigravity CLI turns the statusline off after repeated failures. A config

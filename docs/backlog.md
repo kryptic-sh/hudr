@@ -71,6 +71,14 @@ adapter needs no background process. Revisit `hudr mcp` only if Codex's MCP
 status surface adds custom styling capabilities worth running an stdio server
 for.
 
+### 3. Fold `IconSet::quota_separator` into a constant at the next breaking release
+
+Every icon mode sets it to `" "` since quota windows became separate padded
+gauges, so the field no longer varies. It is a public field of a public struct
+(`hudr::theme::IconSet`), so removing it breaks library callers; do it with the
+next minor (breaking) release and keep the separator as a constant in
+`src/segments.rs`.
+
 ---
 
 ## Considered and declined

@@ -521,7 +521,7 @@ mod tests {
         let line = |width| render_with(&state, &cfg, ResolvedColorMode::None, Some(width));
 
         // Wide: every window, compact.
-        assert!(line(120).contains("q:gem 5h 89% / gem 7d 6% / 3p 5h 100% / 3p 7d 50%"));
+        assert!(line(120).contains("q:gem 5h 89% gem 7d 6% 3p 5h 100% 3p 7d 50%"));
         // Too tight for all four: the window with the least left, in full.
         let tight = line(90);
         assert!(tight.contains("q:gem 7d 6% 4d23h"), "{tight}");
