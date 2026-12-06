@@ -24,13 +24,14 @@ hold shipped history).
   opt-in preset matching `statusline-command.sh`'s 256-color indices.
 - **`hrdr` statusbar wiring:** deferred to post-MVP (tracked below).
 
-## Open minor default
+## Decided defaults
 
-- **Quota badge visibility (`segments.quota.show_below_percent`):** Antigravity
-  CLI sends `quota` on every payload (for example `gemini-weekly` with
-  `remaining_fraction: 0.9378`). Phase 03 defaults `show_below_percent = 100.0`
-  (always shown when present); can be switched to e.g. `25.0` if low-quota-only
-  display is preferred.
+- **Quota visibility (`segments.quota.show_below_percent`) stays `100.0`:**
+  every window the harness sends is shown, even barely used ones (Antigravity
+  sends all four buckets on every payload). Considered and declined on
+  2026-12-06: a `90.0` default (hide a window until a tenth of it is used) and
+  `25.0` (only show it once low). Showing everything keeps the gauge draining in
+  view; anyone wanting a quieter line sets the key in their own config.
 
 ---
 
