@@ -8,6 +8,18 @@ and this project adheres to
 
 ## [Unreleased]
 
+### Fixed
+
+- Text serde_json refuses to decode no longer fails the whole payload; it reads
+  as U+FFFD (`�`). That covers half of a UTF-16 surrogate pair (`\ud83d` with
+  nothing after it, as when a harness cuts a title between the two halves of an
+  emoji) and invalid UTF-8 (a title cut inside a multi-byte character).
+- A field of the wrong type is now dropped even when the payload also has an
+  unknown field nested deeper than serde_json's recursion limit; that used to
+  fail the whole payload. A field that cannot be read and whose value nests that
+  deep is dropped whole, as is one whose type reads its whole value (`model`,
+  say) when that value nests that deep; either used to fail the payload.
+
 ## [0.2.5] - 2026-12-06
 
 ### Added

@@ -71,19 +71,6 @@ adapter needs no background process. Revisit `hudr mcp` only if Codex's MCP
 status surface adds custom styling capabilities worth running an stdio server
 for.
 
-### 3. Payload values `serde_json::Value` cannot hold still fail the payload
-
-A payload field of the wrong type is dropped alone (`parse_payload` and
-`drop_unreadable_fields` in `src/state.rs`), but that second pass re-reads the
-payload as a `serde_json::Value`, which rejects two things the strict pass
-accepts in unknown fields: a lone UTF-16 surrogate escape (`\ud800`) and nesting
-past its recursion limit. So a bad field next to either still fails the whole
-payload. A lone surrogate in a known string field (`conversation_title`, for
-example, if a harness truncates a title mid-pair) has always failed the payload,
-lenient pass or not. Read from serde_json 1.0.154's source on 2026-12-06; not
-reproduced against a real harness. Fixing it means reading strings leniently
-(`deserialize_with` on the string fields) or pre-scanning for surrogates.
-
 ---
 
 ## Considered and declined

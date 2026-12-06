@@ -4,11 +4,13 @@
 //! `hrdr`, Codex CLI (`codex`), and generic harnesses, resolves Git metadata
 //! directly from disk, and sanitizes every untrusted string.
 
+use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::Deserialize;
+use serde_json::value::RawValue;
 use serde_json::{Map, Value};
 
 use crate::format::{clamp_percent, sanitize_text, strip_effort_suffix};
@@ -98,12 +100,14 @@ pub struct HudState {
 ///
 /// A field whose value has the wrong type (a string where a number belongs,
 /// say) is dropped with only the segments that read it; see
-/// [`ingest_bytes_reporting`] to learn which. Malformed JSON and a payload that
-/// is not a JSON object are still errors. A repeated field is an error too,
-/// unless another field is dropped, in which case its last value wins. Next
-/// to a field of the wrong type, anything [`serde_json::Value`] cannot hold
-/// (a lone UTF-16 surrogate escape, nesting past its recursion limit) still
-/// fails the payload.
+/// [`ingest_bytes_reporting`] to learn which. Text serde_json refuses to decode
+/// (invalid UTF-8, or a lone UTF-16 surrogate escape: half of a pair) reads as
+/// U+FFFD. Malformed JSON and a payload that is not a JSON object are still
+/// errors. A repeated field is an error too, unless another field is dropped,
+/// in which case its last value wins. A field that cannot be read and whose
+/// value nests past [`serde_json::Value`]'s recursion limit is dropped whole,
+/// as is a field whose type reads its whole value (`model`, say) when that
+/// value nests past the limit.
 pub fn ingest_bytes(bytes: &[u8], options: &IngestOptions) -> Result<HudState, serde_json::Error> {
     ingest_bytes_reporting(bytes, options).map(|(state, _)| state)
 }
@@ -264,8 +268,12 @@ fn ingest_bytes_at(
 /// it cannot read instead of failing the whole payload. Returns the dotted
 /// paths of the dropped fields.
 ///
-/// A well-formed payload parses in one strict pass; only a failed one is
-/// re-read as a [`serde_json::Value`] to find and drop the bad fields.
+/// A well-formed payload parses in one strict pass. Only a failed one is
+/// repaired: undecodable text becomes U+FFFD first ([`repair_text`]), then each
+/// top-level field is checked alone as raw JSON text, and only a field that
+/// cannot be read is parsed into a [`serde_json::Value`] to find and drop the
+/// bad fields inside it. Fields that read fine, unknown ones included, are
+/// never built into a `Value`, so their nesting depth cannot fail the repair.
 fn parse_payload(bytes: &[u8]) -> Result<(RawPayload, Vec<String>), serde_json::Error> {
     if bytes.is_empty() {
         return Ok((RawPayload::default(), Vec::new()));
@@ -274,19 +282,124 @@ fn parse_payload(bytes: &[u8]) -> Result<(RawPayload, Vec<String>), serde_json::
         Ok(raw) => return Ok((raw, Vec::new())),
         Err(err) => err,
     };
+    let repaired = repair_text(bytes);
+    let bytes = match &repaired {
+        Some(repaired) => match serde_json::from_slice(repaired) {
+            Ok(raw) => return Ok((raw, Vec::new())),
+            Err(_) => repaired.as_slice(),
+        },
+        None => bytes,
+    };
     // Malformed JSON, or a root that is not an object, has no field to drop.
-    let Ok(Value::Object(mut root)) = serde_json::from_slice::<Value>(bytes) else {
+    let Ok(root) = serde_json::from_slice::<BTreeMap<String, Box<RawValue>>>(bytes) else {
         return Err(strict_err);
     };
     let mut dropped = Vec::new();
-    drop_unreadable_fields(&mut root, "", &|v| v, &mut dropped);
-    // Nothing to drop means the strict pass failed on something pruning
-    // cannot see, such as a repeated field (`Value` keeps only the last).
+    let mut kept = String::from("{");
+    for (key, raw) in &root {
+        let key_json = serde_json::to_string(key)?;
+        let alone = |text: &str| format!("{{{key_json}:{text}}}");
+        let readable = |text: &str| serde_json::from_str::<RawPayload>(&alone(text)).is_ok();
+        let text = if readable(raw.get()) {
+            raw.get().to_owned()
+        } else {
+            // As in `drop_unreadable_fields`: search inside only where the
+            // field's type is an object.
+            let key_text = sanitize_text(key);
+            match serde_json::from_str::<Value>(raw.get()) {
+                Ok(Value::Object(mut obj)) if readable("{}") => {
+                    let wrap = |v: Value| Value::Object(Map::from_iter([(key.clone(), v)]));
+                    drop_unreadable_fields(&mut obj, &key_text, &wrap, &mut dropped);
+                    Value::Object(obj).to_string()
+                }
+                _ => {
+                    dropped.push(key_text.into_owned());
+                    continue;
+                }
+            }
+        };
+        if kept.len() > 1 {
+            kept.push(',');
+        }
+        kept.push_str(&key_json);
+        kept.push(':');
+        kept.push_str(&text);
+    }
+    kept.push('}');
+    // Nothing to drop means the strict pass failed on something the repair
+    // cannot see, such as a repeated field (the map keeps only the last).
     if dropped.is_empty() {
         return Err(strict_err);
     }
-    let raw = RawPayload::deserialize(Value::Object(root)).map_err(|_| strict_err)?;
+    let raw = serde_json::from_str(&kept).map_err(|_| strict_err)?;
     Ok((raw, dropped))
+}
+
+/// `bytes` with text serde_json refuses to decode replaced by U+FFFD, or
+/// `None` when there is none: invalid UTF-8 (a title cut inside a multi-byte
+/// character, say), then lone surrogate escapes ([`replace_lone_surrogates`]).
+/// Invalid UTF-8 never forms a quote or backslash, so replacing it cannot
+/// change where strings start or end.
+fn repair_text(bytes: &[u8]) -> Option<Vec<u8>> {
+    let valid = match String::from_utf8_lossy(bytes) {
+        Cow::Borrowed(_) => None,
+        Cow::Owned(fixed) => Some(fixed.into_bytes()),
+    };
+    match &valid {
+        Some(fixed) => replace_lone_surrogates(fixed).or(valid),
+        None => replace_lone_surrogates(bytes),
+    }
+}
+
+/// `bytes` with every lone UTF-16 surrogate escape inside a JSON string (a
+/// `\ud800` with no `\udc00`-range escape right after it, or the reverse)
+/// replaced by `\ufffd`, the same length; `None` when there is none.
+/// [`serde_json`] rejects lone surrogates in strings it decodes, which a
+/// harness can send by cutting a title between the two halves of a pair.
+/// Malformed escapes are left for the parser to report.
+fn replace_lone_surrogates(bytes: &[u8]) -> Option<Vec<u8>> {
+    const ESCAPE_LEN: usize = 6;
+    let mut out: Option<Vec<u8>> = None;
+    let mut replace = |at: usize| {
+        out.get_or_insert_with(|| bytes.to_vec())[at..at + ESCAPE_LEN].copy_from_slice(b"\\ufffd");
+    };
+    let mut in_string = false;
+    // Start of a leading-surrogate escape still waiting for its trailing one.
+    let mut pending: Option<usize> = None;
+    let mut i = 0;
+    while i < bytes.len() {
+        let unit = (in_string && bytes[i] == b'\\' && bytes.get(i + 1) == Some(&b'u'))
+            .then(|| bytes.get(i + 2..i + ESCAPE_LEN))
+            .flatten()
+            .filter(|hex| hex.iter().all(u8::is_ascii_hexdigit))
+            .and_then(|hex| u16::from_str_radix(std::str::from_utf8(hex).ok()?, 16).ok());
+        let paired = pending.is_some() && unit.is_some_and(|u| (0xDC00..=0xDFFF).contains(&u));
+        if let Some(at) = pending.take()
+            && !paired
+        {
+            replace(at);
+        }
+        if let Some(unit) = unit {
+            match unit {
+                0xD800..=0xDBFF => pending = Some(i),
+                0xDC00..=0xDFFF if !paired => replace(i),
+                _ => {}
+            }
+            i += ESCAPE_LEN;
+            continue;
+        }
+        match bytes[i] {
+            b'"' => in_string = !in_string,
+            // Any other escape: skip its escaped byte, which may be a quote.
+            b'\\' if in_string => i += 1,
+            _ => {}
+        }
+        i += 1;
+    }
+    if let Some(at) = pending {
+        replace(at);
+    }
+    out
 }
 
 /// Remove from `obj` each field that [`RawPayload`] cannot read, recording its
@@ -1320,6 +1433,105 @@ mod tests {
         let (state, dropped) = ingest_bytes_reporting(json, &IngestOptions::default()).unwrap();
         assert_eq!(state.cwd.as_deref(), Some("/b"));
         assert_eq!(dropped, ["terminal_width"]);
+    }
+
+    #[test]
+    fn replace_lone_surrogates_rewrites_only_unpaired_escapes_in_strings() {
+        let fix = |json: &str| {
+            replace_lone_surrogates(json.as_bytes()).map(|b| String::from_utf8(b).unwrap())
+        };
+        // A lone leading or trailing half becomes U+FFFD, in either case.
+        assert_eq!(
+            fix(r#"{"t":"a\ud800b"}"#).as_deref(),
+            Some(r#"{"t":"a\ufffdb"}"#)
+        );
+        assert_eq!(
+            fix(r#"{"t":"\uDE00"}"#).as_deref(),
+            Some(r#"{"t":"\ufffd"}"#)
+        );
+        assert_eq!(
+            fix(r#"{"t":"x\ud83d"}"#).as_deref(),
+            Some(r#"{"t":"x\ufffd"}"#)
+        );
+        // A leading half followed by a whole pair loses only itself.
+        assert_eq!(
+            fix(r#"{"t":"\ud800\ud83d\ude00"}"#).as_deref(),
+            Some(r#"{"t":"\ufffd\ud83d\ude00"}"#)
+        );
+        // After an escaped quote the string goes on.
+        assert_eq!(
+            fix(r#"{"t":"a\"\ud800"}"#).as_deref(),
+            Some(r#"{"t":"a\"\ufffd"}"#)
+        );
+        // Whole pairs, an escaped backslash before `u` (literal text), and
+        // payloads without escapes are left alone.
+        assert_eq!(fix(r#"{"t":"\ud83d\ude00"}"#), None);
+        assert_eq!(fix(r#"{"t":"\\ud800"}"#), None);
+        assert_eq!(fix(r#"{"t":"plain"}"#), None);
+    }
+
+    #[test]
+    fn a_title_cut_inside_a_surrogate_pair_reads_as_a_replacement_character() {
+        let json = br#"{"conversation_title": "Fix the bug \ud83d", "model": "gem"}"#;
+        let (state, dropped) = ingest_bytes_reporting(json, &IngestOptions::default()).unwrap();
+        assert!(dropped.is_empty());
+        assert_eq!(state.session_name.as_deref(), Some("Fix the bug \u{FFFD}"));
+        assert_eq!(state.model_name.as_deref(), Some("gem"));
+    }
+
+    #[test]
+    fn repaired_text_and_dropped_fields_combine() {
+        let ingest = |json: &[u8]| ingest_bytes_reporting(json, &IngestOptions::default());
+
+        // The drop pass reads the repaired text, so the title survives.
+        let (state, dropped) =
+            ingest(br#"{"conversation_title": "x\ud83d", "terminal_width": "wide"}"#).unwrap();
+        assert_eq!(dropped, ["terminal_width"]);
+        assert_eq!(state.session_name.as_deref(), Some("x\u{FFFD}"));
+
+        // Field names are decoded strictly too, unknown ones included.
+        let (state, dropped) = ingest(br#"{"k\udc00": 1, "model": "gem"}"#).unwrap();
+        assert!(dropped.is_empty());
+        assert_eq!(state.model_name.as_deref(), Some("gem"));
+    }
+
+    #[test]
+    fn a_title_cut_inside_a_utf8_character_reads_as_a_replacement_character() {
+        // "é" is 0xC3 0xA9; the title ends after its first byte.
+        let mut json = br#"{"model": "gem", "conversation_title": "caf"#.to_vec();
+        json.extend_from_slice(b"\xC3\"}");
+        let (state, dropped) = ingest_bytes_reporting(&json, &IngestOptions::default()).unwrap();
+        assert!(dropped.is_empty());
+        assert_eq!(state.session_name.as_deref(), Some("caf\u{FFFD}"));
+
+        // Next to a wrong-typed field, in an unknown field.
+        let mut json = br#"{"terminal_width": "wide", "extra": "caf"#.to_vec();
+        json.extend_from_slice(b"\xC3\", \"model\": \"gem\"}");
+        let (state, dropped) = ingest_bytes_reporting(&json, &IngestOptions::default()).unwrap();
+        assert_eq!(dropped, ["terminal_width"]);
+        assert_eq!(state.model_name.as_deref(), Some("gem"));
+    }
+
+    #[test]
+    fn deep_unknown_fields_do_not_stop_a_wrong_typed_field_being_dropped() {
+        // Past serde_json::Value's recursion limit, which the repair never
+        // builds for fields that read fine.
+        let deep = format!("{}1{}", "[".repeat(300), "]".repeat(300));
+        let json = format!(r#"{{"terminal_width": "wide", "extra": {deep}, "model": "gem"}}"#);
+        let (state, dropped) =
+            ingest_bytes_reporting(json.as_bytes(), &IngestOptions::default()).unwrap();
+        assert_eq!(dropped, ["terminal_width"]);
+        assert_eq!(state.model_name.as_deref(), Some("gem"));
+
+        // A bad field whose own value nests that deep is dropped whole.
+        let json = format!(
+            r#"{{"workspace": {{"current_dir": 5, "x": {deep}}}, "cwd": "/a", "model": "gem"}}"#
+        );
+        let (state, dropped) =
+            ingest_bytes_reporting(json.as_bytes(), &IngestOptions::default()).unwrap();
+        assert_eq!(dropped, ["workspace"]);
+        assert_eq!(state.cwd.as_deref(), Some("/a"));
+        assert_eq!(state.model_name.as_deref(), Some("gem"));
     }
 
     #[test]
