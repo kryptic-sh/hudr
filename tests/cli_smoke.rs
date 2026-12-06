@@ -119,12 +119,20 @@ fn piped_json_exits_zero_for_zero_arg_and_flag_paths() {
     assert!(rendered.contains("eff:high"), "got {rendered:?}");
 }
 
-/// Render `payload` with no config, plain output and the log at `log`.
-fn render_logging_to(log: &std::path::Path, payload: &[u8]) -> std::process::Output {
-    let cfg_path = log.with_file_name("nonexistent.toml");
+/// Render `payload` with the config `hudr.toml` beside `log` (none unless a
+/// test writes one), plain output, `extra_args`, and the log at `log`.
+fn render_logging_to(
+    log: &std::path::Path,
+    payload: &[u8],
+    extra_args: &[&str],
+) -> std::process::Output {
+    let cfg_path = log.with_file_name("hudr.toml");
     let mut child = hudr_cmd()
         .args(["--config", cfg_path.to_str().unwrap()])
         .args(["--color", "never", "--icons", "ascii"])
+        .args(extra_args)
+        // Also the config when a rejected command line falls back to defaults.
+        .env("HUDR_CONFIG", &cfg_path)
         .env("HUDR_LOG", log)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -142,7 +150,7 @@ fn a_field_of_the_wrong_type_drops_only_itself_and_is_logged_not_printed() {
     let payload =
         br#"{"product":"antigravity","model":{"display_name":"Gemini"},"terminal_width":"wide"}"#;
 
-    let out = render_logging_to(&log, payload);
+    let out = render_logging_to(&log, payload, &[]);
     let stderr = String::from_utf8_lossy(&out.stderr);
     assert!(out.status.success(), "stderr: {stderr}");
     let rendered = String::from_utf8(out.stdout).unwrap();
@@ -155,28 +163,82 @@ fn a_field_of_the_wrong_type_drops_only_itself_and_is_logged_not_printed() {
     );
 
     // A clean payload logs nothing more.
-    render_logging_to(&log, br#"{"model":"gem"}"#);
+    render_logging_to(&log, br#"{"model":"gem"}"#, &[]);
     assert_eq!(std::fs::read_to_string(&log).unwrap(), logged);
 }
 
 #[test]
-fn a_failed_render_is_printed_and_logged() {
+fn a_broken_payload_or_config_renders_anyway_and_is_only_logged() {
     let sandbox = tempfile::tempdir().unwrap();
     let log = sandbox.path().join("hudr.log");
 
-    let out = render_logging_to(&log, b"{not json");
-    assert!(!out.status.success());
-    let stderr = String::from_utf8_lossy(&out.stderr);
-    assert!(
-        stderr.starts_with("hudr: invalid stdin JSON:"),
-        "got {stderr:?}"
-    );
+    let out = render_logging_to(&log, b"{not json", &[]);
+    assert!(out.status.success());
+    assert_eq!(String::from_utf8_lossy(&out.stderr), "");
+    assert_eq!(out.stdout, b"\n");
     let logged = std::fs::read_to_string(&log).unwrap();
-    assert!(
-        logged.contains("Z render failed: invalid stdin JSON:"),
-        "got {logged:?}"
-    );
+    assert!(logged.contains("Z invalid stdin JSON:"), "got {logged:?}");
+    assert!(logged.ends_with("; rendered without the payload\n"));
     assert_eq!(logged.lines().count(), 1);
+
+    // A config that cannot be read falls back to the defaults.
+    std::fs::write(log.with_file_name("hudr.toml"), "theme = [broken\n").unwrap();
+    let out = render_logging_to(&log, br#"{"model":"gem"}"#, &[]);
+    assert!(out.status.success());
+    assert_eq!(String::from_utf8_lossy(&out.stderr), "");
+    assert!(String::from_utf8(out.stdout).unwrap().contains("mdl:gem"));
+    let logged = std::fs::read_to_string(&log).unwrap();
+    assert_eq!(logged.lines().count(), 2);
+    assert!(logged.ends_with("; rendered with the default config\n"));
+}
+
+#[test]
+fn a_bad_flag_from_a_harness_is_logged_and_renders_with_defaults() {
+    let sandbox = tempfile::tempdir().unwrap();
+    let log = sandbox.path().join("hudr.log");
+
+    let out = render_logging_to(&log, br#"{"model":"gem"}"#, &["--harness", "antigravity"]);
+    assert!(out.status.success());
+    assert_eq!(String::from_utf8_lossy(&out.stderr), "");
+    // Rendered with the default arguments, icons and color included.
+    assert!(String::from_utf8(out.stdout).unwrap().contains("gem"));
+    let logged = std::fs::read_to_string(&log).unwrap();
+    assert_eq!(logged.lines().count(), 1, "got {logged:?}");
+    assert!(logged.contains("Z invalid command line: error: invalid value 'antigravity'"));
+    assert!(logged.ends_with("; rendered with the default arguments\n"));
+
+    // A stray word (a width without `-w`) is not a subcommand typo.
+    let out = render_logging_to(&log, br#"{"model":"gem"}"#, &["80"]);
+    assert!(out.status.success());
+    assert_eq!(String::from_utf8_lossy(&out.stderr), "");
+    let logged = std::fs::read_to_string(&log).unwrap();
+    assert_eq!(logged.lines().count(), 2, "got {logged:?}");
+}
+
+#[test]
+fn a_bad_command_line_that_is_not_a_render_still_fails_loudly() {
+    let sandbox = tempfile::tempdir().unwrap();
+    let log = sandbox.path().join("hudr.log");
+    for args in [
+        &["codex", "sync", "--chek"][..],
+        &["doctr"][..],
+        &["--completions", "bashh"][..],
+    ] {
+        let out = hudr_cmd()
+            .args(args)
+            .env("HUDR_LOG", &log)
+            .stdin(Stdio::null())
+            .output()
+            .unwrap();
+        assert!(!out.status.success(), "{args:?} succeeded");
+        assert!(
+            String::from_utf8_lossy(&out.stderr).contains("error:"),
+            "{args:?}: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        assert!(out.stdout.is_empty(), "{args:?} rendered");
+    }
+    assert!(!log.exists());
 }
 
 #[test]

@@ -4,7 +4,7 @@ use std::io::{self, IsTerminal, Write};
 use std::process::ExitCode;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use clap::Parser;
+use clap::{CommandFactory, Parser};
 use hudr::cli::{Cli, CodexCommand, Command, RenderArgs, write_completions, write_man};
 use hudr::codex::{self, SyncOutcome};
 use hudr::config::Config;
@@ -20,22 +20,48 @@ fn run_render(args: &RenderArgs) -> ExitCode {
         return ExitCode::from(2);
     }
 
+    // Nothing reaches stderr and the exit status is always success: a harness
+    // may mishandle stderr, and Antigravity CLI turns the statusline off after
+    // repeated failures. Problems go to the log instead.
     let mut stdout = io::stdout().lock();
-    match hudr::run_render_reporting(stdin.lock(), &mut stdout, args) {
-        Ok(dropped) => {
-            // Logged only: what a harness does with stderr is unknown, and the
-            // status bar rendered.
-            if !dropped.is_empty() {
-                log(&hudr::dropped_fields_warning(&dropped));
-            }
-            ExitCode::SUCCESS
-        }
-        Err(err) => {
-            let _ = writeln!(io::stderr(), "hudr: {err}");
-            log(&format!("render failed: {err}"));
-            ExitCode::FAILURE
-        }
+    for problem in hudr::run_render_best_effort(stdin.lock(), &mut stdout, args) {
+        log(&problem);
     }
+    ExitCode::SUCCESS
+}
+
+/// Whether `err` is a render command line clap rejected, rather than `--help`
+/// or `--version` (which clap reports as errors too) or a misspelled
+/// subcommand. clap reports any stray word as an unknown subcommand, so only
+/// one close to a real subcommand name (clap suggests it) counts as a typo.
+fn is_misuse(err: &clap::Error) -> bool {
+    use clap::error::{ContextKind, ErrorKind};
+    match err.kind() {
+        ErrorKind::DisplayHelp
+        | ErrorKind::DisplayVersion
+        | ErrorKind::DisplayHelpOnMissingArgumentOrSubcommand => false,
+        ErrorKind::InvalidSubcommand => err.get(ContextKind::SuggestedSubcommand).is_none(),
+        _ => true,
+    }
+}
+
+/// Whether the command line asked for a render: it names no subcommand and
+/// neither `--completions` nor `--man`. Conservative, so a flag value that
+/// happens to spell a subcommand name counts as one.
+fn meant_as_render() -> bool {
+    let cmd = Cli::command();
+    let names: Vec<&str> = cmd
+        .get_subcommands()
+        .flat_map(|sub| std::iter::once(sub.get_name()).chain(sub.get_all_aliases()))
+        .chain(["help"])
+        .collect();
+    std::env::args_os().skip(1).all(|arg| {
+        let arg = arg.to_string_lossy();
+        !names.contains(&arg.as_ref())
+            && !["--completions", "--man"]
+                .iter()
+                .any(|flag| arg == *flag || arg.starts_with(&format!("{flag}=")))
+    })
 }
 
 /// Best effort: append `message` to the log at [`paths::hudr_log_path`]. A
@@ -155,10 +181,21 @@ fn main() -> ExitCode {
         return run_render(&RenderArgs::default());
     }
 
-    let cli = Cli::parse();
-    if let Err(err) = cli.validate() {
-        err.exit();
-    }
+    let cli = match Cli::try_parse().and_then(|cli| cli.validate().map(|()| cli)) {
+        Ok(cli) => cli,
+        // A harness pipes its payload in and must not see a failing
+        // statusline over flags it was set up with wrong: log them and render
+        // with the default arguments. A person at a terminal, and any other
+        // command (a subcommand, `--completions`, `--man`), gets the error.
+        Err(err) if !io::stdin().is_terminal() && is_misuse(&err) && meant_as_render() => {
+            log(&format!(
+                "invalid command line: {}; rendered with the default arguments",
+                err.to_string().trim_end()
+            ));
+            return run_render(&RenderArgs::default());
+        }
+        Err(err) => err.exit(),
+    };
 
     if let Some(shell) = cli.completions {
         let mut stdout = io::stdout().lock();

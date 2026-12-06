@@ -92,27 +92,91 @@ pub fn run_render_reporting(
     stdout: &mut impl Write,
     args: &cli::RenderArgs,
 ) -> Result<Vec<String>, RenderError> {
+    let cfg = load_render_config(args)?;
+    let buf = read_stdin(stdin)?;
+    let ingest_opts = cfg.ingest_options(harness_override(args));
+    let (hud_state, dropped) = state::ingest_bytes_reporting(&buf, &ingest_opts)?;
+    let rendered = render::render(&hud_state, &cfg, args.width);
+    stdout.write_all(rendered.as_bytes())?;
+    Ok(dropped)
+}
+
+/// [`run_render_reporting`] that never fails, for harnesses that mishandle
+/// stderr or a failing statusline command: it renders what it can and returns
+/// every problem as a one-line message for a log, empty when there was none.
+///
+/// A config that cannot be loaded falls back to the defaults (with the CLI
+/// overrides still applied); stdin that cannot be read or is not a JSON
+/// payload renders as an empty payload, which is a blank status line; dropped
+/// payload fields are reported with [`dropped_fields_warning`].
+pub fn run_render_best_effort(
+    stdin: impl Read,
+    stdout: &mut impl Write,
+    args: &cli::RenderArgs,
+) -> Vec<String> {
+    let mut problems = Vec::new();
+    let cfg = load_render_config(args).unwrap_or_else(|err| {
+        let err = err.to_string();
+        problems.push(format!(
+            "{}; rendered with the default config",
+            err.trim_end()
+        ));
+        let mut cfg = config::Config::default();
+        cfg.apply_cli_overrides(args);
+        cfg
+    });
+    let buf = read_stdin(stdin).unwrap_or_else(|err| {
+        problems.push(format!(
+            "{}; rendered without the payload",
+            RenderError::Io(err)
+        ));
+        Vec::new()
+    });
+    let ingest_opts = cfg.ingest_options(harness_override(args));
+    let (hud_state, dropped) = state::ingest_bytes_reporting(&buf, &ingest_opts)
+        .or_else(|err| {
+            problems.push(format!(
+                "{}; rendered without the payload",
+                RenderError::Json(err)
+            ));
+            state::ingest_bytes_reporting(b"", &ingest_opts)
+        })
+        .unwrap_or_default();
+    if !dropped.is_empty() {
+        problems.push(dropped_fields_warning(&dropped));
+    }
+    let rendered = render::render(&hud_state, &cfg, args.width);
+    if let Err(err) = stdout.write_all(rendered.as_bytes()) {
+        problems.push(format!("writing the status bar: {}", RenderError::Io(err)));
+    }
+    problems
+}
+
+/// The config a render uses: the file `args` or the environment points at (or
+/// the defaults when there is none), with the CLI overrides applied.
+fn load_render_config(args: &cli::RenderArgs) -> Result<config::Config, config::ConfigError> {
     let cfg_path = paths::hudr_config_path(args.config.as_deref());
     let (mut cfg, _) = config::Config::load_from(cfg_path.as_deref())?;
     cfg.apply_cli_overrides(args);
+    Ok(cfg)
+}
 
-    let harness_override = match args.harness {
+fn harness_override(args: &cli::RenderArgs) -> Option<state::HarnessKind> {
+    match args.harness {
         cli::HarnessArg::Auto => None,
         cli::HarnessArg::Agy => Some(state::HarnessKind::Antigravity),
         cli::HarnessArg::Claude => Some(state::HarnessKind::Claude),
         cli::HarnessArg::Hrdr => Some(state::HarnessKind::Hrdr),
         cli::HarnessArg::Codex => Some(state::HarnessKind::Codex),
         cli::HarnessArg::Generic => Some(state::HarnessKind::Generic),
-    };
+    }
+}
 
+/// Harness JSON from `stdin`, at most [`MAX_STDIN_BYTES`] of it.
+fn read_stdin(stdin: impl Read) -> io::Result<Vec<u8>> {
     let mut buf = Vec::with_capacity(2048);
     stdin.take(MAX_STDIN_BYTES).read_to_end(&mut buf)?;
-
-    let ingest_opts = cfg.ingest_options(harness_override);
-    let (hud_state, dropped) = state::ingest_bytes_reporting(&buf, &ingest_opts)?;
-    let rendered = render::render(&hud_state, &cfg, args.width);
-    stdout.write_all(rendered.as_bytes())?;
-    Ok(dropped)
+    Ok(buf)
 }
 
 /// A one-line warning naming `dropped` payload fields. Only the first few are
@@ -143,6 +207,91 @@ pub fn dropped_fields_warning(dropped: &[String]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Render args with plain output and the config at `config`.
+    fn plain_args(config: std::path::PathBuf) -> cli::RenderArgs {
+        cli::RenderArgs {
+            config: Some(config),
+            color: Some(cli::ColorArg::Never),
+            icons: Some(cli::IconsArg::Ascii),
+            ..cli::RenderArgs::default()
+        }
+    }
+
+    #[test]
+    fn best_effort_render_reports_nothing_for_a_good_payload() {
+        let tmp = tempfile::tempdir().unwrap();
+        let args = plain_args(tmp.path().join("missing.toml"));
+        let mut out = Vec::new();
+        let problems = run_render_best_effort(&br#"{"model":"gem"}"#[..], &mut out, &args);
+        assert!(problems.is_empty(), "{problems:?}");
+        assert!(String::from_utf8(out).unwrap().contains("mdl:gem"));
+    }
+
+    #[test]
+    fn best_effort_render_falls_back_to_defaults_for_a_broken_config() {
+        let tmp = tempfile::tempdir().unwrap();
+        let cfg = tmp.path().join("hudr.toml");
+        std::fs::write(&cfg, "theme = [broken\n").unwrap();
+        let mut out = Vec::new();
+        let problems =
+            run_render_best_effort(&br#"{"model":"gem"}"#[..], &mut out, &plain_args(cfg));
+        assert_eq!(problems.len(), 1, "{problems:?}");
+        assert!(problems[0].starts_with("invalid TOML in "), "{problems:?}");
+        assert!(problems[0].ends_with("`]`; rendered with the default config"));
+        // The CLI overrides still apply: plain text, ASCII icons.
+        assert!(String::from_utf8(out).unwrap().contains("mdl:gem"));
+    }
+
+    #[test]
+    fn best_effort_render_renders_an_empty_payload_for_bad_stdin() {
+        let tmp = tempfile::tempdir().unwrap();
+        let args = plain_args(tmp.path().join("missing.toml"));
+        let mut out = Vec::new();
+        let problems = run_render_best_effort(&b"{not json"[..], &mut out, &args);
+        assert_eq!(problems.len(), 1, "{problems:?}");
+        assert!(problems[0].starts_with("invalid stdin JSON: "));
+        assert!(problems[0].ends_with("; rendered without the payload"));
+        assert_eq!(out, b"\n");
+
+        struct Unreadable;
+        impl Read for Unreadable {
+            fn read(&mut self, _: &mut [u8]) -> io::Result<usize> {
+                Err(io::Error::other("gone"))
+            }
+        }
+        let mut out = Vec::new();
+        let problems = run_render_best_effort(Unreadable, &mut out, &args);
+        assert_eq!(problems, ["I/O error: gone; rendered without the payload"]);
+        assert_eq!(out, b"\n");
+    }
+
+    #[test]
+    fn best_effort_render_reports_dropped_fields_and_a_failed_write() {
+        let tmp = tempfile::tempdir().unwrap();
+        let args = plain_args(tmp.path().join("missing.toml"));
+        struct Closed;
+        impl Write for Closed {
+            fn write(&mut self, _: &[u8]) -> io::Result<usize> {
+                Err(io::Error::other("closed"))
+            }
+            fn flush(&mut self) -> io::Result<()> {
+                Ok(())
+            }
+        }
+        let problems = run_render_best_effort(
+            &br#"{"model":"gem","terminal_width":"wide"}"#[..],
+            &mut Closed,
+            &args,
+        );
+        assert_eq!(
+            problems,
+            [
+                "ignored payload fields of the wrong type: terminal_width",
+                "writing the status bar: I/O error: closed",
+            ]
+        );
+    }
 
     #[test]
     fn dropped_fields_warning_names_a_bounded_number_of_fields() {

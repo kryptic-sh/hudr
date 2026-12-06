@@ -146,10 +146,15 @@ style = "basename"   # basename | tilde | project_rel
 Run `hudr preview` to inspect your theme and layout across sample payloads, and
 `hudr doctor` to validate your config and harness integrations.
 
-Warnings never go to stdout or stderr: a payload field of the wrong type is
-dropped and noted in a log. A render that fails prints its error on stderr and
-logs it too. The log is `$HUDR_LOG`, else `$XDG_STATE_HOME/hudr/hudr.log`, else
-`~/.local/state/hudr/hudr.log` (on every OS). `hudr doctor` shows the path.
+A render with stdin piped in (a harness running hudr with no subcommand) never
+writes to stderr and always exits successfully: it renders what it can and notes
+every problem in a log. A payload field of the wrong type is dropped, a config
+that cannot be read falls back to the defaults, a render command line it rejects
+falls back to the default arguments (so a `--config` on it is ignored too), and
+stdin that is not a JSON payload renders a blank status line. Subcommands still
+report errors as usual. The log is `$HUDR_LOG`, else
+`$XDG_STATE_HOME/hudr/hudr.log`, else `~/.local/state/hudr/hudr.log` (on every
+OS). `hudr doctor` shows the path.
 
 ## License
 

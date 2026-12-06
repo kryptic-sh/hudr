@@ -8,6 +8,22 @@ and this project adheres to
 
 ## [Unreleased]
 
+### Added
+
+- Library: `run_render_best_effort`, a render that never fails and returns its
+  problems as log lines.
+
+### Changed
+
+- A render with stdin piped in (a harness running hudr with no subcommand) never
+  writes to stderr and always exits 0, since a harness may mishandle stderr and
+  Antigravity CLI turns the statusline off after repeated failures. A config
+  that cannot be read falls back to the defaults, a render command line clap
+  rejects falls back to the default arguments (ignoring any `--config` on it),
+  and stdin that cannot be read or is not a JSON payload renders a blank status
+  line; each is noted in the log (`hudr doctor` shows where). Scripts that
+  relied on exit status 1 for a bad payload or config no longer get it.
+
 ## [0.2.6] - 2026-12-06
 
 ### Fixed

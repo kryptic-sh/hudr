@@ -26,7 +26,11 @@ pub fn append(path: &Path, message: &str, now_unix: u64) -> io::Result<()> {
     if fs::metadata(path).is_ok_and(|m| m.len() >= MAX_LOG_BYTES) {
         let _ = fs::rename(path, rotated_path(path));
     }
-    let line = format!("{} {}\n", rfc3339_utc(now_unix), sanitize_text(message));
+    // One line: sanitizing turns line breaks into spaces, and runs of spaces
+    // (a multi-line error's indentation) collapse to one.
+    let text = sanitize_text(message);
+    let text: Vec<&str> = text.split_whitespace().collect();
+    let line = format!("{} {}\n", rfc3339_utc(now_unix), text.join(" "));
     OpenOptions::new()
         .create(true)
         .append(true)
@@ -90,7 +94,7 @@ mod tests {
         let path = tmp.path().join("state").join("hudr").join("hudr.log");
 
         append(&path, "first", 0).unwrap();
-        append(&path, "second\nline\x1b[31m", 951_782_400).unwrap();
+        append(&path, "second\n   line\x1b[31m\n", 951_782_400).unwrap();
 
         assert_eq!(
             fs::read_to_string(&path).unwrap(),
