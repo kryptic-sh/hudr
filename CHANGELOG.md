@@ -8,6 +8,8 @@ and this project adheres to
 
 ## [Unreleased]
 
+## [0.2.3] - 2026-12-06
+
 ### Fixed
 
 - When the line is too narrow for every quota window, the quota segment now
@@ -126,7 +128,8 @@ and this project adheres to
   tag-gated publish pipeline in `.github/workflows/ci.yml`, and installation and
   harness setup docs in `README.md`.
 
-[Unreleased]: https://github.com/kryptic-sh/hudr/compare/v0.2.2...HEAD
+[Unreleased]: https://github.com/kryptic-sh/hudr/compare/v0.2.3...HEAD
+[0.2.3]: https://github.com/kryptic-sh/hudr/compare/v0.2.2...v0.2.3
 [0.2.2]: https://github.com/kryptic-sh/hudr/compare/v0.2.1...v0.2.2
 [0.2.1]: https://github.com/kryptic-sh/hudr/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/kryptic-sh/hudr/compare/v0.1.1...v0.2.0
