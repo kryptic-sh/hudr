@@ -122,7 +122,7 @@ pub fn ingest_bytes_reporting(
     bytes: &[u8],
     options: &IngestOptions,
 ) -> Result<(HudState, Vec<String>), serde_json::Error> {
-    ingest_bytes_reporting_with_compact_window(bytes, options, || None)
+    ingest_bytes_reporting_with_compact_window(bytes, options, |_| None)
 }
 
 /// [`ingest_bytes_reporting`] given the auto-compact window Claude Code is
@@ -133,7 +133,7 @@ pub fn ingest_bytes_reporting(
 pub fn ingest_bytes_reporting_with_compact_window(
     bytes: &[u8],
     options: &IngestOptions,
-    compact_window: impl FnOnce() -> Option<u64>,
+    compact_window: impl FnOnce(Option<&Path>) -> Option<u64>,
 ) -> Result<(HudState, Vec<String>), serde_json::Error> {
     let now_unix = SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -149,7 +149,7 @@ fn ingest_bytes_at(
     bytes: &[u8],
     options: &IngestOptions,
     now_unix: Option<u64>,
-    compact_window: impl FnOnce() -> Option<u64>,
+    compact_window: impl FnOnce(Option<&Path>) -> Option<u64>,
 ) -> Result<(HudState, Vec<String>), serde_json::Error> {
     let (raw, dropped) = parse_payload(trim_ascii_bytes(bytes))?;
 
@@ -195,7 +195,11 @@ fn ingest_bytes_at(
         info.worktree = git_worktree.clone();
     }
 
-    let usage = extract_usage(&raw, harness, compact_window);
+    // Claude Code reads project settings from the directory it was started
+    // in, which it reports as the project directory; without one, the
+    // session's current directory is the best guess.
+    let settings_dir = project_dir.as_deref().or(cwd.as_deref()).map(Path::new);
+    let usage = extract_usage(&raw, harness, || compact_window(settings_dir));
     // A compaction reserve is counted from the model's window.
     let compaction = extract_compaction(&raw, usage.full_window);
 
@@ -568,8 +572,10 @@ fn extract_usage(
         .or(raw.used_tokens)
         .or(last_codex_sum);
     // Only Claude Code documents its percentage as input tokens over the
-    // auto-compact window; Antigravity's counts output tokens too, so it
-    // cannot be turned back into a window.
+    // auto-compact window. Antigravity's is its cumulative
+    // `total_input_tokens` over the model's window (captured from 1.5.25),
+    // not the current context hudr shows, so it cannot be turned back into a
+    // window.
     let ctx_window = if harness == HarnessKind::Claude {
         gauge_window(token_count, reported_pct, full_window, compact_window)
     } else {
@@ -1087,6 +1093,7 @@ struct RawCost {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::path::PathBuf;
 
     #[test]
     fn ingests_antigravity_payload_strips_effort_and_lists_every_quota_bucket() {
@@ -1237,7 +1244,7 @@ mod tests {
         assert_eq!(ingest(0, 50.0, 1_000_000).1, Some(1_000_000));
 
         // Other harnesses mean something else by the percentage (Antigravity
-        // counts output tokens too), so their window is the model's.
+        // measures its cumulative input), so their window is the model's.
         let json = br#"{"product": "antigravity", "context_window": {
             "context_window_size": 1000000,
             "used_percentage": 90,
@@ -1279,7 +1286,7 @@ mod tests {
                 }}}}"#
             );
             let (state, _) =
-                ingest_bytes_at(json.as_bytes(), &IngestOptions::default(), None, || {
+                ingest_bytes_at(json.as_bytes(), &IngestOptions::default(), None, |_| {
                     configured
                 })
                 .unwrap();
@@ -1307,7 +1314,7 @@ mod tests {
 
         // Nothing to check it against: the settings are not read.
         let json = br#"{"session_id": "s", "context_window": {"context_window_size": 1000000}}"#;
-        let (state, _) = ingest_bytes_at(json, &IngestOptions::default(), None, || {
+        let (state, _) = ingest_bytes_at(json, &IngestOptions::default(), None, |_| {
             panic!("asked for Claude Code's window")
         })
         .unwrap();
@@ -1319,11 +1326,48 @@ mod tests {
             "used_percentage": 90,
             "current_usage": { "input_tokens": 450000 }
         }}"#;
-        let (state, _) = ingest_bytes_at(json, &IngestOptions::default(), None, || {
+        let (state, _) = ingest_bytes_at(json, &IngestOptions::default(), None, |_| {
             panic!("asked for Claude Code's window")
         })
         .unwrap();
         assert_eq!(state.ctx_window, Some(1_000_000));
+    }
+
+    #[test]
+    fn the_configured_window_is_looked_up_for_the_project_directory() {
+        let settings_dir = |json: &str| {
+            let mut seen = None;
+            ingest_bytes_at(json.as_bytes(), &IngestOptions::default(), None, |dir| {
+                seen = Some(dir.map(Path::to_path_buf));
+                None
+            })
+            .unwrap();
+            seen.expect("asked for Claude Code's window")
+        };
+        let usage = r#""context_window": {
+            "context_window_size": 1000000,
+            "used_percentage": 50,
+            "current_usage": { "input_tokens": 250000 }
+        }"#;
+        assert_eq!(
+            settings_dir(&format!(
+                r#"{{"session_id": "s", "cwd": "/repo/sub",
+                    "workspace": {{ "current_dir": "/repo/sub", "project_dir": "/repo" }},
+                    {usage}}}"#
+            )),
+            Some(PathBuf::from("/repo"))
+        );
+        // Without a project directory, the session's current directory.
+        assert_eq!(
+            settings_dir(&format!(
+                r#"{{"session_id": "s", "cwd": "/repo/sub", {usage}}}"#
+            )),
+            Some(PathBuf::from("/repo/sub"))
+        );
+        assert_eq!(
+            settings_dir(&format!(r#"{{"session_id": "s", {usage}}}"#)),
+            None
+        );
     }
 
     #[test]
@@ -1413,7 +1457,7 @@ mod tests {
         }"#;
 
         let (state, _) =
-            ingest_bytes_at(json, &IngestOptions::default(), Some(now), || None).unwrap();
+            ingest_bytes_at(json, &IngestOptions::default(), Some(now), |_| None).unwrap();
         let labels: Vec<_> = state.quotas.iter().map(|q| q.label).collect();
         assert_eq!(labels, [Some("5h"), Some("7d")]);
         assert!((state.quotas[0].remaining_fraction - 0.85).abs() < 1e-9);
@@ -1423,7 +1467,7 @@ mod tests {
 
         // Without a clock the absolute reset time cannot be converted.
         let (no_clock, _) =
-            ingest_bytes_at(json, &IngestOptions::default(), None, || None).unwrap();
+            ingest_bytes_at(json, &IngestOptions::default(), None, |_| None).unwrap();
         assert_eq!(no_clock.quotas[0].reset_in_seconds, None);
     }
 
@@ -1437,7 +1481,7 @@ mod tests {
             }
         }"#;
         let (state, _) =
-            ingest_bytes_at(json, &IngestOptions::default(), Some(1_000), || None).unwrap();
+            ingest_bytes_at(json, &IngestOptions::default(), Some(1_000), |_| None).unwrap();
         assert_eq!(state.quotas[0].reset_in_seconds, Some(60));
         assert_eq!(state.quotas[1].reset_in_seconds, Some(0));
     }
@@ -1451,7 +1495,7 @@ mod tests {
             }
         }"#;
         let (state, _) =
-            ingest_bytes_at(json, &IngestOptions::default(), Some(1_000), || None).unwrap();
+            ingest_bytes_at(json, &IngestOptions::default(), Some(1_000), |_| None).unwrap();
         assert_eq!(state.quotas.len(), 1);
         assert!((state.quotas[0].remaining_fraction - 0.85).abs() < 1e-9);
         assert_eq!(state.quotas[0].reset_in_seconds, None);

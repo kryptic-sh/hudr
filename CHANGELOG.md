@@ -14,6 +14,18 @@ and this project adheres to
   icon mode since 0.3.0; the quota segment now uses a fixed single space, so
   code that reads the field or builds an `IconSet` by hand must be updated.
 
+### Changed
+
+- Under Claude Code the configured auto-compact window is also read from the
+  project's `.claude/settings.local.json` and `.claude/settings.json` (in the
+  payload's project directory, else its working directory), which outrank the
+  user's `settings.json` key by key, as in Claude Code. A project that sets its
+  own window, or turns auto-compact off, no longer shows the user's window early
+  in a session.
+- **Breaking (library API):** `claude::auto_compact_window` takes the project
+  directory, and the closure passed to
+  `state::ingest_bytes_reporting_with_compact_window` receives it.
+
 ### Fixed
 
 - Two renders logging at the moment the log fills no longer both rotate it,

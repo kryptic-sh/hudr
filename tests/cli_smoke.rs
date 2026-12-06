@@ -384,12 +384,19 @@ fn a_claude_render_pins_the_context_window_claude_code_is_configured_with() {
     let sandbox = tempfile::tempdir().unwrap();
     let claude_dir = sandbox.path().join("claude");
     std::fs::create_dir_all(&claude_dir).unwrap();
+    let project = sandbox.path().join("project");
+    std::fs::create_dir_all(project.join(".claude")).unwrap();
     // 12k tokens at 2% works out to a 600k window; 500k is configured.
-    let payload = br#"{"session_id": "s", "context_window": {
-        "context_window_size": 1000000,
-        "used_percentage": 2,
-        "current_usage": { "input_tokens": 12000 }
-    }}"#;
+    let payload = serde_json::json!({
+        "session_id": "s",
+        "workspace": { "project_dir": project },
+        "context_window": {
+            "context_window_size": 1_000_000,
+            "used_percentage": 2,
+            "current_usage": { "input_tokens": 12_000 }
+        }
+    })
+    .to_string();
     let render = || {
         let mut child = hudr_cmd()
             .args(["--color", "never", "--icons", "ascii", "--width", "200"])
@@ -401,7 +408,12 @@ fn a_claude_render_pins_the_context_window_claude_code_is_configured_with() {
             .stdout(Stdio::piped())
             .spawn()
             .unwrap();
-        child.stdin.as_mut().unwrap().write_all(payload).unwrap();
+        child
+            .stdin
+            .as_mut()
+            .unwrap()
+            .write_all(payload.as_bytes())
+            .unwrap();
         let out = child.wait_with_output().unwrap();
         assert!(out.status.success());
         String::from_utf8(out.stdout).unwrap()
@@ -417,4 +429,13 @@ fn a_claude_render_pins_the_context_window_claude_code_is_configured_with() {
     .unwrap();
     let pinned = render();
     assert!(pinned.contains("12k/500k"), "{pinned:?}");
+
+    // The project's own setting outranks the user's.
+    std::fs::write(
+        project.join(".claude").join("settings.json"),
+        r#"{"autoCompactWindow": "750k"}"#,
+    )
+    .unwrap();
+    let project_pinned = render();
+    assert!(project_pinned.contains("12k/750k"), "{project_pinned:?}");
 }

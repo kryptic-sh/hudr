@@ -60,6 +60,18 @@ crates.io library (`src/lib.rs`). Post-MVP options in `kryptic-sh/hrdr`:
 3. Keep `hrdr`'s internal renderer independent and use `hudr`'s `hrdr` adapter
    only for external wrappers/scripts.
 
+### 2. Drop the auto-compact window lookup once Claude Code sends it
+
+Claude Code (2.1.337) measures `context_window.used_percentage` against the
+auto-compact window but does not send the window, so `src/claude.rs` reads it
+from `$CLAUDE_CODE_AUTO_COMPACT_WINDOW` and the project and user settings files,
+and `gauge_window` in `src/state.rs` checks it against the rounded percentage.
+Feedback asking for the window (and an unrounded percentage) in the statusline
+payload was sent to the Claude Code team on 2026-12-06. Decided 2026-12-06: when
+a Claude Code release sends it, read that field and delete `src/claude.rs`, the
+`compact_window` closure plumbing in `src/state.rs` and `src/lib.rs`, and their
+tests (a breaking library change).
+
 ---
 
 ## Considered and declined
@@ -114,20 +126,22 @@ crates.io library (`src/lib.rs`). Post-MVP options in `kryptic-sh/hrdr`:
   a crates.io install on an older Rust fails with a compile error rather than a
   clear message. Fix: find the real minimum (`cargo msrv` or a build on each
   candidate toolchain) and declare it.
-- **Configured compact window vs. auto-compact turned off elsewhere
-  (`claude::auto_compact_window`, `gauge_window` in `src/state.rs`):** hudr only
-  sees `autoCompactEnabled` in the user `settings.json`. If auto-compact is off
-  somewhere it does not read (project settings, a flag), early in a session the
-  percentage agrees with both windows and the configured one wins, until usage
-  grows enough to disagree. Accepted: the payload corrects it within a few
-  percent. Claude Code exposing the window in the statusline JSON (feedback sent
-  2026-12-06) would remove the guess.
+- **Configured compact window, what is still not read
+  (`claude::auto_compact_window`):** managed settings, a per-model window saved
+  with `/autocompact` (under `modelSettings`, format undocumented) and the
+  `--autocompact` flag. If one of these turns auto-compact off while the user or
+  project settings name a window, the gauge shows that window for the first few
+  percent of a session, until the percentage disagrees. Accepted, since the
+  whole module goes once Claude Code sends the window (post-MVP item 2).
 - **Harness payload verification sources:** Antigravity CLI payload fields and
   execution limits (`300 ms` debounce, `5 s` timeout, `30` consecutive failures)
   were verified against `antigravity.google/docs/cli/statusline.md`; Codex
   `StatusLineItem` variants were verified against upstream `openai/codex`
   (`codex-rs/tui/src/bottom_pane/status_line_setup.rs`); `hrdr` fields were
   verified against local `kryptic-sh/hrdr` (`crates/hrdr-app/src/status.rs`);
-  Claude Code payload fields were verified against
-  `dotfiles/.config/agents/statusline-command.sh` and public schema docs, not
-  captured from a live Claude Code binary invocation in this session.
+  Claude Code 2.1.337 and Antigravity CLI 1.5.25 payloads were captured live on
+  2026-12-06 and are pinned by `tests/captured_payloads.rs` (`tests/fixtures/`).
+  Not captured live: Codex and `hrdr` payloads, and Claude Code's `five_hour`
+  rate-limit window (the capture only had `seven_day`). Recapture after a
+  harness release by pointing a session's statusline (`--settings` on both CLIs)
+  at a script that saves stdin, then scrubbing paths, ids and the account email.
