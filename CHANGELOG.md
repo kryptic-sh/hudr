@@ -8,19 +8,12 @@ and this project adheres to
 
 ## [Unreleased]
 
+## [0.2.4] - 2026-12-06
+
 ### Added
 
 - `state::ingest_bytes_reporting`: `ingest_bytes` that also returns the paths of
   the payload fields it dropped for having the wrong type.
-
-### Fixed
-
-- 256-color output never uses indices `16..=21`, which base16 terminal themes
-  repurpose for their own colors. A `#rrggbb` that used to quantize there (near
-  black, deep blue) now takes the nearest gray or cube color outside them, so it
-  no longer changes with the terminal theme. This affects all 256-color output,
-  including Antigravity CLI under `color = "auto"`. The `classic` preset's
-  context and quota gauge text moves from index 16 to 232 for the same reason.
 
 ### Changed
 
@@ -34,6 +27,17 @@ and this project adheres to
   JSON is still an error.
 - `hudr doctor` notes that under Antigravity CLI `color = "auto"` lowers
   truecolor to 256 colors, and that `color = "always"` keeps truecolor.
+- The crates.io package leaves out the README screenshot (`docs/images/`), which
+  the crate never reads.
+
+### Fixed
+
+- 256-color output never uses indices `16..=21`, which base16 terminal themes
+  repurpose for their own colors. A `#rrggbb` that used to quantize there (near
+  black, deep blue) now takes the nearest gray or cube color outside them, so it
+  no longer changes with the terminal theme. This affects all 256-color output,
+  including Antigravity CLI under `color = "auto"`. The `classic` preset's
+  context and quota gauge text moves from index 16 to 232 for the same reason.
 
 ## [0.2.3] - 2026-12-06
 
@@ -155,7 +159,8 @@ and this project adheres to
   tag-gated publish pipeline in `.github/workflows/ci.yml`, and installation and
   harness setup docs in `README.md`.
 
-[Unreleased]: https://github.com/kryptic-sh/hudr/compare/v0.2.3...HEAD
+[Unreleased]: https://github.com/kryptic-sh/hudr/compare/v0.2.4...HEAD
+[0.2.4]: https://github.com/kryptic-sh/hudr/compare/v0.2.3...v0.2.4
 [0.2.3]: https://github.com/kryptic-sh/hudr/compare/v0.2.2...v0.2.3
 [0.2.2]: https://github.com/kryptic-sh/hudr/compare/v0.2.1...v0.2.2
 [0.2.1]: https://github.com/kryptic-sh/hudr/compare/v0.2.0...v0.2.1

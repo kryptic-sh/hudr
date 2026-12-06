@@ -1,6 +1,6 @@
 [package]
 name = "hudr"
-version = "0.2.3"
+version = "0.2.4"
 edition = "2024"
 description = "Fast (<2 ms), zero-fork, cross-platform LLM statusline renderer in Rust"
 license = "MIT"
