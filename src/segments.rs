@@ -61,7 +61,7 @@ fn build_one(
         SegmentId::Effort => build_effort(state, config, palette, icons),
         SegmentId::Subagents => build_subagents(state, config, palette, icons),
         SegmentId::Tasks => build_tasks(state, config, palette, icons),
-        SegmentId::Quota => build_quota(state, config, palette, icons, color_mode),
+        SegmentId::Quota => build_quota(&state.quotas, config, palette, icons, color_mode),
         SegmentId::Cost => build_cost(state, config, palette, icons),
         SegmentId::Session => build_session(state, config, palette, icons),
         SegmentId::Sandbox => build_sandbox(state, config, palette, icons),
@@ -523,8 +523,46 @@ fn build_tasks(
 /// be dropped whole from a narrow line.
 const QUOTA_FULL_WINDOWS: usize = 2;
 
-fn build_quota(
+/// The quota windows `show_below_percent` lets through, in harness order.
+fn shown_quotas<'a>(quotas: &'a [QuotaStatus], config: &Config) -> Vec<&'a QuotaStatus> {
+    let limit = config.segments.quota.show_below_percent;
+    quotas
+        .iter()
+        .filter(|q| clamp_percent(q.remaining_fraction * 100.0) <= limit)
+        .collect()
+}
+
+/// The narrower form the layout swaps in before dropping `seg` whole, or `None`
+/// when it has none: a quota segment showing several windows narrows to the one
+/// with the least left.
+pub(crate) fn build_narrow(
+    seg: &BuiltSegment,
     state: &HudState,
+    config: &Config,
+    palette: &Palette,
+    color_mode: ResolvedColorMode,
+) -> Option<BuiltSegment> {
+    if seg.id != SegmentId::Quota {
+        return None;
+    }
+    let shown = shown_quotas(&state.quotas, config);
+    if shown.len() < 2 {
+        return None;
+    }
+    let tightest = shown
+        .into_iter()
+        .min_by(|a, b| a.remaining_fraction.total_cmp(&b.remaining_fraction))?;
+    build_quota(
+        std::slice::from_ref(tightest),
+        config,
+        palette,
+        &IconSet::for_mode(config.icons),
+        color_mode,
+    )
+}
+
+fn build_quota(
+    quotas: &[QuotaStatus],
     config: &Config,
     palette: &Palette,
     icons: &IconSet,
@@ -534,11 +572,7 @@ fn build_quota(
     if !cfg.style_cfg.enabled {
         return None;
     }
-    let shown: Vec<&QuotaStatus> = state
-        .quotas
-        .iter()
-        .filter(|q| clamp_percent(q.remaining_fraction * 100.0) <= cfg.show_below_percent)
-        .collect();
+    let shown = shown_quotas(quotas, config);
     let compact = shown.len() > QUOTA_FULL_WINDOWS;
     let mut windows: Vec<(String, Color, Color, f64)> = Vec::new();
     for quota in shown {

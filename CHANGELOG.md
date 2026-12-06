@@ -8,6 +8,14 @@ and this project adheres to
 
 ## [Unreleased]
 
+### Fixed
+
+- When the line is too narrow for every quota window, the quota segment now
+  falls back to the single window with the least left instead of disappearing.
+  With Antigravity's four limits, 0.2.2 dropped the whole segment at common
+  terminal widths; it is only dropped now when even that one window does not
+  fit.
+
 ## [0.2.2] - 2026-12-06
 
 ### Fixed

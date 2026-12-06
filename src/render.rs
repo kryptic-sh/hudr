@@ -6,7 +6,7 @@ use std::fmt::Write as _;
 use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
 use crate::config::{Config, LayoutMode};
-use crate::segments::{BuiltSegment, StyledRun, build_segments};
+use crate::segments::{BuiltSegment, StyledRun, build_narrow, build_segments};
 use crate::state::{HarnessKind, HudState};
 use crate::theme::{
     Color, ColorMode, Palette, ResolvedColorMode, Style, resolve_color_mode_with, rgb_to_ansi256,
@@ -63,7 +63,26 @@ pub fn render_with(
     let lines = match avail_width {
         Some(0) => vec![Vec::new()],
         Some(width) => match config.layout.mode {
-            LayoutMode::Truncate => vec![layout_truncate_split(&left, &right, width, &sep_run)],
+            LayoutMode::Truncate => {
+                let narrow = |segs: &[BuiltSegment]| -> Vec<Option<BuiltSegment>> {
+                    segs.iter()
+                        .map(|seg| build_narrow(seg, state, config, &palette, color_mode))
+                        .collect()
+                };
+                let (left_narrow, right_narrow) = (narrow(&left), narrow(&right));
+                vec![layout_truncate_split(
+                    Side {
+                        segs: &left,
+                        narrow: &left_narrow,
+                    },
+                    Side {
+                        segs: &right,
+                        narrow: &right_narrow,
+                    },
+                    width,
+                    &sep_run,
+                )]
+            }
             LayoutMode::Wrap => layout_wrap(&left, &right, width, &sep_run),
         },
         None => vec![join_unbounded(&left, &right, &sep_run)],
@@ -187,45 +206,64 @@ fn join_unbounded(
     out
 }
 
-fn drop_to_fit(
-    segs: &[BuiltSegment],
+/// One side of a truncated line: its segments and, index for index, the
+/// narrower form (from [`build_narrow`]) to try before dropping each one.
+#[derive(Clone, Copy)]
+struct Side<'a> {
+    segs: &'a [BuiltSegment],
+    narrow: &'a [Option<BuiltSegment>],
+}
+
+/// Removes segments, highest priority number first, until the rest fit
+/// `width`; a segment with a narrower form is swapped to it before it is
+/// dropped.
+fn drop_to_fit<'a>(
+    side: Side<'a>,
     width: usize,
     sep_w: usize,
     allow_empty: bool,
-) -> Vec<&BuiltSegment> {
-    let widths: Vec<usize> = segs.iter().map(seg_width).collect();
-    let mut keep = vec![true; segs.len()];
+) -> Vec<&'a BuiltSegment> {
+    let mut chosen: Vec<Option<&'a BuiltSegment>> = side.segs.iter().map(Some).collect();
+    let mut narrowed = vec![false; side.segs.len()];
     let min_keep = usize::from(!allow_empty);
 
     loop {
-        let kept: Vec<usize> = (0..segs.len()).filter(|&i| keep[i]).collect();
-        let total: usize =
-            kept.iter().map(|&i| widths[i]).sum::<usize>() + sep_w * kept.len().saturating_sub(1);
-        if total <= width || kept.len() <= min_keep {
+        let kept: Vec<usize> = (0..chosen.len()).filter(|&i| chosen[i].is_some()).collect();
+        let total: usize = kept
+            .iter()
+            .filter_map(|&i| chosen[i].map(seg_width))
+            .sum::<usize>()
+            + sep_w * kept.len().saturating_sub(1);
+        if total <= width {
             break;
         }
-        if let Some(&drop_idx) = kept.iter().max_by_key(|&&i| (segs[i].priority, i)) {
-            keep[drop_idx] = false;
-        } else {
+        let Some(&idx) = kept.iter().max_by_key(|&&i| (side.segs[i].priority, i)) else {
             break;
+        };
+        // Narrowing runs even on the last segment kept; only dropping it is
+        // held back by `min_keep`.
+        match side.narrow.get(idx).and_then(Option::as_ref) {
+            Some(narrow) if !narrowed[idx] => {
+                chosen[idx] = Some(narrow);
+                narrowed[idx] = true;
+            }
+            _ if kept.len() > min_keep => chosen[idx] = None,
+            _ => break,
         }
     }
 
-    segs.iter()
-        .enumerate()
-        .filter_map(|(i, s)| keep[i].then_some(s))
-        .collect()
+    chosen.into_iter().flatten().collect()
 }
 
 fn layout_truncate_split(
-    left: &[BuiltSegment],
-    right: &[BuiltSegment],
+    left: Side<'_>,
+    right: Side<'_>,
     width: usize,
     sep: &StyledRun,
 ) -> Vec<StyledRun> {
     let sep_w = UnicodeWidthStr::width(sep.text.as_str());
 
-    if right.is_empty() {
+    if right.segs.is_empty() {
         let kept = drop_to_fit(left, width, sep_w, false);
         let joined = join_segments(&kept, sep);
         return truncate_runs_to_width(&joined, width);
@@ -235,7 +273,7 @@ fn layout_truncate_split(
     let right_runs = truncate_runs_to_width(&join_segments(&kept_right, sep), width);
     let right_w = runs_width(&right_runs);
 
-    if left.is_empty() || right_w >= width {
+    if left.segs.is_empty() || right_w >= width {
         return right_runs;
     }
 
@@ -460,6 +498,50 @@ mod tests {
     use super::*;
     use crate::state::{IngestOptions, ingest_bytes};
     use crate::theme::ThemePreset;
+
+    #[test]
+    fn truncate_narrows_quota_to_its_tightest_window_before_dropping_it() {
+        let json = br#"{
+            "product": "antigravity",
+            "workspace": { "current_dir": "/home/user/hudr" },
+            "branch": "main",
+            "model": { "display_name": "Gemini 4 Argon (Medium)", "effort": "medium" },
+            "quota": {
+                "3p-5h": { "remaining_fraction": 1, "reset_in_seconds": 0 },
+                "3p-weekly": { "remaining_fraction": 0.5, "reset_in_seconds": 434621 },
+                "gemini-5h": { "remaining_fraction": 0.89, "reset_in_seconds": 3230 },
+                "gemini-weekly": { "remaining_fraction": 0.06, "reset_in_seconds": 428771 }
+            }
+        }"#;
+        let state = ingest_bytes(json, &IngestOptions::default()).unwrap();
+        let cfg = Config {
+            icons: crate::theme::IconMode::Ascii,
+            ..Config::default()
+        };
+        let line = |width| render_with(&state, &cfg, ResolvedColorMode::None, Some(width));
+
+        // Wide: every window, compact.
+        assert!(line(120).contains("q:gem 5h 89% / gem 7d 6% / 3p 5h 100% / 3p 7d 50%"));
+        // Too tight for all four: the window with the least left, in full.
+        let tight = line(90);
+        assert!(tight.contains("q:gem 7d 6% 4d23h"), "{tight}");
+        assert!(!tight.contains("gem 5h"), "{tight}");
+        // Too tight even for that: dropped whole, as before.
+        assert!(!line(60).contains("q:"));
+
+        // As the last segment on a side it is narrowed, not cut short.
+        let quota_only = Config {
+            icons: crate::theme::IconMode::Ascii,
+            layout: crate::config::LayoutConfig {
+                left: Vec::new(),
+                right: vec![crate::config::SegmentId::Quota],
+                ..Config::default().layout
+            },
+            ..Config::default()
+        };
+        let alone = render_with(&state, &quota_only, ResolvedColorMode::None, Some(40));
+        assert!(alone.contains("q:gem 7d 6% 4d23h"), "{alone}");
+    }
 
     #[test]
     fn auto_color_is_256_under_antigravity_and_truecolor_elsewhere() {
