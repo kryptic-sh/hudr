@@ -9,6 +9,11 @@ directly from disk with zero subprocess spawns, and writes a width-adaptive ANSI
 status bar to `stdout`. Configured via `~/.config/hudr/config.toml` with
 TokyoNight defaults. Part of the [kryptic.sh](https://kryptic.sh) suite.
 
+![hudr preview: status lines for Antigravity CLI, Claude Code, hrdr and Codex CLI](docs/images/preview.png)
+
+_`hudr preview` with the default config; regenerate with
+`scripts/screenshots.sh`._
+
 ## Features
 
 - **Zero-fork, sub-millisecond render path:** pure Rust
@@ -18,8 +23,9 @@ TokyoNight defaults. Part of the [kryptic.sh](https://kryptic.sh) suite.
   10,000-line `packed-refs`).
 - **Multi-harness support:**
   - **Antigravity CLI (`agy`):** `.product == "antigravity"`, `model.effort`
-    (with duplicate effort-suffix stripping), `quota`, `subagents`,
-    `task_count`, and live `terminal_width`.
+    (with duplicate effort-suffix stripping), `quota` (every bucket: Gemini and
+    third-party models, 5-hour and weekly), `subagents`, `task_count`, and live
+    `terminal_width`.
   - **Claude Code (`claude`):** `effort.level` (live session effort),
     `context_window`, `rate_limits` (5-hour and 7-day windows with reset times),
     and `cost`.

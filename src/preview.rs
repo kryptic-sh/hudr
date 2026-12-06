@@ -32,10 +32,15 @@ const PREVIEW_CASES: &[PreviewCase] = &[
                 "used_percentage": 8.42,
                 "current_usage": { "input_tokens": 84200 }
             },
-            "quota": { "gemini-weekly": { "remaining_fraction": 0.94 } },
+            "quota": {
+                "gemini-5h": { "remaining_fraction": 0.89, "reset_in_seconds": 3230 },
+                "gemini-weekly": { "remaining_fraction": 0.62, "reset_in_seconds": 428771 },
+                "3p-5h": { "remaining_fraction": 1, "reset_in_seconds": 0 },
+                "3p-weekly": { "remaining_fraction": 0.5, "reset_in_seconds": 434621 }
+            },
             "subagents": [{ "status": "running" }],
             "task_count": 2,
-            "terminal_width": 140
+            "terminal_width": 170
         }"#,
     },
     PreviewCase {
