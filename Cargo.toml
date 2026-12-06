@@ -10,6 +10,8 @@ readme = "README.md"
 authors = ["mxaddict <mxaddict@kryptic.sh>"]
 keywords = ["statusline", "cli", "llm", "claude", "tui"]
 categories = ["command-line-utilities"]
+# README screenshots: the crate's code never reads them.
+exclude = ["docs/images/"]
 
 [package.metadata.deb]
 maintainer = "mxaddict <mxaddict@kryptic.sh>"
