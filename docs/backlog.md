@@ -21,8 +21,11 @@ hold shipped history).
   tracked in `kryptic-sh/hjkl` (`docs/backlog.md`) for later reuse.
 - **Default theme:** `"tokyonight"` (24-bit RGB with automatic 256-color
   fallback on non-truecolor terminals); `"classic"` remains available as an
-  opt-in preset matching `statusline-command.sh`'s 256-color indices.
-- **`hrdr` statusbar wiring:** deferred to post-MVP (tracked below).
+  opt-in preset using `statusline-command.sh`'s 256-color indices, except that
+  its warn and critical gauge text uses 232 instead of 16 (base16 terminal
+  themes repurpose `16..=21`; changed in 0.2.4).
+- **`hrdr` statusbar wiring:** decided 2026-12-06 to link the `hudr` crate in
+  `hrdr-app` (post-MVP item 1 below).
 
 ## Decided defaults
 
