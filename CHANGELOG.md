@@ -14,6 +14,13 @@ and this project adheres to
   icon mode since 0.3.0; the quota segment now uses a fixed single space, so
   code that reads the field or builds an `IconSet` by hand must be updated.
 
+### Fixed
+
+- Two renders logging at the moment the log fills no longer both rotate it,
+  which could replace the rotated history in `hudr.log.old` with a one-line log.
+  Rotation now holds an exclusive lock on `hudr.log.lock`, a file kept beside
+  the log, and moves the log only if it is still full.
+
 ## [0.3.1] - 2026-12-06
 
 ### Added

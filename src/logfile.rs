@@ -2,7 +2,7 @@
 //! a harness treats a statusline command's stderr. Its path comes from
 //! [`crate::paths::hudr_log_path`].
 
-use std::fs::{self, OpenOptions};
+use std::fs::{self, OpenOptions, TryLockError};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
@@ -16,15 +16,16 @@ pub const MAX_LOG_BYTES: u64 = 1024 * 1024;
 /// Append `message` to the log at `path` as one line, prefixed with
 /// `now_unix` as an RFC 3339 UTC timestamp. Creates the log's directory when
 /// missing, and first moves a log of [`MAX_LOG_BYTES`] or more to
-/// [`rotated_path`], replacing the previous one. A move that fails (another
-/// render rotated first, say) is ignored: the line is still appended, to
-/// whichever log is current, so logging never stops over it.
+/// [`rotated_path`], replacing the previous one; a lock beside the log stops
+/// renders logging at once from moving it twice. A move that fails is
+/// ignored: the line is still appended, to whichever log is current, so
+/// logging never stops over it.
 pub fn append(path: &Path, message: &str, now_unix: u64) -> io::Result<()> {
     if let Some(dir) = path.parent().filter(|d| !d.as_os_str().is_empty()) {
         fs::create_dir_all(dir)?;
     }
-    if fs::metadata(path).is_ok_and(|m| m.len() >= MAX_LOG_BYTES) {
-        let _ = fs::rename(path, rotated_path(path));
+    if is_full(path) {
+        rotate_if_full(path);
     }
     // One line: sanitizing turns line breaks into spaces, and runs of spaces
     // (a multi-line error's indentation) collapse to one.
@@ -38,11 +39,55 @@ pub fn append(path: &Path, message: &str, now_unix: u64) -> io::Result<()> {
         .write_all(line.as_bytes())
 }
 
+fn is_full(path: &Path) -> bool {
+    fs::metadata(path).is_ok_and(|m| m.len() >= MAX_LOG_BYTES)
+}
+
+/// Move the log at `path` to [`rotated_path`] if it is still full, holding an
+/// exclusive lock on [`lock_path`] meanwhile. Two renders that both found the
+/// log full would otherwise both move it, and the second move would replace
+/// the rotated history with the first one's fresh line. One that finds the
+/// lock held skips the move, which the holder is making; one that takes the
+/// lock after a move finds the new log no longer full. Where the lock cannot
+/// be taken at all (it cannot be created, or the filesystem has no locks),
+/// the log is moved unlocked, so it stays bounded.
+///
+/// The lock does not outlive its holder (it goes when the file is closed or
+/// the process exits), so a crash cannot leave it stuck. The lock file stays
+/// on disk: removing it would let two renders lock two different files.
+fn rotate_if_full(path: &Path) {
+    let lock = OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(lock_path(path));
+    let _held = match lock {
+        Ok(file) => match file.try_lock() {
+            Ok(()) => Some(file),
+            Err(TryLockError::WouldBlock) => return,
+            Err(TryLockError::Error(_)) => None,
+        },
+        Err(_) => None,
+    };
+    if is_full(path) {
+        let _ = fs::rename(path, rotated_path(path));
+    }
+}
+
+/// The file [`rotate_if_full`] locks: `path` with `.lock` appended.
+fn lock_path(path: &Path) -> PathBuf {
+    with_suffix(path, ".lock")
+}
+
 /// Where [`append`] moves a full log: `path` with `.old` appended.
 pub fn rotated_path(path: &Path) -> PathBuf {
-    let mut rotated = path.as_os_str().to_owned();
-    rotated.push(".old");
-    PathBuf::from(rotated)
+    with_suffix(path, ".old")
+}
+
+fn with_suffix(path: &Path, suffix: &str) -> PathBuf {
+    let mut name = path.as_os_str().to_owned();
+    name.push(suffix);
+    PathBuf::from(name)
 }
 
 /// `secs` since the Unix epoch as `YYYY-MM-DDTHH:MM:SSZ`.
@@ -124,6 +169,70 @@ mod tests {
         append(&path, "more", 0).unwrap();
         assert!(fs::read(&path).unwrap().starts_with(&almost));
         assert_eq!(fs::read(rotated_path(&path)).unwrap(), full);
+    }
+
+    #[test]
+    fn a_render_that_finds_the_rotation_lock_held_leaves_the_move_to_its_holder() {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("hudr.log");
+        let full = vec![b'x'; usize::try_from(MAX_LOG_BYTES).unwrap()];
+        fs::write(&path, &full).unwrap();
+        fs::write(rotated_path(&path), "older").unwrap();
+
+        // Another render is mid-rotation.
+        let holder = OpenOptions::new()
+            .write(true)
+            .create(true)
+            .truncate(false)
+            .open(lock_path(&path))
+            .unwrap();
+        holder.lock().unwrap();
+        append(&path, "waited", 0).unwrap();
+        assert_eq!(fs::read_to_string(rotated_path(&path)).unwrap(), "older");
+        assert!(fs::read(&path).unwrap().starts_with(&full));
+
+        // Once it is released, the next render rotates.
+        holder.unlock().unwrap();
+        append(&path, "rotated", 0).unwrap();
+        assert!(fs::read(rotated_path(&path)).unwrap().starts_with(&full));
+        assert_eq!(
+            fs::read_to_string(&path).unwrap(),
+            "1970-01-01T00:00:00Z rotated\n"
+        );
+    }
+
+    #[test]
+    fn a_render_that_takes_the_lock_after_a_rotation_does_not_rotate_again() {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("hudr.log");
+        let full = vec![b'x'; usize::try_from(MAX_LOG_BYTES).unwrap()];
+        fs::write(rotated_path(&path), &full).unwrap();
+        // The log another render just started, which this one saw full.
+        fs::write(&path, "fresh\n").unwrap();
+
+        rotate_if_full(&path);
+
+        assert_eq!(fs::read(rotated_path(&path)).unwrap(), full);
+        assert_eq!(fs::read_to_string(&path).unwrap(), "fresh\n");
+    }
+
+    #[test]
+    fn a_lock_file_that_cannot_be_opened_still_lets_a_full_log_rotate() {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("hudr.log");
+        let full = vec![b'x'; usize::try_from(MAX_LOG_BYTES).unwrap()];
+        fs::write(&path, &full).unwrap();
+        // A directory cannot be opened for writing on any OS. (A filesystem
+        // without locks, the other unlocked case, has no portable test.)
+        fs::create_dir(lock_path(&path)).unwrap();
+
+        append(&path, "unlocked", 0).unwrap();
+
+        assert_eq!(fs::read(rotated_path(&path)).unwrap(), full);
+        assert_eq!(
+            fs::read_to_string(&path).unwrap(),
+            "1970-01-01T00:00:00Z unlocked\n"
+        );
     }
 
     #[test]

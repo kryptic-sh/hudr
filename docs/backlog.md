@@ -107,12 +107,13 @@ crates.io library (`src/lib.rs`). Post-MVP options in `kryptic-sh/hrdr`:
 
 ## Coverage and verification gaps
 
-- **Log rotation race (`logfile::append` in `src/logfile.rs`):** two renders
-  that both find the log full can both rotate it, so the second move replaces
-  the just-rotated history with a one-line log. It needs two warnings or errors
-  logged at the moment of rotation; a failed move is ignored and the line is
-  still written. Not fixed: a lock file or rotate-after-write bookkeeping costs
-  more than the history it would save.
+- **Minimum Rust version is undeclared:** `Cargo.toml` has no `rust-version`.
+  Edition 2024 needs 1.85, and `logfile::rotate_if_full` uses `File::try_lock`,
+  which is newer (1.89, from memory, not checked against a 1.89 toolchain);
+  dependencies may need newer still. Nothing builds hudr on an old toolchain, so
+  a crates.io install on an older Rust fails with a compile error rather than a
+  clear message. Fix: find the real minimum (`cargo msrv` or a build on each
+  candidate toolchain) and declare it.
 - **Configured compact window vs. auto-compact turned off elsewhere
   (`claude::auto_compact_window`, `gauge_window` in `src/state.rs`):** hudr only
   sees `autoCompactEnabled` in the user `settings.json`. If auto-compact is off
