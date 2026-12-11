@@ -5,7 +5,7 @@ use std::fs::File;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 use crate::git::{DetachedMode, GitOptions};
 use crate::state::{HarnessKind, IngestOptions};
@@ -57,7 +57,7 @@ impl fmt::Display for ConfigError {
 impl std::error::Error for ConfigError {}
 
 /// Built-in statusline segment identifiers.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Deserialize, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum SegmentId {
     Dir,
@@ -103,7 +103,7 @@ impl SegmentId {
 }
 
 /// Width-handling mode when the rendered bar exceeds `terminal_width`.
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum LayoutMode {
     #[default]
@@ -112,7 +112,7 @@ pub enum LayoutMode {
 }
 
 /// How the `dir` segment formats the working directory.
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum DirStyle {
     #[default]
@@ -122,7 +122,7 @@ pub enum DirStyle {
 }
 
 /// How detached Git `HEAD` is displayed.
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum DetachedStyle {
     #[default]
@@ -142,7 +142,11 @@ impl From<DetachedStyle> for DetachedMode {
 }
 
 /// Root `~/.config/hudr/config.toml` configuration.
-#[derive(Debug, Clone, Deserialize)]
+///
+/// Every field has a built-in default, so a table names only what it changes.
+/// Values are layered: a caller's table (see [`Config::apply_value`]) wins over
+/// the loaded config file, which wins over the built-in defaults.
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Config {
     pub theme: ThemePreset,
@@ -392,6 +396,55 @@ impl Config {
         }
     }
 
+    /// Merge a caller's table — a consumer's own `[hudr]` section, say — over
+    /// this configuration.
+    ///
+    /// The precedence is the caller's table, then the config file this was
+    /// loaded from, then the built-in defaults: only the keys `value` names are
+    /// changed, and every other value keeps what it already holds. Nested
+    /// tables merge key by key, while scalars and arrays replace what the
+    /// configuration has.
+    ///
+    /// `value` must be a table. The merged result goes through the same parse
+    /// and validation a config file does, so an unknown, mistyped or
+    /// out-of-range key is an error rather than a silently ignored setting.
+    ///
+    /// An override can set a value but not clear one: TOML has no null, and an
+    /// empty table names nothing, so neither resets a key to its absent state.
+    ///
+    /// The table is a [`toml::Value`], so the `toml` release hudr depends on is
+    /// part of this function's signature: a caller passing its own table must
+    /// be on a semver-compatible `toml` version, or its `Value` is a different
+    /// type here.
+    pub fn apply_value(&mut self, value: &toml::Value) -> Result<(), ConfigError> {
+        if value.as_table().is_none() {
+            return Err(ConfigError::Invalid {
+                path: None,
+                message: format!(
+                    "the override table must be a table, found a {}",
+                    value.type_str()
+                ),
+            });
+        }
+
+        let mut merged = toml::Value::try_from(&*self).map_err(|err| ConfigError::Invalid {
+            path: None,
+            message: format!("cannot serialize the config being overridden: {err}"),
+        })?;
+        merge_value(&mut merged, value, "")?;
+
+        let merged: Self =
+            merged
+                .try_into()
+                .map_err(|err: toml::de::Error| ConfigError::Invalid {
+                    path: None,
+                    message: err.to_string(),
+                })?;
+        merged.validate(None)?;
+        *self = merged;
+        Ok(())
+    }
+
     /// Build [`IngestOptions`] derived from this configuration and an optional
     /// explicit CLI harness override.
     pub fn ingest_options(&self, harness_override: Option<HarnessKind>) -> IngestOptions {
@@ -420,6 +473,47 @@ fn check_pct(
     Ok(())
 }
 
+/// Merge `over` into `base`: tables merge key by key, everything else — scalars
+/// and arrays alike — replaces what `base` holds. `path` names `base` in error
+/// messages, so a mismatch says which key it was about.
+fn merge_value(base: &mut toml::Value, over: &toml::Value, path: &str) -> Result<(), ConfigError> {
+    let key = |name: &str| {
+        if path.is_empty() {
+            name.to_string()
+        } else {
+            format!("{path}.{name}")
+        }
+    };
+
+    if let toml::Value::Table(over_table) = over {
+        let toml::Value::Table(base_table) = base else {
+            return Err(merge_mismatch(path, base.type_str(), "table"));
+        };
+        for (name, value) in over_table {
+            match base_table.get_mut(name) {
+                Some(slot) => merge_value(slot, value, &key(name))?,
+                None => {
+                    base_table.insert(name.clone(), value.clone());
+                }
+            }
+        }
+        return Ok(());
+    }
+
+    if matches!(base, toml::Value::Table(_)) {
+        return Err(merge_mismatch(path, base.type_str(), over.type_str()));
+    }
+    *base = over.clone();
+    Ok(())
+}
+
+fn merge_mismatch(key: &str, base: &str, over: &str) -> ConfigError {
+    ConfigError::Invalid {
+        path: None,
+        message: format!("`{key}` is a {base} in the config but a {over} in the override table"),
+    }
+}
+
 /// Resolve an optional color override against `default` and `palette`.
 pub fn resolve_color(spec: &Option<ColorSpec>, default: Color, palette: &Palette) -> Color {
     spec.as_ref()
@@ -427,7 +521,7 @@ pub fn resolve_color(spec: &Option<ColorSpec>, default: Color, palette: &Palette
         .unwrap_or(default)
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct LayoutConfig {
     pub mode: LayoutMode,
@@ -460,7 +554,7 @@ impl Default for LayoutConfig {
     }
 }
 
-#[derive(Debug, Default, Clone, Deserialize)]
+#[derive(Debug, Default, Clone, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct PaletteOverrides {
     pub separator_fg: Option<ColorSpec>,
@@ -482,7 +576,7 @@ pub struct PaletteOverrides {
     pub ttft_fg: Option<ColorSpec>,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CommonSegmentConfig {
     pub enabled: bool,
     pub priority: u8,
@@ -511,12 +605,26 @@ impl CommonSegmentConfig {
             max_width,
         }
     }
+
+    /// Every field as a patch, so serializing the config names the values it
+    /// already holds instead of dropping back to each segment's defaults.
+    fn into_patch(self) -> CommonSegmentPatch {
+        CommonSegmentPatch {
+            enabled: Some(self.enabled),
+            priority: Some(self.priority),
+            icon: self.icon,
+            fg: self.fg,
+            bg: self.bg,
+            bold: Some(self.bold),
+            max_width: self.max_width,
+        }
+    }
 }
 
 /// Partial TOML patch for [`CommonSegmentConfig`] so unspecified fields
 /// preserve each segment's own defaults instead of falling back to a single
 /// generic `CommonSegmentConfig::default()`.
-#[derive(Debug, Default, Deserialize)]
+#[derive(Debug, Default, Deserialize, Serialize)]
 #[serde(default, deny_unknown_fields)]
 struct CommonSegmentPatch {
     enabled: Option<bool>,
@@ -555,7 +663,7 @@ impl CommonSegmentPatch {
     }
 }
 
-#[derive(Debug, Default, Deserialize)]
+#[derive(Debug, Default, Deserialize, Serialize)]
 #[serde(default, deny_unknown_fields)]
 struct RawDirSegmentConfig {
     #[serde(flatten)]
@@ -563,7 +671,7 @@ struct RawDirSegmentConfig {
     style: Option<DirStyle>,
 }
 
-#[derive(Debug, Default, Deserialize)]
+#[derive(Debug, Default, Deserialize, Serialize)]
 #[serde(default, deny_unknown_fields)]
 struct RawGitSegmentConfig {
     #[serde(flatten)]
@@ -573,7 +681,7 @@ struct RawGitSegmentConfig {
     show_state: Option<bool>,
 }
 
-#[derive(Debug, Default, Deserialize)]
+#[derive(Debug, Default, Deserialize, Serialize)]
 #[serde(default, deny_unknown_fields)]
 struct RawModelSegmentConfig {
     #[serde(flatten)]
@@ -582,14 +690,14 @@ struct RawModelSegmentConfig {
     strip_effort_suffix: Option<bool>,
 }
 
-#[derive(Debug, Default, Deserialize)]
+#[derive(Debug, Default, Deserialize, Serialize)]
 #[serde(default, deny_unknown_fields)]
 struct RawEffortSegmentConfig {
     #[serde(flatten)]
     common: CommonSegmentPatch,
 }
 
-#[derive(Debug, Default, Deserialize)]
+#[derive(Debug, Default, Deserialize, Serialize)]
 #[serde(default, deny_unknown_fields)]
 struct RawSubagentsSegmentConfig {
     #[serde(flatten)]
@@ -597,7 +705,7 @@ struct RawSubagentsSegmentConfig {
     active_only: Option<bool>,
 }
 
-#[derive(Debug, Default, Deserialize)]
+#[derive(Debug, Default, Deserialize, Serialize)]
 #[serde(default, deny_unknown_fields)]
 struct RawQuotaSegmentConfig {
     #[serde(flatten)]
@@ -607,7 +715,7 @@ struct RawQuotaSegmentConfig {
     critical_remaining_percent: Option<f64>,
 }
 
-#[derive(Debug, Default, Deserialize)]
+#[derive(Debug, Default, Deserialize, Serialize)]
 #[serde(default, deny_unknown_fields)]
 struct RawSegmentsConfig {
     dir: Option<RawDirSegmentConfig>,
@@ -628,8 +736,8 @@ struct RawSegmentsConfig {
     ttft: Option<CommonSegmentPatch>,
 }
 
-#[derive(Debug, Clone, Deserialize)]
-#[serde(from = "RawSegmentsConfig")]
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
+#[serde(from = "RawSegmentsConfig", into = "RawSegmentsConfig")]
 pub struct SegmentsConfig {
     pub dir: DirSegmentConfig,
     pub git: GitSegmentConfig,
@@ -734,6 +842,53 @@ impl From<RawSegmentsConfig> for SegmentsConfig {
     }
 }
 
+/// The patch form of the configuration, so it serializes into the same TOML
+/// shape it was parsed from and merges with an override table.
+impl From<SegmentsConfig> for RawSegmentsConfig {
+    fn from(cfg: SegmentsConfig) -> Self {
+        Self {
+            dir: Some(RawDirSegmentConfig {
+                common: cfg.dir.style_cfg.into_patch(),
+                style: Some(cfg.dir.style),
+            }),
+            git: Some(RawGitSegmentConfig {
+                common: cfg.git.style_cfg.into_patch(),
+                detached: Some(cfg.git.detached),
+                show_worktree: Some(cfg.git.show_worktree),
+                show_state: Some(cfg.git.show_state),
+            }),
+            tokens_in: Some(cfg.tokens_in.style_cfg.into_patch()),
+            tokens_out: Some(cfg.tokens_out.style_cfg.into_patch()),
+            context: Some(cfg.context),
+            model: Some(RawModelSegmentConfig {
+                common: cfg.model.style_cfg.into_patch(),
+                show_provider: Some(cfg.model.show_provider),
+                strip_effort_suffix: Some(cfg.model.strip_effort_suffix),
+            }),
+            effort: Some(RawEffortSegmentConfig {
+                common: cfg.effort.style_cfg.into_patch(),
+            }),
+            subagents: Some(RawSubagentsSegmentConfig {
+                common: cfg.subagents.style_cfg.into_patch(),
+                active_only: Some(cfg.subagents.active_only),
+            }),
+            tasks: Some(cfg.tasks.style_cfg.into_patch()),
+            quota: Some(RawQuotaSegmentConfig {
+                common: cfg.quota.style_cfg.into_patch(),
+                show_below_percent: Some(cfg.quota.show_below_percent),
+                warn_remaining_percent: Some(cfg.quota.warn_remaining_percent),
+                critical_remaining_percent: Some(cfg.quota.critical_remaining_percent),
+            }),
+            cost: Some(cfg.cost.style_cfg.into_patch()),
+            session: Some(cfg.session.style_cfg.into_patch()),
+            sandbox: Some(cfg.sandbox.style_cfg.into_patch()),
+            vim: Some(cfg.vim.style_cfg.into_patch()),
+            mode: Some(cfg.mode.style_cfg.into_patch()),
+            ttft: Some(cfg.ttft.style_cfg.into_patch()),
+        }
+    }
+}
+
 impl Default for SegmentsConfig {
     fn default() -> Self {
         Self {
@@ -757,7 +912,7 @@ impl Default for SegmentsConfig {
     }
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SimpleSegmentConfig {
     pub style_cfg: CommonSegmentConfig,
 }
@@ -776,7 +931,7 @@ impl SimpleSegmentConfig {
     }
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DirSegmentConfig {
     pub style_cfg: CommonSegmentConfig,
     pub style: DirStyle,
@@ -791,7 +946,7 @@ impl Default for DirSegmentConfig {
     }
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GitSegmentConfig {
     pub style_cfg: CommonSegmentConfig,
     pub detached: DetachedStyle,
@@ -810,7 +965,7 @@ impl Default for GitSegmentConfig {
     }
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct ContextSegmentConfig {
     pub enabled: bool,
@@ -852,7 +1007,7 @@ impl Default for ContextSegmentConfig {
     }
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ModelSegmentConfig {
     pub style_cfg: CommonSegmentConfig,
     pub show_provider: bool,
@@ -869,7 +1024,7 @@ impl Default for ModelSegmentConfig {
     }
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct EffortSegmentConfig {
     pub style_cfg: CommonSegmentConfig,
 }
@@ -882,7 +1037,7 @@ impl Default for EffortSegmentConfig {
     }
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SubagentsSegmentConfig {
     pub style_cfg: CommonSegmentConfig,
     pub active_only: bool,
@@ -897,7 +1052,7 @@ impl Default for SubagentsSegmentConfig {
     }
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct QuotaSegmentConfig {
     pub style_cfg: CommonSegmentConfig,
     pub show_below_percent: f64,
@@ -916,7 +1071,7 @@ impl Default for QuotaSegmentConfig {
     }
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct CodexConfig {
     pub use_colors: Option<bool>,
@@ -1054,5 +1209,320 @@ fg = 244
             matches!(err, ConfigError::Invalid { .. }),
             "expected Invalid for oversized config, got {err:?}"
         );
+    }
+
+    /// The table a consumer's own `[hudr]` section would carry.
+    fn override_table(toml_src: &str) -> toml::Value {
+        toml::from_str(toml_src).unwrap()
+    }
+
+    /// A segment style whose every leaf differs from the built-in styles.
+    /// `enabled` is passed in, since each segment's default is its own.
+    fn non_default_style(enabled: bool, priority: u8) -> CommonSegmentConfig {
+        CommonSegmentConfig {
+            enabled,
+            priority,
+            icon: Some(format!("#{priority}")),
+            fg: Some(ColorSpec::Index(priority)),
+            bg: Some(ColorSpec::Hex(format!("#0b{priority:02x}0c"))),
+            bold: true,
+            max_width: Some(usize::from(priority) + 8),
+        }
+    }
+
+    /// A configuration whose every leaf differs from the built-in defaults, so
+    /// a value the merge or the TOML round trip drops cannot pass for a default.
+    fn non_default_config() -> Config {
+        let mut cfg = Config {
+            theme: ThemePreset::Nord,
+            icons: IconMode::Ascii,
+            color: ColorMode::Never,
+            separator: " · ".to_string(),
+            ..Config::default()
+        };
+
+        cfg.layout.mode = LayoutMode::Wrap;
+        cfg.layout.padding = 2;
+        cfg.layout.fallback_width = Some(60);
+        cfg.layout.left = vec![SegmentId::Dir];
+        cfg.layout.right = vec![SegmentId::Cost];
+
+        // Both colour forms, a hex string and an ANSI-256 index.
+        cfg.palette.separator_fg = Some(ColorSpec::Index(200));
+        cfg.palette.provider_fg = Some(ColorSpec::Hex("#c0ffee".to_string()));
+        cfg.palette.dir_fg = Some(ColorSpec::Hex("#010203".to_string()));
+        cfg.palette.git_fg = Some(ColorSpec::Index(201));
+        cfg.palette.tokens_in_fg = Some(ColorSpec::Hex("#0a0b0c".to_string()));
+        cfg.palette.tokens_out_fg = Some(ColorSpec::Index(202));
+        cfg.palette.model_fg = Some(ColorSpec::Hex("#0d0e0f".to_string()));
+        cfg.palette.effort_fg = Some(ColorSpec::Index(203));
+        cfg.palette.subagents_fg = Some(ColorSpec::Hex("#101112".to_string()));
+        cfg.palette.tasks_fg = Some(ColorSpec::Index(204));
+        cfg.palette.quota_fg = Some(ColorSpec::Hex("#131415".to_string()));
+        cfg.palette.cost_fg = Some(ColorSpec::Index(205));
+        cfg.palette.session_fg = Some(ColorSpec::Hex("#161718".to_string()));
+        cfg.palette.sandbox_fg = Some(ColorSpec::Index(206));
+        cfg.palette.vim_fg = Some(ColorSpec::Hex("#191a1b".to_string()));
+        cfg.palette.mode_fg = Some(ColorSpec::Index(207));
+        cfg.palette.ttft_fg = Some(ColorSpec::Hex("#1c1d1e".to_string()));
+
+        cfg.codex.use_colors = Some(false);
+        cfg.codex.combine_model_reasoning = false;
+        cfg.codex.show_branch_changes = true;
+        cfg.codex.include_quota = true;
+        cfg.codex.include_tasks = true;
+        cfg.codex.context_items = vec!["ctx".to_string()];
+        cfg.codex.quota_items = vec!["bucket".to_string()];
+
+        cfg.segments.dir.style_cfg = non_default_style(false, 42);
+        cfg.segments.dir.style = DirStyle::Tilde;
+        cfg.segments.git.style_cfg = non_default_style(false, 100);
+        cfg.segments.git.detached = DetachedStyle::Hide;
+        cfg.segments.git.show_worktree = true;
+        cfg.segments.git.show_state = true;
+        cfg.segments.tokens_in.style_cfg = non_default_style(false, 101);
+        cfg.segments.tokens_out.style_cfg = non_default_style(false, 102);
+        cfg.segments.context = ContextSegmentConfig {
+            enabled: false,
+            priority: 90,
+            format: " {used}/{max} ".to_string(),
+            show_when_empty: true,
+            warn_percent: 60.0,
+            critical_percent: 80.0,
+            filled_bg: Some(ColorSpec::Index(220)),
+            filled_fg: Some(ColorSpec::Hex("#0a0b0c".to_string())),
+            warn_bg: Some(ColorSpec::Index(221)),
+            warn_fg: Some(ColorSpec::Hex("#0d0e0f".to_string())),
+            critical_bg: Some(ColorSpec::Index(222)),
+            critical_fg: Some(ColorSpec::Hex("#101112".to_string())),
+            empty_bg: Some(ColorSpec::Index(223)),
+            empty_fg: Some(ColorSpec::Hex("#131415".to_string())),
+            bold_filled: true,
+        };
+        cfg.segments.model.style_cfg = non_default_style(false, 103);
+        cfg.segments.model.show_provider = false;
+        cfg.segments.model.strip_effort_suffix = false;
+        cfg.segments.effort.style_cfg = non_default_style(false, 104);
+        cfg.segments.subagents.style_cfg = non_default_style(false, 105);
+        cfg.segments.subagents.active_only = false;
+        cfg.segments.tasks.style_cfg = non_default_style(false, 106);
+        cfg.segments.quota.style_cfg = non_default_style(false, 107);
+        cfg.segments.quota.show_below_percent = 90.0;
+        cfg.segments.quota.warn_remaining_percent = 40.0;
+        cfg.segments.quota.critical_remaining_percent = 20.0;
+        cfg.segments.cost.style_cfg = non_default_style(true, 108);
+        cfg.segments.session.style_cfg = non_default_style(true, 109);
+        cfg.segments.sandbox.style_cfg = non_default_style(true, 110);
+        cfg.segments.vim.style_cfg = non_default_style(true, 111);
+        cfg.segments.mode.style_cfg = non_default_style(true, 112);
+        cfg.segments.ttft.style_cfg = non_default_style(true, 113);
+        cfg
+    }
+
+    #[test]
+    fn apply_value_changes_only_the_named_keys() {
+        let mut cfg = Config::default();
+        cfg.apply_value(&override_table("theme = \"nord\""))
+            .unwrap();
+
+        let expected = Config {
+            theme: ThemePreset::Nord,
+            ..Config::default()
+        };
+        assert_eq!(cfg.theme, ThemePreset::Nord);
+        // Every other setting still holds its default.
+        assert_eq!(cfg, expected);
+    }
+
+    #[test]
+    fn apply_value_keeps_the_values_it_does_not_name() {
+        let mut cfg = non_default_config();
+        cfg.apply_value(&override_table("[layout]\nmode = \"truncate\""))
+            .unwrap();
+
+        assert_eq!(cfg.layout.mode, LayoutMode::Truncate);
+        // Read off the merged configuration itself, field by field.
+        assert_eq!(cfg.theme, ThemePreset::Nord);
+        assert_eq!(cfg.icons, IconMode::Ascii);
+        assert_eq!(cfg.color, ColorMode::Never);
+        assert_eq!(cfg.separator, " · ");
+        assert_eq!(cfg.layout.padding, 2);
+        assert_eq!(cfg.layout.fallback_width, Some(60));
+        assert_eq!(cfg.layout.right, vec![SegmentId::Cost]);
+        assert_eq!(
+            cfg.palette.dir_fg,
+            Some(ColorSpec::Hex("#010203".to_string()))
+        );
+        assert_eq!(cfg.segments.dir.style_cfg.priority, 42);
+        assert_eq!(cfg.segments.dir.style_cfg.max_width, Some(50));
+        assert_eq!(cfg.segments.git.detached, DetachedStyle::Hide);
+        assert_eq!(cfg.segments.context.warn_percent, 60.0);
+        assert_eq!(cfg.segments.quota.warn_remaining_percent, 40.0);
+        assert!(cfg.segments.session.style_cfg.enabled);
+        assert!(!cfg.codex.combine_model_reasoning);
+        assert_eq!(cfg.codex.context_items, vec!["ctx".to_string()]);
+
+        let mut expected = non_default_config();
+        expected.layout.mode = LayoutMode::Truncate;
+        assert_eq!(cfg, expected);
+    }
+
+    #[test]
+    fn apply_value_merges_nested_tables_leaf_by_leaf() {
+        let mut cfg = non_default_config();
+        cfg.apply_value(&override_table("[layout]\nfallback_width = 40"))
+            .unwrap();
+
+        assert_eq!(cfg.layout.fallback_width, Some(40));
+        assert_eq!(cfg.layout.mode, LayoutMode::Wrap);
+        assert_eq!(cfg.layout.padding, 2);
+        assert_eq!(cfg.layout.left, vec![SegmentId::Dir]);
+        assert_eq!(cfg.layout.right, vec![SegmentId::Cost]);
+    }
+
+    #[test]
+    fn apply_value_keeps_the_other_segment_settings() {
+        let mut cfg = non_default_config();
+        cfg.apply_value(&override_table(
+            "[segments.dir]\nstyle = \"tilde\"\nfg = 75\n",
+        ))
+        .unwrap();
+
+        assert_eq!(cfg.segments.dir.style, DirStyle::Tilde);
+        assert_eq!(cfg.segments.dir.style_cfg.fg, Some(ColorSpec::Index(75)));
+        assert_eq!(cfg.segments.dir.style_cfg.priority, 42);
+        assert_eq!(cfg.segments.dir.style_cfg.max_width, Some(50));
+
+        let mut expected = non_default_config();
+        expected.segments.dir.style = DirStyle::Tilde;
+        expected.segments.dir.style_cfg.fg = Some(ColorSpec::Index(75));
+        assert_eq!(cfg, expected);
+    }
+
+    #[test]
+    fn apply_value_rejects_an_unknown_key() {
+        let mut cfg = Config::default();
+
+        let err = cfg.apply_value(&override_table("bogus = 1")).unwrap_err();
+        assert!(err.to_string().contains("bogus"), "{err}");
+
+        let err = cfg
+            .apply_value(&override_table("[segments.dir]\nbogus = 1"))
+            .unwrap_err();
+        assert!(err.to_string().contains("bogus"), "{err}");
+
+        // A rejected override leaves the configuration alone.
+        assert_eq!(cfg, Config::default());
+    }
+
+    #[test]
+    fn apply_value_rejects_a_non_table() {
+        let mut cfg = Config::default();
+        let err = cfg
+            .apply_value(&toml::Value::String("nord".to_string()))
+            .unwrap_err();
+        assert!(matches!(err, ConfigError::Invalid { .. }), "{err:?}");
+        assert!(err.to_string().contains("override table"), "{err}");
+        assert!(err.to_string().contains("string"), "{err}");
+    }
+
+    #[test]
+    fn apply_value_rejects_a_table_scalar_mismatch() {
+        let mut cfg = Config::default();
+
+        let err = cfg
+            .apply_value(&override_table("layout = \"wrap\""))
+            .unwrap_err();
+        assert!(err.to_string().contains("`layout`"), "{err}");
+
+        let err = cfg.apply_value(&override_table("theme = {}")).unwrap_err();
+        assert!(err.to_string().contains("`theme`"), "{err}");
+    }
+
+    #[test]
+    fn apply_value_is_idempotent() {
+        let over = override_table(
+            "[layout]\nfallback_width = 40\nleft = [\"dir\", \"git\"]\n[segments.dir]\npriority = 3\n",
+        );
+
+        let mut once = non_default_config();
+        once.apply_value(&over).unwrap();
+        assert_eq!(once.layout.fallback_width, Some(40));
+        assert_eq!(once.layout.left, vec![SegmentId::Dir, SegmentId::Git]);
+        assert_eq!(once.segments.dir.style_cfg.priority, 3);
+
+        let mut twice = non_default_config();
+        twice.apply_value(&over).unwrap();
+        twice.apply_value(&over).unwrap();
+        assert_eq!(twice.layout.fallback_width, Some(40));
+        // An array replaces what the config had, so a second application does
+        // not append to it.
+        assert_eq!(twice.layout.left, vec![SegmentId::Dir, SegmentId::Git]);
+        assert_eq!(twice.segments.dir.style_cfg.priority, 3);
+
+        assert_eq!(once, twice);
+    }
+
+    /// The fidelity oracle: a table that names nothing must leave every leaf
+    /// exactly as it was, so anything the merge or the TOML round trip drops
+    /// fails here rather than passing as a default.
+    #[test]
+    fn apply_value_with_an_empty_table_changes_nothing() {
+        let mut cfg = non_default_config();
+        let before = cfg.clone();
+
+        cfg.apply_value(&override_table("")).unwrap();
+
+        assert_eq!(cfg, before);
+    }
+
+    #[test]
+    fn apply_value_inserts_keys_the_config_left_unset() {
+        let mut cfg = Config::default();
+        cfg.apply_value(&override_table(
+            "[palette]\ndir_fg = \"#ff0000\"\n[segments.dir]\nicon = \"x\"\nfg = \"#00ff00\"\n",
+        ))
+        .unwrap();
+
+        // Neither key is in the serialized config (`None` drops out of it), so
+        // the merge has to insert them rather than overwrite them.
+        assert_eq!(
+            cfg.palette.dir_fg,
+            Some(ColorSpec::Hex("#ff0000".to_string()))
+        );
+        assert_eq!(cfg.segments.dir.style_cfg.icon.as_deref(), Some("x"));
+        assert_eq!(
+            cfg.segments.dir.style_cfg.fg,
+            Some(ColorSpec::Hex("#00ff00".to_string()))
+        );
+        // The keys the table did not name keep their defaults.
+        assert_eq!(cfg.palette.git_fg, None);
+        assert_eq!(cfg.segments.dir.style_cfg.priority, 0);
+    }
+
+    #[test]
+    fn apply_value_replaces_a_scalar_override() {
+        let mut cfg = non_default_config();
+        cfg.apply_value(&override_table("separator = \" » \""))
+            .unwrap();
+
+        assert_eq!(cfg.separator, " » ");
+    }
+
+    #[test]
+    fn apply_value_validates_the_merged_config_and_keeps_it_on_failure() {
+        let mut cfg = non_default_config();
+        let before = cfg.clone();
+
+        // Either value is valid alone; the merged tree has warn above critical.
+        let err = cfg
+            .apply_value(&override_table(
+                "[segments.context]\ncritical_percent = 50.0",
+            ))
+            .unwrap_err();
+        assert!(matches!(err, ConfigError::Invalid { .. }), "{err:?}");
+        assert!(err.to_string().contains("critical_percent"), "{err}");
+        // A merge that fails validation is not applied at all.
+        assert_eq!(cfg, before);
     }
 }

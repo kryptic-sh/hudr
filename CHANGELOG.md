@@ -19,12 +19,14 @@ and this project adheres to
   `default-features = false` gets `state::ingest_bytes`, `render::render` and
   `Config::load_from` without a single CLI dependency in its build graph.
 - Library: `state::HudInput`, the harness payload as typed structs (with every
-  nested type and field public), and `state::HudState::from_input`, which
-  derives a state from it. A consumer can now build the renderer's input
-  directly instead of producing harness JSON: `ingest_bytes` is the same
-  derivation behind a serde parse of the payload, so both paths render the same
-  state from the same values, and the JSON-only aliases (`effortLevel`, say)
-  still parse.
+  nested type and field public, and `#[non_exhaustive]` so construction starts
+  from `HudInput::default()` and a field added later is not a breaking change),
+  and `state::HudState::from_input`, which derives a state from it. A consumer
+  can now build the renderer's input directly instead of producing harness JSON:
+  `ingest_bytes` is the same derivation behind a serde parse of the payload, so
+  both paths render the same state from the same values, and the JSON-only
+  aliases (`effortLevel`, say) still parse.
+- `Config::apply_value` merges a caller's table over the loaded config.
 
 ### Changed
 

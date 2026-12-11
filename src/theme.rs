@@ -3,7 +3,7 @@
 use std::ffi::OsString;
 use std::fmt;
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 /// A concrete terminal color.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -59,7 +59,7 @@ impl Style {
 }
 
 /// Configured color emission policy.
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum ColorMode {
     #[default]
@@ -192,7 +192,7 @@ fn sq_dist(r1: u8, g1: u8, b1: u8, r2: u8, g2: u8, b2: u8) -> u32 {
 }
 
 /// Built-in color theme presets.
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum ThemePreset {
     #[default]
@@ -243,6 +243,20 @@ impl<'de> Deserialize<'de> for ColorSpec {
         }
 
         deserializer.deserialize_any(Visitor)
+    }
+}
+
+/// Serialize back into the TOML form [`ColorSpec`] accepts, so a configuration
+/// can be merged with an override table and reparsed.
+impl Serialize for ColorSpec {
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        match self {
+            Self::Hex(raw) => serializer.serialize_str(raw),
+            Self::Index(idx) => serializer.serialize_u8(*idx),
+        }
     }
 }
 
@@ -459,7 +473,7 @@ impl Palette {
 }
 
 /// Icon glyph preset mode.
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum IconMode {
     #[default]
