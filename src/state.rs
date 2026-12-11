@@ -545,7 +545,7 @@ fn detect_harness(raw: &HudInput) -> HarnessKind {
         || raw.context_window.is_some()
         || raw.session_id.is_some()
         || raw.transcript_path.is_some()
-        || raw.output_style.is_some()
+        || raw.has_output_style()
         || raw.rate_limits.is_some()
         || raw.cost.as_ref().and_then(|c| c.total_cost_usd).is_some()
     {
@@ -887,9 +887,15 @@ fn trim_ascii_bytes(bytes: &[u8]) -> &[u8] {
 /// input itself fills the same fields and calls [`HudState::from_input`]
 /// instead. The field names and `serde` renames are the JSON wire shape, so
 /// both paths derive the same [`HudState`] from the same values, and a field
-/// left `None` reads as absent. Serializing emits every field, an unset one as
-/// `null`, which parses back to the same `HudInput`.
-#[derive(Debug, Default, Deserialize, Serialize)]
+/// left `None` reads as absent — `output_style` included, where a hand-built
+/// `Some(Value::Null)` means what JSON's `null` does. Serializing emits every
+/// field, an unset one as `null`, which parses back to the same `HudInput`.
+///
+/// The struct is `#[non_exhaustive]`, so a field added later is not a breaking
+/// change. Outside this crate a struct literal is closed, so start from
+/// [`HudInput::default`] and set the fields you have.
+#[derive(Debug, Default, PartialEq, Deserialize, Serialize)]
+#[non_exhaustive]
 pub struct HudInput {
     pub product: Option<String>,
     pub cwd: Option<String>,
@@ -939,8 +945,19 @@ pub struct HudInput {
     pub terminal_width: Option<u16>,
 }
 
+impl HudInput {
+    /// Whether the payload carries an `output_style` a harness actually sent.
+    ///
+    /// A [`HudInput`] built by hand can hold `Some(Value::Null)` where JSON can
+    /// only produce an absent field; both have to read as absent, or the
+    /// harness detection counts a null style as Claude Code's.
+    fn has_output_style(&self) -> bool {
+        self.output_style.as_ref().is_some_and(|v| !v.is_null())
+    }
+}
+
 /// Directories a harness reports in `workspace`.
-#[derive(Debug, Default, Deserialize, Serialize)]
+#[derive(Debug, Default, PartialEq, Deserialize, Serialize)]
 pub struct RawWorkspace {
     pub current_dir: Option<String>,
     pub project_dir: Option<String>,
@@ -949,7 +966,7 @@ pub struct RawWorkspace {
 
 /// Model as a bare name (`"gem"`) or as the object Antigravity and Claude Code
 /// send.
-#[derive(Debug, Deserialize, Serialize)]
+#[derive(Debug, PartialEq, Deserialize, Serialize)]
 #[serde(untagged)]
 pub enum RawModel {
     Name(String),
@@ -988,7 +1005,7 @@ impl RawModel {
 
 /// Effort as a bare string (`"high"`) or as the object Claude Code sends
 /// (`{"level": "high"}`).
-#[derive(Debug, Deserialize, Serialize)]
+#[derive(Debug, PartialEq, Deserialize, Serialize)]
 #[serde(untagged)]
 pub enum RawEffort {
     Level(String),
@@ -1006,7 +1023,7 @@ impl RawEffort {
 
 /// The context window: a size alone (`1000000`), or as the object Claude Code
 /// and Antigravity send.
-#[derive(Debug, Deserialize, Serialize)]
+#[derive(Debug, PartialEq, Deserialize, Serialize)]
 #[serde(untagged)]
 pub enum RawContextWindow {
     SizeOnly(u64),
@@ -1072,7 +1089,7 @@ impl RawContextWindow {
 }
 
 /// The current context usage Claude Code reports inside `context_window`.
-#[derive(Debug, Default, Deserialize, Serialize)]
+#[derive(Debug, Default, PartialEq, Deserialize, Serialize)]
 pub struct RawCurrentUsage {
     pub input_tokens: Option<u64>,
     pub cache_creation_input_tokens: Option<u64>,
@@ -1080,7 +1097,7 @@ pub struct RawCurrentUsage {
 }
 
 /// Codex CLI's `token_usage`.
-#[derive(Debug, Default, Deserialize, Serialize)]
+#[derive(Debug, Default, PartialEq, Deserialize, Serialize)]
 pub struct RawCodexTokenUsage {
     pub total_token_usage: Option<RawCodexUsageBucket>,
     pub last_token_usage: Option<RawCodexUsageBucket>,
@@ -1088,7 +1105,7 @@ pub struct RawCodexTokenUsage {
 }
 
 /// One run's token counts in a Codex `token_usage`.
-#[derive(Debug, Default, Deserialize, Serialize)]
+#[derive(Debug, Default, PartialEq, Deserialize, Serialize)]
 pub struct RawCodexUsageBucket {
     pub input_tokens: Option<u64>,
     pub cached_input_tokens: Option<u64>,
@@ -1096,7 +1113,7 @@ pub struct RawCodexUsageBucket {
 }
 
 /// The auto-compaction threshold a harness publishes in `compaction`.
-#[derive(Debug, Default, Deserialize, Serialize)]
+#[derive(Debug, Default, PartialEq, Deserialize, Serialize)]
 pub struct RawCompaction {
     pub enabled: Option<bool>,
     pub reserved: Option<u64>,
@@ -1104,7 +1121,7 @@ pub struct RawCompaction {
 }
 
 /// One bucket of Antigravity's `quota` map.
-#[derive(Debug, Default, Deserialize, Serialize)]
+#[derive(Debug, Default, PartialEq, Deserialize, Serialize)]
 pub struct RawQuotaEntry {
     pub remaining_fraction: Option<f64>,
     pub reset_in_seconds: Option<u64>,
@@ -1112,7 +1129,7 @@ pub struct RawQuotaEntry {
 }
 
 /// Claude Code's `rate_limits`.
-#[derive(Debug, Default, Deserialize, Serialize)]
+#[derive(Debug, Default, PartialEq, Deserialize, Serialize)]
 pub struct RawRateLimits {
     pub five_hour: Option<RawRateLimitBucket>,
     pub seven_day: Option<RawRateLimitBucket>,
@@ -1121,7 +1138,7 @@ pub struct RawRateLimits {
 }
 
 /// One `rate_limits` window.
-#[derive(Debug, Default, Deserialize, Serialize)]
+#[derive(Debug, Default, PartialEq, Deserialize, Serialize)]
 pub struct RawRateLimitBucket {
     pub used_percentage: Option<f64>,
     pub used_percent: Option<f64>,
@@ -1133,14 +1150,14 @@ pub struct RawRateLimitBucket {
 }
 
 /// One entry of `subagents`.
-#[derive(Debug, Default, Deserialize, Serialize)]
+#[derive(Debug, Default, PartialEq, Deserialize, Serialize)]
 pub struct RawSubagent {
     pub status: Option<String>,
 }
 
 /// `sandbox`: a name alone (`"Write"`), or the object with `enabled` and
 /// `mode`.
-#[derive(Debug, Deserialize, Serialize)]
+#[derive(Debug, PartialEq, Deserialize, Serialize)]
 #[serde(untagged)]
 pub enum RawSandbox {
     String(String),
@@ -1151,13 +1168,13 @@ pub enum RawSandbox {
 }
 
 /// The editor mode a harness reports in `vim`.
-#[derive(Debug, Default, Deserialize, Serialize)]
+#[derive(Debug, Default, PartialEq, Deserialize, Serialize)]
 pub struct RawVim {
     pub mode: Option<String>,
 }
 
 /// The session's spend in `cost`.
-#[derive(Debug, Default, Deserialize, Serialize)]
+#[derive(Debug, Default, PartialEq, Deserialize, Serialize)]
 pub struct RawCost {
     pub total_usd: Option<f64>,
     pub total_cost_usd: Option<f64>,
@@ -2037,10 +2054,150 @@ mod tests {
         // back to the same input.
         let json_shape = serde_json::to_string(&input).unwrap();
         let round_tripped: HudInput = serde_json::from_str(&json_shape).unwrap();
+        assert_eq!(round_tripped, input);
         assert_eq!(
             HudState::from_input(&round_tripped, &IngestOptions::default()),
             from_struct
         );
+    }
+
+    #[test]
+    fn a_null_output_style_reads_as_absent() {
+        // A struct built by hand can hold `Some(Value::Null)` where JSON can
+        // only produce an absent field, and Claude Code is detected by an
+        // output style being present at all.
+        let absent = HudInput {
+            output_style: Some(Value::Null),
+            ..HudInput::default()
+        };
+        assert_eq!(
+            HudState::from_input(&absent, &IngestOptions::default()).harness,
+            HarnessKind::Generic
+        );
+        assert_eq!(
+            HudState::from_input(&absent, &IngestOptions::default()),
+            ingest_bytes(b"{}", &IngestOptions::default()).unwrap()
+        );
+
+        // A style the harness really sent still says Claude Code.
+        let present = HudInput {
+            output_style: Some(Value::String("default".to_string())),
+            ..HudInput::default()
+        };
+        assert_eq!(
+            HudState::from_input(&present, &IngestOptions::default()).harness,
+            HarnessKind::Claude
+        );
+    }
+
+    /// The doc's claim: serializing a [`HudInput`] and parsing it back gives the
+    /// same input, every field included. Set every field, since a field left
+    /// `None` round-trips as `null` whether or not its wire name is right.
+    #[test]
+    fn every_typed_input_field_survives_the_json_round_trip() {
+        let input = HudInput {
+            product: Some("claude".to_string()),
+            cwd: Some("/tmp/hudr".to_string()),
+            dir: Some("/tmp".to_string()),
+            branch: Some("main".to_string()),
+            workspace: Some(RawWorkspace {
+                current_dir: Some("/tmp/hudr".to_string()),
+                project_dir: Some("/tmp".to_string()),
+                git_worktree: Some("/tmp/worktree".to_string()),
+            }),
+            model: Some(RawModel::Name("model-name".to_string())),
+            provider: Some("anthropic".to_string()),
+            model_provider: Some("anthropic".to_string()),
+            effort: Some(RawEffort::Level("high".to_string())),
+            effort_level: Some("medium".to_string()),
+            model_reasoning_effort: Some("low".to_string()),
+            reasoning_effort: Some("xhigh".to_string()),
+            context_window: Some(RawContextWindow::SizeOnly(1_000_000)),
+            token_usage: Some(RawCodexTokenUsage {
+                total_token_usage: Some(RawCodexUsageBucket {
+                    input_tokens: Some(1),
+                    cached_input_tokens: Some(2),
+                    output_tokens: Some(3),
+                }),
+                last_token_usage: Some(RawCodexUsageBucket {
+                    input_tokens: Some(4),
+                    cached_input_tokens: Some(5),
+                    output_tokens: Some(6),
+                }),
+                model_context_window: Some(200_000),
+            }),
+            tokens_in: Some(7),
+            tokens_out: Some(8),
+            ctx_used: Some(9),
+            used_tokens: Some(10),
+            auto_compact_enabled: Some(true),
+            compaction_reserved: Some(11),
+            auto_compact_at: Some(12),
+            compaction: Some(RawCompaction {
+                enabled: Some(true),
+                reserved: Some(13),
+                trigger_at: Some(14),
+            }),
+            quota: Some(BTreeMap::from([(
+                "five-hour".to_string(),
+                RawQuotaEntry {
+                    remaining_fraction: Some(0.5),
+                    reset_in_seconds: Some(15),
+                    disabled: Some(false),
+                },
+            )])),
+            rate_limits: Some(RawRateLimits {
+                five_hour: Some(RawRateLimitBucket {
+                    used_percentage: Some(16.5),
+                    used_percent: Some(17.5),
+                    remaining_fraction: Some(0.25),
+                    reset_in_seconds: Some(18),
+                    resets_at: Some(serde_json::json!(19)),
+                }),
+                seven_day: None,
+                primary: Some(RawRateLimitBucket {
+                    used_percentage: None,
+                    used_percent: None,
+                    remaining_fraction: None,
+                    reset_in_seconds: None,
+                    resets_at: Some(serde_json::json!(20)),
+                }),
+                secondary: None,
+            }),
+            subagents: Some(vec![RawSubagent {
+                status: Some("running".to_string()),
+            }]),
+            task_count: Some(21),
+            agent_state: Some("working".to_string()),
+            cycle_mode: Some("plan".to_string()),
+            sandbox: Some(RawSandbox::String("Write".to_string())),
+            sandbox_policy: Some("strict".to_string()),
+            vim: Some(RawVim {
+                mode: Some("normal".to_string()),
+            }),
+            conversation_title: Some("title".to_string()),
+            session: Some("session".to_string()),
+            session_name: Some("name".to_string()),
+            session_id: Some("id".to_string()),
+            transcript_path: Some("/tmp/t.jsonl".to_string()),
+            output_style: Some(serde_json::json!({ "name": "default" })),
+            thread_id: Some("thread".to_string()),
+            thread_name: Some("thread-name".to_string()),
+            thread_title: Some("thread-title".to_string()),
+            codex_version: Some("1.2.3".to_string()),
+            cost: Some(RawCost {
+                total_usd: Some(0.42),
+                total_cost_usd: Some(0.43),
+            }),
+            ttft: Some(0.5),
+            ttft_secs: Some(0.25),
+            terminal_width: Some(120),
+        };
+
+        let json = serde_json::to_string(&input).unwrap();
+        let back: HudInput = serde_json::from_str(&json).unwrap();
+
+        assert_eq!(back, input);
     }
 
     #[test]
