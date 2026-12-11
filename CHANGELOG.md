@@ -8,8 +8,22 @@ and this project adheres to
 
 ## [Unreleased]
 
+### Added
+
+- A `cli` Cargo feature (on by default) holding the command-line dependencies —
+  `clap`, `clap_complete`, `clap_complete_nushell`, `clap_mangen` and
+  `toml_edit` — together with the `cli`, `codex`, `preview` and `doctor` modules
+  and the `run_render_*` entry points. A consumer depending on `hudr` with
+  `default-features = false` gets `state::ingest_bytes`, `render::render` and
+  `Config::load_from` without a single CLI dependency in its build graph.
+
 ### Changed
 
+- **Breaking (library API):** `Config::apply_cli_overrides` is replaced by
+  `Config::apply_overrides`, which takes a `config::ConfigOverrides` — a plain
+  struct of `Option<ColorMode>`, `Option<IconMode>` and `Option<HarnessKind>` —
+  instead of the clap-derived `cli::RenderArgs`. Command-line arguments
+  translate into it through `cli::RenderArgs::overrides`.
 - hudr declares its minimum Rust version, 1.95 (`rust-version` in `Cargo.toml`),
   so `cargo install hudr` on an older toolchain stops with cargo's own message
   naming the version instead of a compile error.

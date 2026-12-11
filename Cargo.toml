@@ -48,15 +48,33 @@ lto = "thin"
 codegen-units = 1
 strip = "symbols"
 
+[features]
+default = ["cli"]
+# Command-line surface: argument parsing, subcommands, completions, the man
+# page, and the `toml_edit` Codex config editor. Off for a library consumer,
+# which needs only `Config`, `HudState` and `render`.
+cli = [
+  "dep:clap",
+  "dep:clap_complete",
+  "dep:clap_complete_nushell",
+  "dep:clap_mangen",
+  "dep:toml_edit",
+]
+
+[[bin]]
+name = "hudr"
+path = "src/main.rs"
+required-features = ["cli"]
+
 [dependencies]
-clap = { version = "4.6.10", features = ["derive"] }
-clap_complete = "4.6.12"
-clap_complete_nushell = "4.6.3"
-clap_mangen = "0.3.4"
+clap = { version = "4.6.10", features = ["derive"], optional = true }
+clap_complete = { version = "4.6.12", optional = true }
+clap_complete_nushell = { version = "4.6.3", optional = true }
+clap_mangen = { version = "0.3.4", optional = true }
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = { version = "1.0.154", features = ["raw_value"] }
 toml = "1.2.3"
-toml_edit = "0.25.21"
+toml_edit = { version = "0.25.21", optional = true }
 unicode-width = "0.2.3"
 
 [dev-dependencies]

@@ -1,4 +1,5 @@
 //! Adversarial input corpus and hardening tests for `hudr`.
+#![cfg(feature = "cli")]
 
 use std::fs;
 use std::io::Cursor;

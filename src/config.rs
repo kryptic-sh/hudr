@@ -7,7 +7,6 @@ use std::path::{Path, PathBuf};
 
 use serde::Deserialize;
 
-use crate::cli::{ColorArg, IconsArg, RenderArgs};
 use crate::git::{DetachedMode, GitOptions};
 use crate::state::{HarnessKind, IngestOptions};
 use crate::theme::{Color, ColorMode, ColorSpec, IconMode, Palette, ThemePreset};
@@ -169,6 +168,15 @@ impl Default for Config {
             codex: CodexConfig::default(),
         }
     }
+}
+
+/// Render-time overrides applied on top of a loaded [`Config`], as the command
+/// line supplies them.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub struct ConfigOverrides {
+    pub color: Option<ColorMode>,
+    pub icons: Option<IconMode>,
+    pub harness: Option<HarnessKind>,
 }
 
 impl Config {
@@ -374,23 +382,13 @@ impl Config {
         Ok(())
     }
 
-    /// Apply CLI render overrides (`--color`, `--icons`) on top of file config.
-    pub fn apply_cli_overrides(&mut self, args: &RenderArgs) {
-        if let Some(color) = args.color {
-            self.color = match color {
-                ColorArg::Auto => ColorMode::Auto,
-                ColorArg::Always => ColorMode::Always,
-                ColorArg::Ansi256 => ColorMode::Ansi256,
-                ColorArg::Never => ColorMode::Never,
-            };
+    /// Apply render-time overrides ([`ConfigOverrides`]) on top of file config.
+    pub fn apply_overrides(&mut self, overrides: &ConfigOverrides) {
+        if let Some(color) = overrides.color {
+            self.color = color;
         }
-        if let Some(icons) = args.icons {
-            self.icons = match icons {
-                IconsArg::Nerd => IconMode::Nerd,
-                IconsArg::Unicode => IconMode::Unicode,
-                IconsArg::Ascii => IconMode::Ascii,
-                IconsArg::None => IconMode::None,
-            };
+        if let Some(icons) = overrides.icons {
+            self.icons = icons;
         }
     }
 

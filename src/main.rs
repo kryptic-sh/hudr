@@ -80,7 +80,7 @@ fn load_config(args: &RenderArgs) -> Result<Config, ExitCode> {
     let cfg_path = paths::hudr_config_path(args.config.as_deref());
     match Config::load_from(cfg_path.as_deref()) {
         Ok((mut cfg, _)) => {
-            cfg.apply_cli_overrides(args);
+            cfg.apply_overrides(&args.overrides());
             Ok(cfg)
         }
         Err(err) => {

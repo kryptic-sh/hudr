@@ -6,6 +6,10 @@ use std::path::PathBuf;
 
 use clap::{Args, CommandFactory, Parser, Subcommand, ValueEnum};
 
+use crate::config::ConfigOverrides;
+use crate::state::HarnessKind;
+use crate::theme::{ColorMode, IconMode};
+
 /// Fast (<2 ms), zero-fork, cross-platform LLM statusline renderer.
 #[derive(Debug, Parser)]
 #[command(name = "hudr", version, about, long_about = None)]
@@ -49,6 +53,18 @@ pub struct RenderArgs {
     /// Override icon glyph set.
     #[arg(long, value_enum, global = true)]
     pub icons: Option<IconsArg>,
+}
+
+impl RenderArgs {
+    /// This command line as [`ConfigOverrides`], the plain form the library
+    /// applies on top of file config.
+    pub fn overrides(&self) -> ConfigOverrides {
+        ConfigOverrides {
+            color: self.color.map(ColorMode::from),
+            icons: self.icons.map(IconMode::from),
+            harness: self.harness.kind(),
+        }
+    }
 }
 
 /// Top-level subcommands.
@@ -110,6 +126,21 @@ pub enum HarnessArg {
     Generic,
 }
 
+impl HarnessArg {
+    /// The harness to force for a render, or `None` to auto-detect it from the
+    /// payload.
+    pub fn kind(self) -> Option<HarnessKind> {
+        match self {
+            Self::Auto => None,
+            Self::Agy => Some(HarnessKind::Antigravity),
+            Self::Claude => Some(HarnessKind::Claude),
+            Self::Hrdr => Some(HarnessKind::Hrdr),
+            Self::Codex => Some(HarnessKind::Codex),
+            Self::Generic => Some(HarnessKind::Generic),
+        }
+    }
+}
+
 /// ANSI color emission mode override.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
 pub enum ColorArg {
@@ -120,6 +151,17 @@ pub enum ColorArg {
     Never,
 }
 
+impl From<ColorArg> for ColorMode {
+    fn from(arg: ColorArg) -> Self {
+        match arg {
+            ColorArg::Auto => Self::Auto,
+            ColorArg::Always => Self::Always,
+            ColorArg::Ansi256 => Self::Ansi256,
+            ColorArg::Never => Self::Never,
+        }
+    }
+}
+
 /// Icon set override.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
 pub enum IconsArg {
@@ -127,6 +169,17 @@ pub enum IconsArg {
     Unicode,
     Ascii,
     None,
+}
+
+impl From<IconsArg> for IconMode {
+    fn from(arg: IconsArg) -> Self {
+        match arg {
+            IconsArg::Nerd => Self::Nerd,
+            IconsArg::Unicode => Self::Unicode,
+            IconsArg::Ascii => Self::Ascii,
+            IconsArg::None => Self::None,
+        }
+    }
 }
 
 /// Supported completion target shells.

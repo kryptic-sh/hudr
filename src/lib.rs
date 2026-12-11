@@ -2,18 +2,32 @@
 
 #![forbid(unsafe_code)]
 
+#[cfg(feature = "cli")]
 use std::fmt;
-use std::io::{self, Read, Write};
+#[cfg(feature = "cli")]
+use std::io;
+#[cfg(feature = "cli")]
+use std::io::{Read, Write};
+#[cfg(feature = "cli")]
+use std::path::Path;
 
 pub mod claude;
+/// Command-line parsing, completions and the man page; needs the `cli` feature.
+#[cfg(feature = "cli")]
 pub mod cli;
+/// Codex `config.toml` synchronisation; needs the `cli` feature (`toml_edit`).
+#[cfg(feature = "cli")]
 pub mod codex;
 pub mod config;
+/// The `hudr doctor` diagnostic subcommand; needs the `cli` feature.
+#[cfg(feature = "cli")]
 pub mod doctor;
 pub mod format;
 pub mod git;
 pub mod logfile;
 pub mod paths;
+/// The `hudr preview` sample payloads; needs the `cli` feature.
+#[cfg(feature = "cli")]
 pub mod preview;
 pub mod render;
 pub mod segments;
@@ -33,6 +47,7 @@ const MAX_REPORTED_FIELD_CHARS: usize = 80;
 
 /// Top-level error returned by [`run_render_from_reader`] and
 /// [`run_render_reporting`].
+#[cfg(feature = "cli")]
 #[derive(Debug)]
 pub enum RenderError {
     Io(io::Error),
@@ -40,6 +55,7 @@ pub enum RenderError {
     Json(serde_json::Error),
 }
 
+#[cfg(feature = "cli")]
 impl fmt::Display for RenderError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
@@ -50,20 +66,24 @@ impl fmt::Display for RenderError {
     }
 }
 
+#[cfg(feature = "cli")]
 impl std::error::Error for RenderError {}
 
+#[cfg(feature = "cli")]
 impl From<io::Error> for RenderError {
     fn from(err: io::Error) -> Self {
         Self::Io(err)
     }
 }
 
+#[cfg(feature = "cli")]
 impl From<config::ConfigError> for RenderError {
     fn from(err: config::ConfigError) -> Self {
         Self::Config(err)
     }
 }
 
+#[cfg(feature = "cli")]
 impl From<serde_json::Error> for RenderError {
     fn from(err: serde_json::Error) -> Self {
         Self::Json(err)
@@ -77,6 +97,7 @@ impl From<serde_json::Error> for RenderError {
 ///
 /// Payload fields of the wrong type are dropped without a word; use
 /// [`run_render_reporting`] to learn which.
+#[cfg(feature = "cli")]
 pub fn run_render_from_reader(
     stdin: impl Read,
     stdout: &mut impl Write,
@@ -89,14 +110,16 @@ pub fn run_render_from_reader(
 /// dropped for having the wrong type (see
 /// [`state::ingest_bytes_reporting`]); the status bar still renders without
 /// them.
+#[cfg(feature = "cli")]
 pub fn run_render_reporting(
     stdin: impl Read,
     stdout: &mut impl Write,
     args: &cli::RenderArgs,
 ) -> Result<Vec<String>, RenderError> {
-    let cfg = load_render_config(args)?;
+    let overrides = args.overrides();
+    let cfg = load_render_config(args.config.as_deref(), &overrides)?;
     let buf = read_stdin(stdin)?;
-    let ingest_opts = cfg.ingest_options(harness_override(args));
+    let ingest_opts = cfg.ingest_options(overrides.harness);
     let (hud_state, dropped) = state::ingest_bytes_reporting_with_compact_window(
         &buf,
         &ingest_opts,
@@ -115,20 +138,22 @@ pub fn run_render_reporting(
 /// overrides still applied); stdin that cannot be read or is not a JSON
 /// payload renders as an empty payload, which is a blank status line; dropped
 /// payload fields are reported with [`dropped_fields_warning`].
+#[cfg(feature = "cli")]
 pub fn run_render_best_effort(
     stdin: impl Read,
     stdout: &mut impl Write,
     args: &cli::RenderArgs,
 ) -> Vec<String> {
     let mut problems = Vec::new();
-    let cfg = load_render_config(args).unwrap_or_else(|err| {
+    let overrides = args.overrides();
+    let cfg = load_render_config(args.config.as_deref(), &overrides).unwrap_or_else(|err| {
         let err = err.to_string();
         problems.push(format!(
             "{}; rendered with the default config",
             err.trim_end()
         ));
         let mut cfg = config::Config::default();
-        cfg.apply_cli_overrides(args);
+        cfg.apply_overrides(&overrides);
         cfg
     });
     let buf = read_stdin(stdin).unwrap_or_else(|err| {
@@ -138,7 +163,7 @@ pub fn run_render_best_effort(
         ));
         Vec::new()
     });
-    let ingest_opts = cfg.ingest_options(harness_override(args));
+    let ingest_opts = cfg.ingest_options(overrides.harness);
     let (hud_state, dropped) = state::ingest_bytes_reporting_with_compact_window(
         &buf,
         &ingest_opts,
@@ -162,27 +187,21 @@ pub fn run_render_best_effort(
     problems
 }
 
-/// The config a render uses: the file `args` or the environment points at (or
-/// the defaults when there is none), with the CLI overrides applied.
-fn load_render_config(args: &cli::RenderArgs) -> Result<config::Config, config::ConfigError> {
-    let cfg_path = paths::hudr_config_path(args.config.as_deref());
+/// The config a render uses: the file `config` or the environment points at
+/// (or the defaults when there is none), with `overrides` applied.
+#[cfg(feature = "cli")]
+fn load_render_config(
+    config: Option<&Path>,
+    overrides: &config::ConfigOverrides,
+) -> Result<config::Config, config::ConfigError> {
+    let cfg_path = paths::hudr_config_path(config);
     let (mut cfg, _) = config::Config::load_from(cfg_path.as_deref())?;
-    cfg.apply_cli_overrides(args);
+    cfg.apply_overrides(overrides);
     Ok(cfg)
 }
 
-fn harness_override(args: &cli::RenderArgs) -> Option<state::HarnessKind> {
-    match args.harness {
-        cli::HarnessArg::Auto => None,
-        cli::HarnessArg::Agy => Some(state::HarnessKind::Antigravity),
-        cli::HarnessArg::Claude => Some(state::HarnessKind::Claude),
-        cli::HarnessArg::Hrdr => Some(state::HarnessKind::Hrdr),
-        cli::HarnessArg::Codex => Some(state::HarnessKind::Codex),
-        cli::HarnessArg::Generic => Some(state::HarnessKind::Generic),
-    }
-}
-
 /// Harness JSON from `stdin`, at most [`MAX_STDIN_BYTES`] of it.
+#[cfg(feature = "cli")]
 fn read_stdin(stdin: impl Read) -> io::Result<Vec<u8>> {
     let mut buf = Vec::with_capacity(2048);
     stdin.take(MAX_STDIN_BYTES).read_to_end(&mut buf)?;
@@ -214,7 +233,7 @@ pub fn dropped_fields_warning(dropped: &[String]) -> String {
     warning
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "cli"))]
 mod tests {
     use super::*;
 
@@ -320,6 +339,40 @@ mod tests {
         let exact = "é".repeat(MAX_REPORTED_FIELD_CHARS);
         assert!(
             dropped_fields_warning(std::slice::from_ref(&exact)).ends_with(&format!(": {exact}"))
+        );
+    }
+}
+
+/// The clap-free library path: what a consumer with `default-features = false`
+/// does — load a config file, ingest a payload, render it. Deliberately uses
+/// only `config`, `state` and `render`, so it compiles and passes with the `cli`
+/// feature off.
+#[cfg(test)]
+mod library_api_tests {
+    use crate::config::Config;
+    use crate::theme::{ColorMode, IconMode};
+    use crate::{render, state};
+
+    #[test]
+    fn load_ingest_and_render_a_payload_without_the_cli() {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("hudr.toml");
+        std::fs::write(&path, "color = \"never\"\nicons = \"ascii\"\n").unwrap();
+
+        let (cfg, _) = Config::load_from(Some(&path)).unwrap();
+        assert_eq!(cfg.color, ColorMode::Never);
+        assert_eq!(cfg.icons, IconMode::Ascii);
+
+        let hud_state = state::ingest_bytes(
+            br#"{"model":"gem","terminal_width":100}"#,
+            &cfg.ingest_options(None),
+        )
+        .unwrap();
+        let line = render::render(&hud_state, &cfg, Some(80));
+        assert!(line.contains("mdl:gem"), "{line:?}");
+        assert!(
+            !line.contains('\x1b'),
+            "plain text config emitted ANSI: {line:?}"
         );
     }
 }
