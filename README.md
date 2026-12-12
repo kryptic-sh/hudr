@@ -30,12 +30,13 @@ _`hudr preview` with the default config; regenerate with
     `context_window`, `rate_limits` (5-hour and 7-day windows with reset times),
     and `cost`.
   - **`hrdr`:** native ingestion of `hrdr_app::StatusInputs` fields
-    (`provider://model`, compaction thresholds, sandbox, session, TTFT).
+    (`provider://model`, compaction thresholds, sandbox, session, TTFT, and the
+    running background-command count).
   - **Codex CLI (`codex`):** `hudr codex sync` surgically updates
     `[tui].status_line` in `${CODEX_HOME:-~/.codex}/config.toml` via `toml_edit`
     without clobbering `[projects.*]` or comments, alongside a `stdin` JSON
     adapter and `hudr codex print --flags`.
-- **Configurable TokyoNight / lualine bar:** 16 segments, Nerd Font / Unicode /
+- **Configurable TokyoNight / lualine bar:** 17 segments, Nerd Font / Unicode /
   ASCII / none icon sets, built-in palettes (`tokyonight`, `tokyonight-storm`,
   `classic`, `catppuccin-mocha`, `nord`), 24-bit RGB with automatic 256-color
   and `$NO_COLOR` fallback, filled / empty context gauge with threshold
@@ -120,7 +121,9 @@ Check for drift in CI or dotfiles hooks with `hudr codex sync --check`, or print
 ### `hrdr`
 
 `hudr` natively ingests `hrdr` JSON status payloads (including `provider`,
-`auto_compact_at`, `sandbox`, `session`, and `ttft`).
+`auto_compact_at`, `sandbox`, `session`, `ttft`, and `background_running`). A
+`subagents` list is shown as `🤖` and the count of running sub-agents, including
+a reported zero; without the list there is no segment.
 
 ## Configuration
 
@@ -136,7 +139,7 @@ separator = " | "
 
 [layout]
 mode = "truncate"    # truncate | wrap
-left = ["dir", "git", "tokens_in", "tokens_out", "context", "model", "effort", "subagents", "tasks", "quota"]
+left = ["dir", "git", "tokens_in", "tokens_out", "context", "model", "effort", "subagents", "background", "tasks", "quota"]
 right = []
 
 [segments.dir]

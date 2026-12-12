@@ -181,6 +181,12 @@ pub fn build_codex_status_line(config: &Config) -> CodexStatusLine {
             {
                 omitted.push(SegmentId::Subagents);
             }
+            SegmentId::Background
+                if config.segments.background.style_cfg.enabled
+                    && !omitted.contains(&SegmentId::Background) =>
+            {
+                omitted.push(SegmentId::Background);
+            }
             SegmentId::Vim
                 if config.segments.vim.style_cfg.enabled && !omitted.contains(&SegmentId::Vim) =>
             {
@@ -578,7 +584,10 @@ args = ["blender-mcp"]
             ]
         );
         assert!(spec.use_colors);
-        assert_eq!(spec.omitted, vec![SegmentId::Subagents]);
+        assert_eq!(
+            spec.omitted,
+            vec![SegmentId::Subagents, SegmentId::Background]
+        );
 
         let mut out = Vec::new();
         let outcome = sync_codex_config(&cfg, &target, false, false, &mut out).unwrap();

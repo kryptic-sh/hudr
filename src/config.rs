@@ -68,6 +68,7 @@ pub enum SegmentId {
     Model,
     Effort,
     Subagents,
+    Background,
     Tasks,
     Quota,
     Cost,
@@ -90,6 +91,7 @@ impl SegmentId {
             Self::Model => "model",
             Self::Effort => "effort",
             Self::Subagents => "subagents",
+            Self::Background => "background",
             Self::Tasks => "tasks",
             Self::Quota => "quota",
             Self::Cost => "cost",
@@ -321,6 +323,11 @@ impl Config {
             &self.palette.subagents_fg,
             "palette.subagents_fg",
         )?;
+        apply(
+            &mut p.background,
+            &self.palette.background_fg,
+            "palette.background_fg",
+        )?;
         apply(&mut p.tasks, &self.palette.tasks_fg, "palette.tasks_fg")?;
         apply(&mut p.quota_ok, &self.palette.quota_fg, "palette.quota_fg")?;
         apply(&mut p.cost, &self.palette.cost_fg, "palette.cost_fg")?;
@@ -357,6 +364,7 @@ impl Config {
             ("model", &self.segments.model.style_cfg),
             ("effort", &self.segments.effort.style_cfg),
             ("subagents", &self.segments.subagents.style_cfg),
+            ("background", &self.segments.background.style_cfg),
             ("tasks", &self.segments.tasks.style_cfg),
             ("quota", &self.segments.quota.style_cfg),
             ("cost", &self.segments.cost.style_cfg),
@@ -546,6 +554,7 @@ impl Default for LayoutConfig {
                 SegmentId::Model,
                 SegmentId::Effort,
                 SegmentId::Subagents,
+                SegmentId::Background,
                 SegmentId::Tasks,
                 SegmentId::Quota,
             ],
@@ -566,6 +575,7 @@ pub struct PaletteOverrides {
     pub model_fg: Option<ColorSpec>,
     pub effort_fg: Option<ColorSpec>,
     pub subagents_fg: Option<ColorSpec>,
+    pub background_fg: Option<ColorSpec>,
     pub tasks_fg: Option<ColorSpec>,
     pub quota_fg: Option<ColorSpec>,
     pub cost_fg: Option<ColorSpec>,
@@ -726,6 +736,7 @@ struct RawSegmentsConfig {
     model: Option<RawModelSegmentConfig>,
     effort: Option<RawEffortSegmentConfig>,
     subagents: Option<RawSubagentsSegmentConfig>,
+    background: Option<CommonSegmentPatch>,
     tasks: Option<CommonSegmentPatch>,
     quota: Option<RawQuotaSegmentConfig>,
     cost: Option<CommonSegmentPatch>,
@@ -747,6 +758,7 @@ pub struct SegmentsConfig {
     pub model: ModelSegmentConfig,
     pub effort: EffortSegmentConfig,
     pub subagents: SubagentsSegmentConfig,
+    pub background: SimpleSegmentConfig,
     pub tasks: SimpleSegmentConfig,
     pub quota: QuotaSegmentConfig,
     pub cost: SimpleSegmentConfig,
@@ -804,6 +816,9 @@ impl From<RawSegmentsConfig> for SegmentsConfig {
             if let Some(v) = patch.active_only {
                 cfg.subagents.active_only = v;
             }
+        }
+        if let Some(patch) = raw.background {
+            cfg.background.style_cfg = patch.apply(cfg.background.style_cfg);
         }
         if let Some(patch) = raw.tasks {
             cfg.tasks.style_cfg = patch.apply(cfg.tasks.style_cfg);
@@ -872,6 +887,7 @@ impl From<SegmentsConfig> for RawSegmentsConfig {
                 common: cfg.subagents.style_cfg.into_patch(),
                 active_only: Some(cfg.subagents.active_only),
             }),
+            background: Some(cfg.background.style_cfg.into_patch()),
             tasks: Some(cfg.tasks.style_cfg.into_patch()),
             quota: Some(RawQuotaSegmentConfig {
                 common: cfg.quota.style_cfg.into_patch(),
@@ -900,6 +916,7 @@ impl Default for SegmentsConfig {
             model: ModelSegmentConfig::default(),
             effort: EffortSegmentConfig::default(),
             subagents: SubagentsSegmentConfig::default(),
+            background: SimpleSegmentConfig::new(true, 7, None),
             tasks: SimpleSegmentConfig::new(true, 8, None),
             quota: QuotaSegmentConfig::default(),
             cost: SimpleSegmentConfig::new(false, 10, None),
@@ -1257,6 +1274,7 @@ fg = 244
         cfg.palette.model_fg = Some(ColorSpec::Hex("#0d0e0f".to_string()));
         cfg.palette.effort_fg = Some(ColorSpec::Index(203));
         cfg.palette.subagents_fg = Some(ColorSpec::Hex("#101112".to_string()));
+        cfg.palette.background_fg = Some(ColorSpec::Index(208));
         cfg.palette.tasks_fg = Some(ColorSpec::Index(204));
         cfg.palette.quota_fg = Some(ColorSpec::Hex("#131415".to_string()));
         cfg.palette.cost_fg = Some(ColorSpec::Index(205));
@@ -1305,6 +1323,7 @@ fg = 244
         cfg.segments.effort.style_cfg = non_default_style(false, 104);
         cfg.segments.subagents.style_cfg = non_default_style(false, 105);
         cfg.segments.subagents.active_only = false;
+        cfg.segments.background.style_cfg = non_default_style(false, 114);
         cfg.segments.tasks.style_cfg = non_default_style(false, 106);
         cfg.segments.quota.style_cfg = non_default_style(false, 107);
         cfg.segments.quota.show_below_percent = 90.0;

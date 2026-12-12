@@ -780,4 +780,89 @@ mod tests {
         assert!(line.starts_with("dir:hudr"));
         assert!(line.ends_with("ses:sess-1"));
     }
+
+    #[test]
+    fn background_commands_render_the_symbol_and_count_only_while_running() {
+        let cfg = Config::default();
+        let render = |json: &[u8]| {
+            let state = ingest_bytes(json, &IngestOptions::default()).unwrap();
+            render_with(&state, &cfg, ResolvedColorMode::None, Some(80))
+                .trim_end()
+                .to_string()
+        };
+
+        // The default Nerd icon set's background glyph, then the count.
+        assert_eq!(render(br#"{"background_running": 3}"#), "\u{f085} 3");
+        assert_eq!(render(br#"{"background_running": 0}"#), "");
+        assert_eq!(render(b"{}"), "");
+    }
+
+    #[test]
+    fn reported_subagent_counts_render_the_robot_even_at_zero() {
+        let cfg = Config::default();
+        let render = |json: &[u8]| {
+            let state = ingest_bytes(json, &IngestOptions::default()).unwrap();
+            render_with(&state, &cfg, ResolvedColorMode::None, Some(80))
+                .trim_end()
+                .to_string()
+        };
+
+        // A reported empty list is a known zero, not an absent segment.
+        assert_eq!(render(br#"{"subagents": []}"#), "🤖 0");
+        assert_eq!(
+            render(br#"{"subagents": [{"status": "running"}, {"status": "running"}]}"#),
+            "🤖 2"
+        );
+        // The whole count stays available when `active_only` is off.
+        let all = Config::parse_str("[segments.subagents]\nactive_only = false\n", None).unwrap();
+        let state = ingest_bytes(
+            br#"{"subagents": [{"status": "running"}, {"status": "idle"}]}"#,
+            &IngestOptions::default(),
+        )
+        .unwrap();
+        assert_eq!(
+            render_with(&state, &all, ResolvedColorMode::None, Some(80)).trim_end(),
+            "🤖 1/2"
+        );
+        // No list at all means the count is unknown, so no segment.
+        assert_eq!(render(b"{}"), "");
+    }
+
+    #[test]
+    fn a_wide_symbol_is_measured_in_columns_and_never_split_by_truncation() {
+        let state = ingest_bytes(
+            br#"{"subagents": [{"status": "running"}, {"status": "running"}]}"#,
+            &IngestOptions::default(),
+        )
+        .unwrap();
+        let cfg = Config {
+            layout: crate::config::LayoutConfig {
+                left: vec![crate::config::SegmentId::Subagents],
+                right: Vec::new(),
+                ..Config::default().layout
+            },
+            ..Config::default()
+        };
+        let line = |width| {
+            render_with(&state, &cfg, ResolvedColorMode::None, Some(width))
+                .trim_end()
+                .to_string()
+        };
+
+        // 🤖 is one `char` but two columns: "🤖 2" is 3 chars and 4 columns.
+        let full = line(4);
+        assert_eq!(full, "🤖 2");
+        assert_eq!(full.chars().count(), 3);
+        assert_eq!(UnicodeWidthStr::width(full.as_str()), 4);
+
+        // One column short cuts the count, never half of the wide glyph.
+        let clipped = line(3);
+        assert_eq!(clipped, "🤖\u{2026}");
+        assert_eq!(UnicodeWidthStr::width(clipped.as_str()), 3);
+
+        // Too narrow for the glyph: it is dropped whole.
+        assert_eq!(line(2), "\u{2026}");
+        assert_eq!(line(1), "\u{2026}");
+        assert_eq!(line(0), "");
+    }
 }

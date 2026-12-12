@@ -60,6 +60,7 @@ fn build_one(
         SegmentId::Model => build_model(state, config, palette, icons),
         SegmentId::Effort => build_effort(state, config, palette, icons),
         SegmentId::Subagents => build_subagents(state, config, palette, icons),
+        SegmentId::Background => build_background(state, config, palette, icons),
         SegmentId::Tasks => build_tasks(state, config, palette, icons),
         SegmentId::Quota => build_quota(&state.quotas, config, palette, icons, color_mode),
         SegmentId::Cost => build_cost(state, config, palette, icons),
@@ -475,18 +476,14 @@ fn build_subagents(
     icons: &IconSet,
 ) -> Option<BuiltSegment> {
     let cfg = &config.segments.subagents;
-    if !cfg.style_cfg.enabled {
+    // A missing list means "not reported"; a reported one is shown even when it
+    // is empty, so the orchestrator's pane always carries the count.
+    if !cfg.style_cfg.enabled || !state.subagents_reported {
         return None;
     }
     let label = if cfg.active_only {
-        if state.subagents_running == 0 {
-            return None;
-        }
         state.subagents_running.to_string()
     } else {
-        if state.subagents_total == 0 {
-            return None;
-        }
         format!("{}/{}", state.subagents_running, state.subagents_total)
     };
     simple_segment(
@@ -495,6 +492,25 @@ fn build_subagents(
         palette.subagents,
         icons.subagents,
         label,
+        palette,
+    )
+}
+
+fn build_background(
+    state: &HudState,
+    config: &Config,
+    palette: &Palette,
+    icons: &IconSet,
+) -> Option<BuiltSegment> {
+    if state.background_running == 0 {
+        return None;
+    }
+    simple_segment(
+        SegmentId::Background,
+        &config.segments.background.style_cfg,
+        palette.background,
+        icons.background,
+        state.background_running.to_string(),
         palette,
     )
 }

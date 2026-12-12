@@ -98,6 +98,11 @@ pub struct HudState {
     pub quotas: Vec<QuotaStatus>,
     pub subagents_running: usize,
     pub subagents_total: usize,
+    /// Whether the payload carried a `subagents` list at all, so a reported
+    /// count of zero is known rather than absent.
+    pub subagents_reported: bool,
+    /// Background commands the harness reports as still running.
+    pub background_running: u64,
     pub task_count: usize,
     pub agent_state: Option<String>,
     pub cycle_mode: Option<String>,
@@ -273,6 +278,8 @@ fn derive_state(
 
     let quotas = extract_quotas(raw, now_unix);
     let (subagents_running, subagents_total) = extract_subagents(raw);
+    let subagents_reported = raw.subagents.is_some();
+    let background_running = raw.background_running.unwrap_or(0);
     let task_count = raw.task_count.unwrap_or(0);
 
     let agent_state = clean_opt(raw.agent_state.as_deref());
@@ -315,6 +322,8 @@ fn derive_state(
         quotas,
         subagents_running,
         subagents_total,
+        subagents_reported,
+        background_running,
         task_count,
         agent_state,
         cycle_mode,
@@ -923,6 +932,9 @@ pub struct HudInput {
     pub quota: Option<BTreeMap<String, RawQuotaEntry>>,
     pub rate_limits: Option<RawRateLimits>,
     pub subagents: Option<Vec<RawSubagent>>,
+    /// Background commands still running; the flat `background_running` name is
+    /// the one the `hrdr` payload already sends.
+    pub background_running: Option<u64>,
     pub task_count: Option<usize>,
     pub agent_state: Option<String>,
     pub cycle_mode: Option<String>,
@@ -1926,6 +1938,7 @@ mod tests {
                 "disabled-one": { "remaining_fraction": 0.5, "disabled": true }
             },
             "subagents": [ { "status": "running" }, { "status": "completed" } ],
+            "background_running": 4,
             "task_count": 3,
             "agent_state": "working",
             "cycle_mode": "plan",
@@ -1993,6 +2006,7 @@ mod tests {
                     status: Some("completed".to_string()),
                 },
             ]),
+            background_running: Some(4),
             task_count: Some(3),
             agent_state: Some("working".to_string()),
             cycle_mode: Some("plan".to_string()),
@@ -2035,6 +2049,8 @@ mod tests {
         assert_eq!(from_struct.quotas.len(), 1);
         assert_eq!(from_struct.subagents_running, 1);
         assert_eq!(from_struct.subagents_total, 2);
+        assert!(from_struct.subagents_reported);
+        assert_eq!(from_struct.background_running, 4);
         assert_eq!(from_struct.task_count, 3);
         assert_eq!(from_struct.sandbox.as_deref(), Some("sandbox"));
         assert_eq!(from_struct.vim_mode.as_deref(), Some("normal"));
@@ -2167,6 +2183,7 @@ mod tests {
             subagents: Some(vec![RawSubagent {
                 status: Some("running".to_string()),
             }]),
+            background_running: Some(22),
             task_count: Some(21),
             agent_state: Some("working".to_string()),
             cycle_mode: Some("plan".to_string()),
@@ -2198,6 +2215,27 @@ mod tests {
         let back: HudInput = serde_json::from_str(&json).unwrap();
 
         assert_eq!(back, input);
+    }
+
+    #[test]
+    fn a_reported_empty_subagent_list_is_a_known_zero() {
+        let empty = ingest_bytes(br#"{"subagents": []}"#, &IngestOptions::default()).unwrap();
+        assert!(empty.subagents_reported);
+        assert_eq!((empty.subagents_running, empty.subagents_total), (0, 0));
+
+        let absent = ingest_bytes(b"{}", &IngestOptions::default()).unwrap();
+        assert!(!absent.subagents_reported);
+        assert_eq!(absent.background_running, 0);
+
+        // The typed path marks the count the same way.
+        let input = HudInput {
+            subagents: Some(Vec::new()),
+            background_running: Some(3),
+            ..HudInput::default()
+        };
+        let from_input = HudState::from_input(&input, &IngestOptions::default());
+        assert!(from_input.subagents_reported);
+        assert_eq!(from_input.background_running, 3);
     }
 
     #[test]

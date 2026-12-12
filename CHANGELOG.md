@@ -8,6 +8,23 @@ and this project adheres to
 
 ## [Unreleased]
 
+### Added
+
+- A `background` segment for background commands still running, rendered only
+  while there are any. It reads the flat `background_running` payload field
+  `hrdr` already sends, has its own icon (`cogs` in the Nerd set, `⟳` in the
+  Unicode set, `bg:` in the ASCII set), color and `[segments.background]`
+  configuration, and sits after `subagents` in the default layout. Library:
+  `HudInput::background_running` and `HudState::background_running`.
+
+### Changed
+
+- The `subagents` segment prefixes `🤖` before its count (the Nerd and Unicode
+  icon sets) and renders a reported count of zero instead of disappearing, so a
+  payload that carries a `subagents` list always shows how many sub-agents the
+  session has. A payload without the list still renders no segment. Library:
+  `HudState::subagents_reported` says whether the list was there.
+
 ## [0.4.1] - 2026-12-12
 
 ### Added
