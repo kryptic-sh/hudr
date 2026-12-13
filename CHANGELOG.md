@@ -8,6 +8,13 @@ and this project adheres to
 
 ## [Unreleased]
 
+### Changed
+
+- A release's notes are the changelog's section for the tag, not GitHub's
+  generated list of commits. The release carries the same files as before: the
+  archives, packages and `.sha256` files, the completions and man page tarball,
+  and the Alpine `.apk`.
+
 ## [0.4.2] - 2026-12-12
 
 ### Added

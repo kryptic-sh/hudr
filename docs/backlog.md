@@ -74,6 +74,81 @@ tests (a breaking library change).
 
 ---
 
+## CI and release pipeline
+
+- **A release moved onto the shared `kryptic-sh/actions` and has not run yet.**
+  `.github/workflows/ci.yml` now releases through `github-release`,
+  `crates-publish` and `alpine-apk` (pinned `v0.5.0`), with `preflight`,
+  `rehearse-release` and `ci-verdict`. Nothing but its static checks has run:
+  the next tag is the proof, so read that run's jobs and the release's assets
+  against v0.4.2's (the archives, packages and `.sha256` files, and
+  `hudr-<tag>-completions-man.tar.gz`, now packaged by the
+  `x86_64-unknown-linux-gnu` build leg). Not verified until then: the generated
+  APKBUILD in place of `pkg/alpine/APKBUILD.in` (compared by reading
+  `alpine-apk`'s `render_generated` at `v0.5.0` against the template: the same
+  files at the same paths; the `.apk` itself was not built), and the
+  `rehearse-release` job. The old template began with a `# Maintainer:` line,
+  which abuild reads into the `.apk`'s maintainer field (from memory,
+  unverified); the generated package has none, so that field is dropped, and
+  `alpine-apk` v0.5.0 has no `maintainer` input. A `maintainer` input is
+  requested of kryptic-sh/actions (not yet filed). The `msrv`, `clippy`, `test`,
+  `leak-guard`, `smoke` and `build` jobs keep their own `setup-rust-toolchain`
+  steps: `msrv` needs the manifest's `rust-version`, the rest are macOS and
+  Windows matrices, which `rust-setup` does not run on. `changes` still picks
+  two job groups (`rust`, `deps`) in `scripts/ci-changes.sh`, so there is no
+  per-job list for `ci-result` to be checked against; a job added with the wrong
+  group name would read as skipped. Left as it is until the groups need
+  splitting.
+- **The release environment and its secrets.** The `release` environment exists,
+  with a `v*` tag policy and no secrets. Until the owner moves them, the jobs
+  that use it (`publish-crates`, `aur-bin`, `brew-tap`, `scoop-bucket`) read the
+  repository's or organisation's. The owner runs, for each of
+  `CARGO_REGISTRY_TOKEN`, `AUR_SSH_KEY`, `BREW_SSH_KEY` and `SCOOP_SSH_KEY`:
+  `gh secret set <NAME> --env release -R kryptic-sh/hudr`, then deletes any
+  repository-level copies.
+- **The AUR, Homebrew and Scoop jobs are still hand-written in `ci.yml`.** They
+  wait for `kryptic-sh/actions` phase 03: `aur-bin` and `brew-tap` exist on that
+  repository's main, unreleased, and `scoop-bucket` is in progress. Moving to
+  `brew-tap` also needs `pkg/homebrew/hudr.rb.in` rewritten in the action's
+  style: no `url` or `sha256` inside `on_arm` / `on_intel` (use
+  `if Hardware::CPU.arm?`) and no default `shells: [:bash, :zsh, :fish]`
+  argument. It stays a template rather than generated, because its `test` block
+  has an extra assertion (`pipe_output` on `{}`). Their steps are unchanged.
+  They already had `environment: release` and ran on tags only; what changed is
+  `needs` (`publish-crates` and `alpine` instead of `publish-github-release`),
+  an explicit `!cancelled()` in their `if:` so a skipped `alpine` does not skip
+  them, and a prerelease skip (a hyphenated tag: makepkg rejects a hyphenated
+  pkgver, and the stable tap and bucket should not get prereleases), which
+  `tag-release-status` allows.
+- **`publish-crates` against hudr's old publish script.** The old job skipped
+  any version already on crates.io and retried a `429` up to six times (the
+  timestamp crates.io gives, else eleven minutes). `crates-publish` at `v0.5.0`
+  keeps the same `429` handling, but skips a published version only when it is
+  the same code and fails otherwise, which is stricter: a re-run of a tag whose
+  crate was published from a different tree now fails instead of skipping.
+  `v0.5.0` already waits for the sparse index to list a version, but for a fixed
+  600 s, and the old script never waited at all, so `v0.5.0` can fail where the
+  old one passed if the index takes longer. `kryptic-sh/actions` main adds a
+  configurable longer wait (`index-wait`) and retries on a 5xx and on a
+  dependency not indexed yet; it comes with the next tag, so bump the pin then.
+- **A dispatched run on a tag ref still publishes unwatched.** The publish jobs
+  gate on `startsWith(github.ref, 'refs/tags/v')`, not on the event, so a
+  `workflow_dispatch` on a tag ref publishes (a dispatch from a branch publishes
+  nothing). `github-release` refuses to overwrite assets, so a dispatch on an
+  already released tag fails there before anything else publishes.
+  `tag-release-status` still requires `github.event_name == 'push'`, so nothing
+  checks that dispatched run's release jobs. Fix: gate the publish jobs on the
+  event too, or let `tag-release-status` run for `workflow_dispatch` as well.
+- **`ci.yml` does not pass `prettier --check`** (it was not clean before the
+  migration either). These existing lines would be rewritten: the `run:` of
+  "Build binary (zigbuild)" and of "Build binary (native)" and the `if:` of
+  "Smoke artifact", all in `build`; the `if:` of `package`; and the `if:` of
+  `tag-release-status`. Formatting only; run
+  `prettier --write .github/workflows/ci.yml` in a change of its own. The
+  migration's own lines are clean.
+
+---
+
 ## Considered and declined
 
 - **Declaring a lower minimum Rust version than 1.95:** declined 2026-12-06.
