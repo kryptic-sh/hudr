@@ -10,6 +10,11 @@ and this project adheres to
 
 ### Changed
 
+- A prerelease tag no longer publishes to the AUR, the Homebrew tap or the Scoop
+  bucket, and its release has no Alpine `.apk`. makepkg and abuild reject a
+  hyphenated version, and the stable tap and bucket should not hold a
+  prerelease. A prerelease still gets its GitHub Release, without the `.apk`,
+  and its crates.io publish.
 - A release's notes are the changelog's section for the tag, not GitHub's
   generated list of commits. The release carries the same files as before: the
   archives, packages and `.sha256` files, the completions and man page tarball,

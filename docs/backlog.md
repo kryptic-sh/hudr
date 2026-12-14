@@ -78,19 +78,19 @@ tests (a breaking library change).
 
 - **A release moved onto the shared `kryptic-sh/actions` and has not run yet.**
   `.github/workflows/ci.yml` now releases through `github-release`,
-  `crates-publish` and `alpine-apk` (pinned `v0.5.0`), with `preflight`,
-  `rehearse-release` and `ci-verdict`. Nothing but its static checks has run:
-  the next tag is the proof, so read that run's jobs and the release's assets
-  against v0.4.2's (the archives, packages and `.sha256` files, and
-  `hudr-<tag>-completions-man.tar.gz`, now packaged by the
-  `x86_64-unknown-linux-gnu` build leg). Not verified until then: the generated
-  APKBUILD in place of `pkg/alpine/APKBUILD.in` (compared by reading
-  `alpine-apk`'s `render_generated` at `v0.5.0` against the template: the same
+  `crates-publish`, `alpine-apk`, `aur-bin`, `brew-tap` and `scoop-bucket`
+  (pinned `v0.6.0`), with `preflight`, `rehearse-release` and `ci-verdict`.
+  Nothing but its static checks has run: the next tag is the proof, so read that
+  run's jobs and the release's assets against v0.4.2's (the archives, packages
+  and `.sha256` files, and `hudr-<tag>-completions-man.tar.gz`, now packaged by
+  the `x86_64-unknown-linux-gnu` build leg). Not verified until then: the
+  generated APKBUILD in place of `pkg/alpine/APKBUILD.in` (compared by reading
+  `alpine-apk`'s `render_generated` at `v0.6.0` against the template: the same
   files at the same paths; the `.apk` itself was not built), and the
   `rehearse-release` job. The old template began with a `# Maintainer:` line,
   which abuild reads into the `.apk`'s maintainer field (from memory,
   unverified); the generated package has none, so that field is dropped, and
-  `alpine-apk` v0.5.0 has no `maintainer` input. A `maintainer` input is
+  `alpine-apk` v0.6.0 has no `maintainer` input. A `maintainer` input is
   requested of kryptic-sh/actions (not yet filed). The `msrv`, `clippy`, `test`,
   `leak-guard`, `smoke` and `build` jobs keep their own `setup-rust-toolchain`
   steps: `msrv` needs the manifest's `rust-version`, the rest are macOS and
@@ -106,31 +106,21 @@ tests (a breaking library change).
   `CARGO_REGISTRY_TOKEN`, `AUR_SSH_KEY`, `BREW_SSH_KEY` and `SCOOP_SSH_KEY`:
   `gh secret set <NAME> --env release -R kryptic-sh/hudr`, then deletes any
   repository-level copies.
-- **The AUR, Homebrew and Scoop jobs are still hand-written in `ci.yml`.** They
-  wait for `kryptic-sh/actions` phase 03: `aur-bin` and `brew-tap` exist on that
-  repository's main, unreleased, and `scoop-bucket` is in progress. Moving to
-  `brew-tap` also needs `pkg/homebrew/hudr.rb.in` rewritten in the action's
-  style: no `url` or `sha256` inside `on_arm` / `on_intel` (use
-  `if Hardware::CPU.arm?`) and no default `shells: [:bash, :zsh, :fish]`
-  argument. It stays a template rather than generated, because its `test` block
-  has an extra assertion (`pipe_output` on `{}`). Their steps are unchanged.
-  They already had `environment: release` and ran on tags only; what changed is
-  `needs` (`publish-crates` and `alpine` instead of `publish-github-release`),
-  an explicit `!cancelled()` in their `if:` so a skipped `alpine` does not skip
-  them, and a prerelease skip (a hyphenated tag: makepkg rejects a hyphenated
-  pkgver, and the stable tap and bucket should not get prereleases), which
-  `tag-release-status` allows.
+- **The bump commit's `rehearse-release` run skips the `aur-bin`, `brew-tap` and
+  `scoop-bucket` dry runs** (2026-12-14): they read the `.sha256` files of the
+  release of the current version, which does not exist until the tag, so the
+  step that finds no release skips them with a notice. The first run of those
+  channels against a new version is the real one. Unverified: that `brew style`
+  accepts `pkg/homebrew/hudr.rb.in` (rewritten to the action's layout, checked
+  against the action's own parser only). The Homebrew formula stays a template
+  because the generated one has no room for hudr's extra `test do` assertion
+  (`pipe_output` on `{}`).
 - **`publish-crates` against hudr's old publish script.** The old job skipped
   any version already on crates.io and retried a `429` up to six times (the
-  timestamp crates.io gives, else eleven minutes). `crates-publish` at `v0.5.0`
-  keeps the same `429` handling, but skips a published version only when it is
-  the same code and fails otherwise, which is stricter: a re-run of a tag whose
-  crate was published from a different tree now fails instead of skipping.
-  `v0.5.0` already waits for the sparse index to list a version, but for a fixed
-  600 s, and the old script never waited at all, so `v0.5.0` can fail where the
-  old one passed if the index takes longer. `kryptic-sh/actions` main adds a
-  configurable longer wait (`index-wait`) and retries on a 5xx and on a
-  dependency not indexed yet; it comes with the next tag, so bump the pin then.
+  timestamp crates.io gives, else eleven minutes). `crates-publish` keeps the
+  same `429` handling, but skips a published version only when it is the same
+  code and fails otherwise, which is stricter: a re-run of a tag whose crate was
+  published from a different tree now fails instead of skipping.
 - **A dispatched run on a tag ref still publishes unwatched.** The publish jobs
   gate on `startsWith(github.ref, 'refs/tags/v')`, not on the event, so a
   `workflow_dispatch` on a tag ref publishes (a dispatch from a branch publishes
