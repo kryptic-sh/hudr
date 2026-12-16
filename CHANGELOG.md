@@ -10,6 +10,11 @@ and this project adheres to
 
 ### Changed
 
+- Narrowing the `quota` segment on tight terminal widths now prefers the
+  tightest window from the active model's quota family (Gemini `gemini-*` for
+  Gemini models, third-party `3p-*` for Claude and other third-party models),
+  falling back to the overall tightest shown window when no model/provider is
+  reported or no bucket from that family is shown.
 - A prerelease tag no longer publishes to the AUR, the Homebrew tap or the Scoop
   bucket, and its release has no Alpine `.apk`. makepkg and abuild reject a
   hyphenated version, and the stable tap and bucket should not hold a

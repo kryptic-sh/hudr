@@ -553,9 +553,68 @@ fn shown_quotas<'a>(quotas: &'a [QuotaStatus], config: &Config) -> Vec<&'a Quota
         .collect()
 }
 
+/// Quota bucket family used to prefer the active model's quota when narrowing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum QuotaFamily {
+    Gemini,
+    ThirdParty,
+}
+
+fn quota_family(quota: &QuotaStatus) -> Option<QuotaFamily> {
+    let bucket = quota.bucket.trim();
+    if !bucket.is_empty() {
+        let lower = bucket.to_ascii_lowercase();
+        if lower == "gemini" || lower.starts_with("gemini-") {
+            return Some(QuotaFamily::Gemini);
+        }
+        if lower == "3p" || lower.starts_with("3p-") {
+            return Some(QuotaFamily::ThirdParty);
+        }
+        return None;
+    }
+    let label = quota.label?;
+    if label.starts_with("gem ") {
+        Some(QuotaFamily::Gemini)
+    } else if label.starts_with("3p ") {
+        Some(QuotaFamily::ThirdParty)
+    } else {
+        None
+    }
+}
+
+fn active_quota_family(state: &HudState) -> Option<QuotaFamily> {
+    if let Some(name) = state
+        .model_name
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        return Some(if name.to_ascii_lowercase().contains("gemini") {
+            QuotaFamily::Gemini
+        } else {
+            QuotaFamily::ThirdParty
+        });
+    }
+    if let Some(provider) = state
+        .provider
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        let lower = provider.to_ascii_lowercase();
+        return Some(if lower.contains("gemini") || lower == "google" {
+            QuotaFamily::Gemini
+        } else {
+            QuotaFamily::ThirdParty
+        });
+    }
+    None
+}
+
 /// The narrower form the layout swaps in before dropping `seg` whole, or `None`
 /// when it has none: a quota segment showing several windows narrows to the one
-/// with the least left.
+/// with the least left, preferring windows from the active model's quota family
+/// when any are shown and falling back to all shown windows otherwise.
 pub(crate) fn build_narrow(
     seg: &BuiltSegment,
     state: &HudState,
@@ -570,9 +629,17 @@ pub(crate) fn build_narrow(
     if shown.len() < 2 {
         return None;
     }
-    let tightest = shown
-        .into_iter()
-        .min_by(|a, b| a.remaining_fraction.total_cmp(&b.remaining_fraction))?;
+    let cmp =
+        |a: &&QuotaStatus, b: &&QuotaStatus| a.remaining_fraction.total_cmp(&b.remaining_fraction);
+    let tightest = active_quota_family(state)
+        .and_then(|family| {
+            shown
+                .iter()
+                .copied()
+                .filter(|q| quota_family(q) == Some(family))
+                .min_by(cmp)
+        })
+        .or_else(|| shown.iter().copied().min_by(cmp))?;
     build_quota(
         std::slice::from_ref(tightest),
         config,
@@ -1192,5 +1259,147 @@ mod tests {
         )
         .unwrap();
         assert_eq!(seg_none.runs[0].text, "ttft 0.42s");
+    }
+
+    #[test]
+    fn build_narrow_prefers_active_model_quota_family() {
+        let cfg = Config::parse_str("icons = \"ascii\"\n", None).unwrap();
+        let palette = cfg.resolve_palette().unwrap();
+        let icons = IconSet::for_mode(cfg.icons);
+        let narrow_text = |state: &HudState, cfg: &Config| -> String {
+            let full = build_one(
+                SegmentId::Quota,
+                state,
+                cfg,
+                &palette,
+                &icons,
+                ResolvedColorMode::None,
+            )
+            .unwrap();
+            build_narrow(&full, state, cfg, &palette, ResolvedColorMode::None)
+                .unwrap()
+                .runs
+                .into_iter()
+                .map(|r| r.text)
+                .collect()
+        };
+        let bucket = |name: &str, label: Option<&'static str>, frac, reset| QuotaStatus {
+            bucket: name.to_string(),
+            label,
+            remaining_fraction: frac,
+            reset_in_seconds: reset,
+        };
+
+        // 1. Gemini model with 3p-weekly at 0%: picks tightest Gemini window.
+        let gemini_state = HudState {
+            model_name: Some("Gemini 4 Neon".to_string()),
+            quotas: vec![
+                bucket("gemini-5h", Some("gem 5h"), 0.80, Some(3_600)),
+                bucket("gemini-weekly", Some("gem 7d"), 0.45, Some(172_800)),
+                bucket("3p-5h", Some("3p 5h"), 1.0, None),
+                bucket("3p-weekly", Some("3p 7d"), 0.0, Some(86_400)),
+            ],
+            ..HudState::default()
+        };
+        assert_eq!(narrow_text(&gemini_state, &cfg), "q:gem 7d 45% 2d");
+
+        // 2. Claude and other 3p models with gemini-weekly at 0%: picks tightest 3p window.
+        for model in ["Claude Opus 4.6", "GPT-OSS 120B"] {
+            let third_party_state = HudState {
+                model_name: Some(model.to_string()),
+                quotas: vec![
+                    bucket("gemini-5h", Some("gem 5h"), 0.50, Some(3_600)),
+                    bucket("gemini-weekly", Some("gem 7d"), 0.0, Some(172_800)),
+                    bucket("3p-5h", Some("3p 5h"), 0.35, Some(7_200)),
+                    bucket("3p-weekly", Some("3p 7d"), 0.70, Some(259_200)),
+                ],
+                ..HudState::default()
+            };
+            assert_eq!(
+                narrow_text(&third_party_state, &cfg),
+                "q:3p 5h 35% 2h",
+                "model={model}"
+            );
+        }
+
+        // 3. No model/provider: falls back to overall tightest window.
+        let no_model_state = HudState {
+            quotas: vec![
+                bucket("gemini-5h", Some("gem 5h"), 0.80, Some(3_600)),
+                bucket("gemini-weekly", Some("gem 7d"), 0.45, Some(172_800)),
+                bucket("3p-weekly", Some("3p 7d"), 0.0, Some(86_400)),
+            ],
+            ..HudState::default()
+        };
+        assert_eq!(narrow_text(&no_model_state, &cfg), "q:3p 7d 0% 1d");
+
+        // 4. Matching family has no shown buckets: falls back to tightest remaining shown window.
+        let gemini_only_3p_shown = HudState {
+            model_name: Some("Gemini 4 Carbon".to_string()),
+            quotas: vec![
+                bucket("3p-5h", Some("3p 5h"), 0.60, Some(3_600)),
+                bucket("3p-weekly", Some("3p 7d"), 0.25, Some(86_400)),
+            ],
+            ..HudState::default()
+        };
+        assert_eq!(narrow_text(&gemini_only_3p_shown, &cfg), "q:3p 7d 25% 1d");
+
+        let third_party_only_gemini_shown = HudState {
+            model_name: Some("Claude Sonnet 4.6".to_string()),
+            quotas: vec![
+                bucket("gemini-5h", Some("gem 5h"), 0.75, Some(3_600)),
+                bucket("gemini-weekly", Some("gem 7d"), 0.20, Some(172_800)),
+            ],
+            ..HudState::default()
+        };
+        assert_eq!(
+            narrow_text(&third_party_only_gemini_shown, &cfg),
+            "q:gem 7d 20% 2d"
+        );
+
+        // Also when show_below_percent filters out the matching family.
+        let cfg_below_30 = Config::parse_str(
+            "icons = \"ascii\"\n[segments.quota]\nshow_below_percent = 30.0\n",
+            None,
+        )
+        .unwrap();
+        let filtered_out_family = HudState {
+            model_name: Some("Gemini 4 Neon".to_string()),
+            quotas: vec![
+                bucket("gemini-5h", Some("gem 5h"), 0.80, Some(3_600)),
+                bucket("3p-5h", Some("3p 5h"), 0.25, Some(3_600)),
+                bucket("3p-weekly", Some("3p 7d"), 0.10, Some(86_400)),
+            ],
+            ..HudState::default()
+        };
+        assert_eq!(
+            narrow_text(&filtered_out_family, &cfg_below_30),
+            "q:3p 7d 10% 1d"
+        );
+
+        // 5. Non-Antigravity buckets (e.g. Claude Code five_hour / seven_day): falls back.
+        let claude_code_state = HudState {
+            model_name: Some("Claude Opus 4.6".to_string()),
+            quotas: vec![
+                bucket("five_hour", Some("5h"), 0.40, Some(7_200)),
+                bucket("seven_day", Some("7d"), 0.15, Some(172_800)),
+            ],
+            ..HudState::default()
+        };
+        assert_eq!(narrow_text(&claude_code_state, &cfg), "q:7d 15% 2d");
+
+        // Provider-only fallback and label-only (empty bucket) classification.
+        let provider_google_label_only = HudState {
+            provider: Some("google".to_string()),
+            quotas: vec![
+                bucket("", Some("gem 5h"), 0.55, Some(3_600)),
+                bucket("", Some("3p 7d"), 0.0, Some(86_400)),
+            ],
+            ..HudState::default()
+        };
+        assert_eq!(
+            narrow_text(&provider_google_label_only, &cfg),
+            "q:gem 5h 55% 1h"
+        );
     }
 }

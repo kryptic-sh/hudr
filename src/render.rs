@@ -544,6 +544,53 @@ mod tests {
     }
 
     #[test]
+    fn truncate_narrows_quota_to_active_model_family() {
+        let cfg = Config {
+            icons: crate::theme::IconMode::Ascii,
+            ..Config::default()
+        };
+
+        // Gemini model in use with 3p-weekly exhausted (0%): narrows to tightest Gemini window.
+        let gemini_json = br#"{
+            "product": "antigravity",
+            "workspace": { "current_dir": "/home/user/hudr" },
+            "branch": "main",
+            "model": { "display_name": "Gemini 4 Neon (High)", "effort": "high" },
+            "quota": {
+                "3p-5h": { "remaining_fraction": 0.4, "reset_in_seconds": 3600 },
+                "3p-weekly": { "remaining_fraction": 0.0, "reset_in_seconds": 434621 },
+                "gemini-5h": { "remaining_fraction": 0.89, "reset_in_seconds": 3230 },
+                "gemini-weekly": { "remaining_fraction": 0.42, "reset_in_seconds": 428771 }
+            }
+        }"#;
+        let gemini_state = ingest_bytes(gemini_json, &IngestOptions::default()).unwrap();
+        let gemini_tight = render_with(&gemini_state, &cfg, ResolvedColorMode::None, Some(90));
+        assert!(
+            gemini_tight.contains("q:gem 7d 42% 4d23h"),
+            "{gemini_tight}"
+        );
+        assert!(!gemini_tight.contains("3p 7d"), "{gemini_tight}");
+
+        // Claude / 3p model in use with gemini-weekly exhausted (0%): narrows to tightest 3p window.
+        let claude_json = br#"{
+            "product": "antigravity",
+            "workspace": { "current_dir": "/home/user/hudr" },
+            "branch": "main",
+            "model": { "display_name": "Claude Opus 4.6 (High)", "effort": "high" },
+            "quota": {
+                "3p-5h": { "remaining_fraction": 0.72, "reset_in_seconds": 7200 },
+                "3p-weekly": { "remaining_fraction": 0.35, "reset_in_seconds": 434621 },
+                "gemini-5h": { "remaining_fraction": 0.89, "reset_in_seconds": 3230 },
+                "gemini-weekly": { "remaining_fraction": 0.0, "reset_in_seconds": 428771 }
+            }
+        }"#;
+        let claude_state = ingest_bytes(claude_json, &IngestOptions::default()).unwrap();
+        let claude_tight = render_with(&claude_state, &cfg, ResolvedColorMode::None, Some(90));
+        assert!(claude_tight.contains("q:3p 7d 35% 5d"), "{claude_tight}");
+        assert!(!claude_tight.contains("gem 7d"), "{claude_tight}");
+    }
+
+    #[test]
     fn auto_color_is_256_under_antigravity_and_truecolor_elsewhere() {
         let gauge = r#""context_window": {
             "context_window_size": 1000000,
