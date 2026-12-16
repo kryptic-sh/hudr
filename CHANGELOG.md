@@ -8,6 +8,8 @@ and this project adheres to
 
 ## [Unreleased]
 
+## [0.4.3] - 2026-12-16
+
 ### Changed
 
 - Narrowing the `quota` segment on tight terminal widths now prefers the
@@ -340,7 +342,8 @@ and this project adheres to
   tag-gated publish pipeline in `.github/workflows/ci.yml`, and installation and
   harness setup docs in `README.md`.
 
-[Unreleased]: https://github.com/kryptic-sh/hudr/compare/v0.4.2...HEAD
+[Unreleased]: https://github.com/kryptic-sh/hudr/compare/v0.4.3...HEAD
+[0.4.3]: https://github.com/kryptic-sh/hudr/compare/v0.4.2...v0.4.3
 [0.4.2]: https://github.com/kryptic-sh/hudr/compare/v0.4.1...v0.4.2
 [0.4.1]: https://github.com/kryptic-sh/hudr/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/kryptic-sh/hudr/compare/v0.3.1...v0.4.0
