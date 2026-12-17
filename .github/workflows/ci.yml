@@ -417,14 +417,20 @@ jobs:
           tool: cargo-zigbuild
       - name: Build binary (zigbuild)
         if: matrix.zig == 'true'
-        run: cargo zigbuild --release --locked --target ${{ matrix.zigbuild_target }} --bin hudr
+        run:
+          cargo zigbuild --release --locked --target ${{ matrix.zigbuild_target
+          }} --bin hudr
       - name: Build binary (native)
         if: matrix.zig == 'false'
         env:
           MACOSX_DEPLOYMENT_TARGET: ${{ matrix.macos_min }}
-        run: cargo build --release --locked --target ${{ matrix.target }} --bin hudr
+        run:
+          cargo build --release --locked --target ${{ matrix.target }} --bin
+          hudr
       - name: Smoke artifact
-        if: matrix.target == 'x86_64-unknown-linux-gnu' || matrix.target == 'aarch64-apple-darwin'
+        if:
+          matrix.target == 'x86_64-unknown-linux-gnu' || matrix.target ==
+          'aarch64-apple-darwin'
         shell: bash
         run: |
           ./target/${{ matrix.target }}/release/hudr --version
@@ -551,7 +557,9 @@ jobs:
   package:
     name: cargo package
     needs: [changes]
-    if: github.event_name != 'pull_request' && needs.changes.outputs.rust == 'true'
+    if:
+      github.event_name != 'pull_request' && needs.changes.outputs.rust ==
+      'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -562,17 +570,17 @@ jobs:
   # the notes are the changelog's section for the tag, and every archive,
   # package and checksum from the build legs is attached at once. A failure in
   # this job or before it leaves no release behind. It never overwrites
-  # assets, so once it has succeeded a full re-run or dispatch fails here, on
-  # purpose, before anything else publishes and before published binaries and
+  # assets, so once it has succeeded a full re-run fails here, on purpose,
+  # before anything else publishes and before published binaries and
   # checksums can be replaced by rebuilt ones. To recover a release, use
   # "Re-run failed jobs": this job, already green, is not run again. The
   # crates, the Alpine package and the package channels come after it, as they
-  # need the release to exist. These jobs run on a v* ref only; a
-  # workflow_dispatch from a branch publishes nothing.
+  # need the release to exist. These jobs run on a v* tag push only; a
+  # workflow_dispatch publishes nothing, whether from a branch or a tag.
   github-release:
     name: GitHub release
     needs: [build, smoke-cross]
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -608,7 +616,7 @@ jobs:
         smoke-cross,
         github-release,
       ]
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     timeout-minutes: 120
     environment: release
@@ -662,10 +670,10 @@ jobs:
     name: Publish AUR (hudr-bin)
     needs: [publish-crates, alpine]
     if: >-
-      !cancelled() && startsWith(github.ref, 'refs/tags/v') &&
-      !contains(github.ref_name, '-') && needs.publish-crates.result ==
-      'success' && contains(fromJSON('["success", "skipped"]'),
-      needs.alpine.result)
+      !cancelled() && github.event_name == 'push' && startsWith(github.ref,
+      'refs/tags/v') && !contains(github.ref_name, '-') &&
+      needs.publish-crates.result == 'success' && contains(fromJSON('["success",
+      "skipped"]'), needs.alpine.result)
     environment: release
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -689,10 +697,10 @@ jobs:
     name: Publish Homebrew formula
     needs: [publish-crates, alpine]
     if: >-
-      !cancelled() && startsWith(github.ref, 'refs/tags/v') &&
-      !contains(github.ref_name, '-') && needs.publish-crates.result ==
-      'success' && contains(fromJSON('["success", "skipped"]'),
-      needs.alpine.result)
+      !cancelled() && github.event_name == 'push' && startsWith(github.ref,
+      'refs/tags/v') && !contains(github.ref_name, '-') &&
+      needs.publish-crates.result == 'success' && contains(fromJSON('["success",
+      "skipped"]'), needs.alpine.result)
     environment: release
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -712,10 +720,10 @@ jobs:
     name: Publish Scoop manifest
     needs: [publish-crates, alpine]
     if: >-
-      !cancelled() && startsWith(github.ref, 'refs/tags/v') &&
-      !contains(github.ref_name, '-') && needs.publish-crates.result ==
-      'success' && contains(fromJSON('["success", "skipped"]'),
-      needs.alpine.result)
+      !cancelled() && github.event_name == 'push' && startsWith(github.ref,
+      'refs/tags/v') && !contains(github.ref_name, '-') &&
+      needs.publish-crates.result == 'success' && contains(fromJSON('["success",
+      "skipped"]'), needs.alpine.result)
     environment: release
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -738,7 +746,8 @@ jobs:
     name: Build .apk for Alpine (x86_64)
     needs: [github-release]
     if: >-
-      startsWith(github.ref, 'refs/tags/v') && !contains(github.ref_name, '-')
+      github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') &&
+      !contains(github.ref_name, '-')
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
@@ -907,7 +916,9 @@ jobs:
         brew-tap,
         scoop-bucket,
       ]
-    if: always() && github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    if:
+      always() && github.event_name == 'push' && startsWith(github.ref,
+      'refs/tags/v')
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
