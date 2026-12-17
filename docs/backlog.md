@@ -54,13 +54,12 @@ tests (a breaking library change).
 
 ## CI and release pipeline
 
-- **The release environment and its secrets.** The `release` environment exists,
-  with a `v*` tag policy and no secrets. Until the owner moves them, the jobs
-  that use it (`publish-crates`, `aur-bin`, `brew-tap`, `scoop-bucket`) read the
-  repository's or organisation's. The owner runs, for each of
-  `CARGO_REGISTRY_TOKEN`, `AUR_SSH_KEY`, `BREW_SSH_KEY` and `SCOOP_SSH_KEY`:
-  `gh secret set <NAME> --env release -R kryptic-sh/hudr`, then deletes any
-  repository-level copies.
+- **Org-level release secrets kept (decided 2026-12-18):** `publish-crates`,
+  `aur-bin`, `brew-tap` and `scoop-bucket` keep reading `CARGO_REGISTRY_TOKEN`,
+  `AUR_SSH_KEY`, `BREW_SSH_KEY` and `SCOOP_SSH_KEY` from the organisation rather
+  than copying them into the `release` environment, so key rotation happens in
+  one place across `kryptic-sh` repos. The `release` environment's `v*` tag
+  policy still gates those jobs.
 - **The bump commit's `rehearse-release` run skips the `aur-bin`, `brew-tap` and
   `scoop-bucket` dry runs** (2026-12-14): they read the `.sha256` files of the
   release of the current version, which does not exist until the tag, so the
