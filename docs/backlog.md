@@ -54,9 +54,6 @@ tests (a breaking library change).
 
 ## CI and release pipeline
 
-- **`alpine-apk` maintainer input:** the generated APKBUILD omits the old
-  `# Maintainer:` header because `kryptic-sh/actions`'s `alpine-apk` action has
-  no `maintainer` input yet; requesting one is still unfiled.
 - **The release environment and its secrets.** The `release` environment exists,
   with a `v*` tag policy and no secrets. Until the owner moves them, the jobs
   that use it (`publish-crates`, `aur-bin`, `brew-tap`, `scoop-bucket`) read the
