@@ -24,8 +24,6 @@ hold shipped history).
   opt-in preset using `statusline-command.sh`'s 256-color indices, except that
   its warn and critical gauge text uses 232 instead of 16 (base16 terminal
   themes repurpose `16..=21`; changed in 0.2.4).
-- **`hrdr` statusbar wiring:** decided 2026-12-06 to link the `hudr` crate in
-  `hrdr-app` (post-MVP item 1 below).
 
 ## Decided defaults
 
@@ -40,27 +38,7 @@ hold shipped history).
 
 ## Post-MVP backlog
 
-### 1. Wire `hrdr` (`kryptic-sh/hrdr`) to `hudr`
-
-**Decided 2026-12-06: option 2, link the `hudr` crate in `hrdr-app`.** Not
-started; the work is in `kryptic-sh/hrdr`, and needs `hudr` output mapped onto
-ratatui spans (or a span-level `hudr` API). Background: inspected
-`kryptic-sh/hrdr` (`crates/hrdr-app/src/status.rs` and
-`crates/hrdr-tui/src/ui.rs`) on 2026-12-04: `hrdr` renders its status bar
-in-process via `hrdr_app::status_sections` and `hrdr_tui::ui::draw_statusbar`,
-while `hudr` already plans native `hrdr` `StatusInputs` JSON ingestion and a
-crates.io library (`src/lib.rs`). Post-MVP options in `kryptic-sh/hrdr`:
-
-1. Add an optional `statusline_command` setting to `hrdr-app`/`hrdr-tui` that
-   pipes `StatusInputs` JSON to `hudr` and parses ANSI SGR spans onto the
-   ratatui status row when set.
-2. Depend on the `hudr` crate directly in `hrdr-app` so `hrdr` and external
-   harnesses share `~/.config/hudr/config.toml` in-process with zero spawn
-   overhead.
-3. Keep `hrdr`'s internal renderer independent and use `hudr`'s `hrdr` adapter
-   only for external wrappers/scripts.
-
-### 2. Drop the auto-compact window lookup once Claude Code sends it
+### 1. Drop the auto-compact window lookup once Claude Code sends it
 
 Claude Code (2.1.337) measures `context_window.used_percentage` against the
 auto-compact window but does not send the window, so `src/claude.rs` reads it
@@ -76,29 +54,9 @@ tests (a breaking library change).
 
 ## CI and release pipeline
 
-- **A release moved onto the shared `kryptic-sh/actions` and has not run yet.**
-  `.github/workflows/ci.yml` now releases through `github-release`,
-  `crates-publish`, `alpine-apk`, `aur-bin`, `brew-tap` and `scoop-bucket`
-  (pinned `v0.6.0`), with `preflight`, `rehearse-release` and `ci-verdict`.
-  Nothing but its static checks has run: the next tag is the proof, so read that
-  run's jobs and the release's assets against v0.4.2's (the archives, packages
-  and `.sha256` files, and `hudr-<tag>-completions-man.tar.gz`, now packaged by
-  the `x86_64-unknown-linux-gnu` build leg). Not verified until then: the
-  generated APKBUILD in place of `pkg/alpine/APKBUILD.in` (compared by reading
-  `alpine-apk`'s `render_generated` at `v0.6.0` against the template: the same
-  files at the same paths; the `.apk` itself was not built), and the
-  `rehearse-release` job. The old template began with a `# Maintainer:` line,
-  which abuild reads into the `.apk`'s maintainer field (from memory,
-  unverified); the generated package has none, so that field is dropped, and
-  `alpine-apk` v0.6.0 has no `maintainer` input. A `maintainer` input is
-  requested of kryptic-sh/actions (not yet filed). The `msrv`, `clippy`, `test`,
-  `leak-guard`, `smoke` and `build` jobs keep their own `setup-rust-toolchain`
-  steps: `msrv` needs the manifest's `rust-version`, the rest are macOS and
-  Windows matrices, which `rust-setup` does not run on. `changes` still picks
-  two job groups (`rust`, `deps`) in `scripts/ci-changes.sh`, so there is no
-  per-job list for `ci-result` to be checked against; a job added with the wrong
-  group name would read as skipped. Left as it is until the groups need
-  splitting.
+- **`alpine-apk` maintainer input:** the generated APKBUILD omits the old
+  `# Maintainer:` header because `kryptic-sh/actions`'s `alpine-apk` action has
+  no `maintainer` input yet; requesting one is still unfiled.
 - **The release environment and its secrets.** The `release` environment exists,
   with a `v*` tag policy and no secrets. Until the owner moves them, the jobs
   that use it (`publish-crates`, `aur-bin`, `brew-tap`, `scoop-bucket`) read the
@@ -121,21 +79,6 @@ tests (a breaking library change).
   same `429` handling, but skips a published version only when it is the same
   code and fails otherwise, which is stricter: a re-run of a tag whose crate was
   published from a different tree now fails instead of skipping.
-- **A dispatched run on a tag ref still publishes unwatched.** The publish jobs
-  gate on `startsWith(github.ref, 'refs/tags/v')`, not on the event, so a
-  `workflow_dispatch` on a tag ref publishes (a dispatch from a branch publishes
-  nothing). `github-release` refuses to overwrite assets, so a dispatch on an
-  already released tag fails there before anything else publishes.
-  `tag-release-status` still requires `github.event_name == 'push'`, so nothing
-  checks that dispatched run's release jobs. Fix: gate the publish jobs on the
-  event too, or let `tag-release-status` run for `workflow_dispatch` as well.
-- **`ci.yml` does not pass `prettier --check`** (it was not clean before the
-  migration either). These existing lines would be rewritten: the `run:` of
-  "Build binary (zigbuild)" and of "Build binary (native)" and the `if:` of
-  "Smoke artifact", all in `build`; the `if:` of `package`; and the `if:` of
-  `tag-release-status`. Formatting only; run
-  `prettier --write .github/workflows/ci.yml` in a change of its own. The
-  migration's own lines are clean.
 
 ---
 
@@ -201,7 +144,7 @@ tests (a breaking library change).
   `--autocompact` flag. If one of these turns auto-compact off while the user or
   project settings name a window, the gauge shows that window for the first few
   percent of a session, until the percentage disagrees. Accepted, since the
-  whole module goes once Claude Code sends the window (post-MVP item 2).
+  whole module goes once Claude Code sends the window (post-MVP item 1).
 - **Harness payload verification sources:** Antigravity CLI payload fields and
   execution limits (`300 ms` debounce, `5 s` timeout, `30` consecutive failures)
   were verified against `antigravity.google/docs/cli/statusline.md`; Codex
