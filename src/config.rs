@@ -123,6 +123,17 @@ pub enum DirStyle {
     ProjectRel,
 }
 
+/// Which direction the `quota` segment's gauge fills.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum QuotaGauge {
+    /// Fill as quota is left, so the bar drains as quota is spent.
+    #[default]
+    Remaining,
+    /// Fill as quota is spent, so the bar grows as quota is used.
+    Used,
+}
+
 /// How detached Git `HEAD` is displayed.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -723,6 +734,7 @@ struct RawQuotaSegmentConfig {
     show_below_percent: Option<f64>,
     warn_remaining_percent: Option<f64>,
     critical_remaining_percent: Option<f64>,
+    gauge: Option<QuotaGauge>,
 }
 
 #[derive(Debug, Default, Deserialize, Serialize)]
@@ -834,6 +846,9 @@ impl From<RawSegmentsConfig> for SegmentsConfig {
             if let Some(v) = patch.critical_remaining_percent {
                 cfg.quota.critical_remaining_percent = v;
             }
+            if let Some(v) = patch.gauge {
+                cfg.quota.gauge = v;
+            }
         }
         if let Some(patch) = raw.cost {
             cfg.cost.style_cfg = patch.apply(cfg.cost.style_cfg);
@@ -894,6 +909,7 @@ impl From<SegmentsConfig> for RawSegmentsConfig {
                 show_below_percent: Some(cfg.quota.show_below_percent),
                 warn_remaining_percent: Some(cfg.quota.warn_remaining_percent),
                 critical_remaining_percent: Some(cfg.quota.critical_remaining_percent),
+                gauge: Some(cfg.quota.gauge),
             }),
             cost: Some(cfg.cost.style_cfg.into_patch()),
             session: Some(cfg.session.style_cfg.into_patch()),
@@ -1075,6 +1091,7 @@ pub struct QuotaSegmentConfig {
     pub show_below_percent: f64,
     pub warn_remaining_percent: f64,
     pub critical_remaining_percent: f64,
+    pub gauge: QuotaGauge,
 }
 
 impl Default for QuotaSegmentConfig {
@@ -1084,6 +1101,7 @@ impl Default for QuotaSegmentConfig {
             show_below_percent: 100.0,
             warn_remaining_percent: 25.0,
             critical_remaining_percent: 10.0,
+            gauge: QuotaGauge::Remaining,
         }
     }
 }
@@ -1208,6 +1226,39 @@ fg = 244
     }
 
     #[test]
+    fn quota_gauge_defaults_parses_overrides_and_rejects_unknown() {
+        assert_eq!(
+            Config::default().segments.quota.gauge,
+            QuotaGauge::Remaining
+        );
+
+        let used = Config::parse_str("[segments.quota]\ngauge = \"used\"\n", None).unwrap();
+        assert_eq!(used.segments.quota.gauge, QuotaGauge::Used);
+
+        let remaining =
+            Config::parse_str("[segments.quota]\ngauge = \"remaining\"\n", None).unwrap();
+        assert_eq!(remaining.segments.quota.gauge, QuotaGauge::Remaining);
+
+        let bogus = Config::parse_str("[segments.quota]\ngauge = \"bogus\"\n", None).unwrap_err();
+        assert!(bogus.to_string().contains("bogus"), "{bogus}");
+
+        let bad_key = Config::parse_str("[segments.quota]\nbogus = 1\n", None).unwrap_err();
+        assert!(bad_key.to_string().contains("bogus"), "{bad_key}");
+
+        let mut cfg = Config::default();
+        cfg.apply_value(&override_table("[segments.quota]\ngauge = \"used\""))
+            .unwrap();
+        assert_eq!(cfg.segments.quota.gauge, QuotaGauge::Used);
+
+        let before = cfg.clone();
+        let err = cfg
+            .apply_value(&override_table("[segments.quota]\ngauge = \"bogus\""))
+            .unwrap_err();
+        assert!(err.to_string().contains("bogus"), "{err}");
+        assert_eq!(cfg, before);
+    }
+
+    #[test]
     fn load_from_reports_parse_and_size_errors() {
         let tmp = tempfile::tempdir().unwrap();
 
@@ -1329,6 +1380,7 @@ fg = 244
         cfg.segments.quota.show_below_percent = 90.0;
         cfg.segments.quota.warn_remaining_percent = 40.0;
         cfg.segments.quota.critical_remaining_percent = 20.0;
+        cfg.segments.quota.gauge = QuotaGauge::Used;
         cfg.segments.cost.style_cfg = non_default_style(true, 108);
         cfg.segments.session.style_cfg = non_default_style(true, 109);
         cfg.segments.sandbox.style_cfg = non_default_style(true, 110);
@@ -1377,6 +1429,7 @@ fg = 244
         assert_eq!(cfg.segments.git.detached, DetachedStyle::Hide);
         assert_eq!(cfg.segments.context.warn_percent, 60.0);
         assert_eq!(cfg.segments.quota.warn_remaining_percent, 40.0);
+        assert_eq!(cfg.segments.quota.gauge, QuotaGauge::Used);
         assert!(cfg.segments.session.style_cfg.enabled);
         assert!(!cfg.codex.combine_model_reasoning);
         assert_eq!(cfg.codex.context_items, vec!["ctx".to_string()]);

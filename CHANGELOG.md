@@ -8,6 +8,13 @@ and this project adheres to
 
 ## [Unreleased]
 
+### Added
+
+- `segments.quota.gauge` selects the quota gauge's fill direction: `remaining`
+  (the default) drains the bar as quota is spent, while `used` fills it as quota
+  is spent like Claude Code usage bars. Percentages and warn/critical colors
+  still track the remaining quota, and the no-color output is unchanged.
+
 ## [0.4.3] - 2026-12-16
 
 ### Changed

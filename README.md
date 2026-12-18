@@ -145,7 +145,13 @@ right = []
 
 [segments.dir]
 style = "basename"   # basename | tilde | project_rel
+
+[segments.quota]
+gauge = "remaining"  # remaining | used (used fills the bar as quota is spent)
 ```
+
+`[segments.quota] gauge = "used"` fills the quota gauge as quota is spent;
+percentages and warn/critical colors still track what remains.
 
 Run `hudr preview` to inspect your theme and layout across sample payloads, and
 `hudr doctor` to validate your config and harness integrations.

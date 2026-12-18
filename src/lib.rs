@@ -375,4 +375,48 @@ mod library_api_tests {
             "plain text config emitted ANSI: {line:?}"
         );
     }
+
+    #[test]
+    fn quota_gauge_flows_through_the_public_config_api() {
+        use crate::config::QuotaGauge;
+        use crate::theme::ResolvedColorMode;
+
+        let mut cfg = Config::parse_str(
+            "icons = \"none\"\n[layout]\nleft = [\"quota\"]\nright = []\n",
+            None,
+        )
+        .unwrap();
+        let reference_cfg = Config::parse_str(
+            "icons = \"none\"\n[layout]\nleft = [\"quota\"]\nright = []\n[segments.quota]\ngauge = \"used\"\n",
+            None,
+        )
+        .unwrap();
+        let payload = br#"{"model":"gem","quota":{"gemini-5h":{"remaining_fraction":0.25}}}"#;
+        let hud_state = state::ingest_bytes(payload, &cfg.ingest_options(None)).unwrap();
+
+        let plain_before = render::render_with(&hud_state, &cfg, ResolvedColorMode::None, Some(80));
+        let colored_before =
+            render::render_with(&hud_state, &cfg, ResolvedColorMode::TrueColor, Some(80));
+
+        let table: toml::Value = toml::from_str("[segments.quota]\ngauge = \"used\"").unwrap();
+        cfg.apply_value(&table).unwrap();
+        assert_eq!(cfg.segments.quota.gauge, QuotaGauge::Used);
+
+        let plain_after = render::render_with(&hud_state, &cfg, ResolvedColorMode::None, Some(80));
+        let colored_after =
+            render::render_with(&hud_state, &cfg, ResolvedColorMode::TrueColor, Some(80));
+
+        assert_eq!(plain_before, plain_after);
+        assert!(plain_before.contains("gem 5h 25%"), "{plain_before:?}");
+        assert_ne!(colored_before, colored_after);
+        assert_eq!(
+            colored_after,
+            render::render_with(
+                &hud_state,
+                &reference_cfg,
+                ResolvedColorMode::TrueColor,
+                Some(80)
+            )
+        );
+    }
 }
