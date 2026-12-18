@@ -8,6 +8,8 @@ and this project adheres to
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-18
+
 ### Added
 
 - `segments.quota.gauge` selects the quota gauge's fill direction: `remaining`
@@ -349,7 +351,8 @@ and this project adheres to
   tag-gated publish pipeline in `.github/workflows/ci.yml`, and installation and
   harness setup docs in `README.md`.
 
-[Unreleased]: https://github.com/kryptic-sh/hudr/compare/v0.4.3...HEAD
+[Unreleased]: https://github.com/kryptic-sh/hudr/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/kryptic-sh/hudr/compare/v0.4.3...v0.5.0
 [0.4.3]: https://github.com/kryptic-sh/hudr/compare/v0.4.2...v0.4.3
 [0.4.2]: https://github.com/kryptic-sh/hudr/compare/v0.4.1...v0.4.2
 [0.4.1]: https://github.com/kryptic-sh/hudr/compare/v0.4.0...v0.4.1
