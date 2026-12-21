@@ -8,6 +8,12 @@ and this project adheres to
 
 ## [Unreleased]
 
+### Removed
+
+- Intel macOS (`x86_64-apple-darwin`): from the next release there is no release
+  archive for it, and the Homebrew formula installs on Apple Silicon only
+  (`depends_on arch: :arm64`). Intel Macs can still `cargo install hudr`.
+
 ## [0.5.0] - 2026-12-18
 
 ### Added

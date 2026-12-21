@@ -66,7 +66,8 @@ tests (a breaking library change).
   step that finds no release skips them with a notice. The first run of those
   channels against a new version is the real one. Between cuts they do run: main
   run 49187252587 dry-ran all three against the current release, and
-  `brew style` accepted `pkg/homebrew/hudr.rb.in`, `test do` included. The
+  `brew style` accepted the then two-arch `pkg/homebrew/hudr.rb.in`, `test do`
+  included; the arm-only template has had no real `brew style` run yet. The
   Homebrew formula stays a template because the generated one has no room for
   hudr's extra `test do` assertion (`pipe_output` on `{}`).
 - **`publish-crates` against hudr's old publish script.** The old job skipped

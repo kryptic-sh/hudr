@@ -53,7 +53,7 @@ _`hudr preview` with the default config; regenerate with
 cargo install hudr
 ```
 
-### Homebrew (macOS)
+### Homebrew (macOS, Apple Silicon)
 
 ```sh
 brew install kryptic-sh/tap/hudr
@@ -75,8 +75,8 @@ yay -S hudr-bin
 ```
 
 Pre-built archives (`.tar.gz`, `.zip`, `.deb`, `.rpm`, `.apk`) for Linux
-(`x86_64`, `aarch64`, gnu and musl), macOS (Apple Silicon and Intel), and
-Windows (`x86_64`) are published on
+(`x86_64`, `aarch64`, gnu and musl), macOS (Apple Silicon), and Windows
+(`x86_64`) are published on
 [GitHub Releases](https://github.com/kryptic-sh/hudr/releases).
 
 ## Harness setup
