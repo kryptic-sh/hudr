@@ -1,6 +1,6 @@
 # hudr
 
-Fast (<2 ms), zero-fork, cross-platform LLM statusline renderer in Rust.
+Fast, zero-fork, cross-platform statusline renderer for LLM tools.
 
 [![license: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 

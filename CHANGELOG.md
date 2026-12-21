@@ -8,6 +8,21 @@ and this project adheres to
 
 ## [Unreleased]
 
+### Changed
+
+- The package description is now "Fast, zero-fork, cross-platform statusline
+  renderer for LLM tools" on crates.io, Homebrew, Scoop, Alpine and the `.deb`
+  and `.rpm` packages, and that text followed by " (binary release)" on the AUR,
+  all read from `Cargo.toml`.
+- The AUR, Homebrew, Scoop and Alpine packages name
+  <https://www.kryptic.sh/projects/hudr/> as their homepage, in place of the
+  GitHub repository.
+- The AUR package's maintainer changed from
+  `kryptic.sh <hello at kryptic dot sh>` to `mxaddict <mxaddict@kryptic.sh>`,
+  and the AUR repository's `LICENSE` is now the 0BSD license that Arch puts AUR
+  package sources under, in place of a copy of hudr's MIT license; hudr itself
+  is still MIT.
+
 ### Removed
 
 - Intel macOS (`x86_64-apple-darwin`): from the next release there is no release

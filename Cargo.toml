@@ -3,7 +3,7 @@ name = "hudr"
 version = "0.5.0"
 edition = "2024"
 rust-version = "1.95"
-description = "Fast (<2 ms), zero-fork, cross-platform LLM statusline renderer in Rust"
+description = "Fast, zero-fork, cross-platform statusline renderer for LLM tools"
 license = "MIT"
 repository = "https://github.com/kryptic-sh/hudr"
 homepage = "https://www.kryptic.sh/projects/hudr/"
@@ -14,10 +14,19 @@ categories = ["command-line-utilities"]
 # README screenshots: the crate's code never reads them.
 exclude = ["docs/images/"]
 
+# Package channel values Cargo has no field for, read by the kryptic-sh/actions
+# packaging actions (alpine-apk, aur-bin, brew-tap, scoop-bucket).
+[package.metadata.kryptic]
+completions = true # `hudr --completions bash|zsh|fish`
+man = true # `hudr --man`
+
+[package.metadata.kryptic.scoop]
+notes = "Enable PowerShell completions: add 'hudr --completions powershell | Out-String | Invoke-Expression' to your $PROFILE."
+
+# The maintainer and copyright are cargo-deb's defaults, from `authors`, and
+# the summary line is `description`: this is only what follows it.
 [package.metadata.deb]
-maintainer = "mxaddict <mxaddict@kryptic.sh>"
-copyright = "2026, mxaddict <mxaddict@kryptic.sh>"
-extended-description = "Fast (<2 ms), zero-fork, cross-platform LLM statusline renderer in Rust configured via ~/.config/hudr/config.toml."
+extended-description = "Configured via ~/.config/hudr/config.toml."
 section = "utils"
 priority = "optional"
 assets = [

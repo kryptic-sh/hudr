@@ -1,7 +1,7 @@
 # Plans
 
 `hudr` (`kryptic-sh/hudr`, crate and binary `hudr`) — fast, zero-fork,
-cross-platform statusline renderer in Rust configured via
+cross-platform statusline renderer for LLM tools, configured via
 `~/.config/hudr/config.toml`.
 
 One line per phase in build order, linking to its phase file, with its status.

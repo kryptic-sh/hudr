@@ -3,8 +3,8 @@
 # next tag — change `pkg/homebrew/hudr.rb.in` in the upstream repo and
 # let `.github/workflows/ci.yml` rebuild on the next release.
 class Hudr < Formula
-  desc "Fast (<2 ms), zero-fork, cross-platform LLM statusline renderer in Rust"
-  homepage "https://github.com/kryptic-sh/hudr"
+  desc "{DESCRIPTION}"
+  homepage "{HOMEPAGE}"
   # Homebrew loads each formula for every OS and architecture when it taps
   # the tap, and refuses the whole tap if one has no URL there, so the one
   # URL stays outside any OS or CPU branch; the `depends_on` lines below keep
@@ -12,7 +12,7 @@ class Hudr < Formula
   url "https://github.com/kryptic-sh/hudr/releases/download/v{VERSION}/hudr-v{VERSION}-aarch64-apple-darwin.tar.gz"
   version "{VERSION}"
   sha256 "{SHA256_AARCH64_DARWIN}"
-  license "MIT"
+  license {LICENSE}
 
   depends_on arch: :arm64
   depends_on :macos

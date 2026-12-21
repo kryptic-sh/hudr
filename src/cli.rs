@@ -10,7 +10,8 @@ use crate::config::ConfigOverrides;
 use crate::state::HarnessKind;
 use crate::theme::{ColorMode, IconMode};
 
-/// Fast (<2 ms), zero-fork, cross-platform LLM statusline renderer.
+/// `hudr`'s command line. Its `--help` summary is the package `description` in
+/// `Cargo.toml` (`about` with no value), not this comment.
 #[derive(Debug, Parser)]
 #[command(name = "hudr", version, about, long_about = None)]
 pub struct Cli {

@@ -1,4 +1,4 @@
-//! `hudr` — fast (<2 ms), zero-fork, cross-platform LLM statusline renderer.
+//! `hudr` — fast, zero-fork, cross-platform statusline renderer for LLM tools.
 
 #![forbid(unsafe_code)]
 
