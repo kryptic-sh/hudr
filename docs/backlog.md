@@ -133,8 +133,8 @@ tests (a breaking library change).
 - **The minimum Rust version is only checked on Linux:** the `msrv` CI job runs
   on ubuntu, so Windows- and macOS-only code (hudr's own `#[cfg(windows)]` and
   platform-specific dependency code) is never built on 1.95; only stable builds
-  it, in the `clippy` and `test` matrices. Low risk; add those OSes to `msrv` if
-  a platform-only build ever breaks on 1.95.
+  it, in the `windows` and `macos` jobs. Low risk; add those OSes to `msrv` if a
+  platform-only build ever breaks on 1.95.
 - **Configured compact window, what is still not read
   (`claude::auto_compact_window`):** managed settings, a per-model window saved
   with `/autocompact` (under `modelSettings`, format undocumented) and the
