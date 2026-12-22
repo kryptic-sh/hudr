@@ -8,8 +8,16 @@ and this project adheres to
 
 ## [Unreleased]
 
+### Added
+
+- `hudr --man-dir <DIR>` writes `hudr.1` and a man page for each subcommand
+  (`hudr-codex.1`, `hudr-codex-sync.1` and the rest) into an existing directory.
+
 ### Changed
 
+- The `.deb`, `.rpm`, AUR, Alpine and Homebrew packages install a man page for
+  each subcommand beside `hudr.1`, and the completions and man page tarball
+  carries them all.
 - The package description is now "Fast, zero-fork, cross-platform statusline
   renderer for LLM tools" on crates.io, Homebrew, Scoop, Alpine and the `.deb`
   and `.rpm` packages, and that text followed by " (binary release)" on the AUR,
@@ -28,6 +36,10 @@ and this project adheres to
 - Intel macOS (`x86_64-apple-darwin`): from the next release there is no release
   archive for it, and the Homebrew formula installs on Apple Silicon only
   (`depends_on arch: :arm64`). Intel Macs can still `cargo install hudr`.
+
+### Fixed
+
+- `hudr --man` no longer lists a `hudr-help(1)` page, which does not exist.
 
 ## [0.5.0] - 2026-12-18
 

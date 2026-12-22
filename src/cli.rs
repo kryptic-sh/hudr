@@ -2,7 +2,7 @@
 //! rendering for `hudr`.
 
 use std::io::{self, Write};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use clap::{Args, CommandFactory, Parser, Subcommand, ValueEnum};
 
@@ -30,6 +30,10 @@ pub struct Cli {
     /// Emit the roff man page to stdout and exit.
     #[arg(long, exclusive = true)]
     pub man: bool,
+
+    /// Write the man pages of hudr and its subcommands into DIR and exit.
+    #[arg(long, value_name = "DIR", exclusive = true)]
+    pub man_dir: Option<PathBuf>,
 }
 
 /// Options that apply when rendering a status bar from stdin JSON.
@@ -196,20 +200,20 @@ pub enum ShellArg {
 
 impl Cli {
     /// Reject combinations clap's `exclusive = true` does not catch on its own
-    /// (such as `--completions` or `--man` combined with a subcommand).
+    /// (`--completions`, `--man` or `--man-dir` combined with a subcommand).
     pub fn validate(&self) -> Result<(), clap::Error> {
         if self.command.is_some() {
-            if self.completions.is_some() {
-                return Err(Self::command().error(
-                    clap::error::ErrorKind::ArgumentConflict,
-                    "the argument '--completions <SHELL>' cannot be used with a subcommand",
-                ));
-            }
-            if self.man {
-                return Err(Self::command().error(
-                    clap::error::ErrorKind::ArgumentConflict,
-                    "the argument '--man' cannot be used with a subcommand",
-                ));
+            for (given, flag) in [
+                (self.completions.is_some(), "--completions <SHELL>"),
+                (self.man, "--man"),
+                (self.man_dir.is_some(), "--man-dir <DIR>"),
+            ] {
+                if given {
+                    return Err(Self::command().error(
+                        clap::error::ErrorKind::ArgumentConflict,
+                        format!("the argument '{flag}' cannot be used with a subcommand"),
+                    ));
+                }
             }
         }
         Ok(())
@@ -240,10 +244,17 @@ pub fn write_completions(shell: ShellArg, out: &mut impl Write) -> io::Result<()
     Ok(())
 }
 
-/// Write the generated roff man page (`hudr.1`) to `out`.
+/// Write the roff man page `hudr.1`, as [`write_man_dir`] writes it, to `out`.
 pub fn write_man(out: &mut impl Write) -> io::Result<()> {
-    let man = clap_mangen::Man::new(Cli::command());
+    // No `help` subcommand, as in `generate_to`: it has no page to point at.
+    let man = clap_mangen::Man::new(Cli::command().disable_help_subcommand(true));
     man.render(out)
+}
+
+/// Write the man page of `hudr` and of each of its subcommands into `dir`,
+/// which must exist: `hudr.1`, `hudr-codex.1`, `hudr-codex-sync.1` and so on.
+pub fn write_man_dir(dir: &Path) -> io::Result<()> {
+    clap_mangen::generate_to(Cli::command(), dir)
 }
 
 #[cfg(test)]
@@ -280,12 +291,19 @@ mod tests {
     fn completions_and_man_are_mutually_exclusive_with_other_args() {
         assert!(Cli::try_parse_from(["hudr", "--completions", "bash", "--man"]).is_err());
         assert!(Cli::try_parse_from(["hudr", "--man", "--width", "80"]).is_err());
+        assert!(Cli::try_parse_from(["hudr", "--man-dir", "d", "--man"]).is_err());
+        assert!(Cli::try_parse_from(["hudr", "--man-dir", "d", "--completions", "bash"]).is_err());
+        assert!(Cli::try_parse_from(["hudr", "--man-dir", "d", "--width", "80"]).is_err());
 
         let with_subcmd = Cli::try_parse_from(["hudr", "--completions", "bash", "doctor"]).unwrap();
         assert!(with_subcmd.validate().is_err());
 
         let man_with_subcmd = Cli::try_parse_from(["hudr", "--man", "doctor"]).unwrap();
         assert!(man_with_subcmd.validate().is_err());
+
+        let man_dir_with_subcmd =
+            Cli::try_parse_from(["hudr", "--man-dir", "d", "doctor"]).unwrap();
+        assert!(man_dir_with_subcmd.validate().is_err());
 
         let global_cfg = Cli::try_parse_from(["hudr", "--config", "a.toml", "doctor"]).unwrap();
         assert!(global_cfg.validate().is_ok());

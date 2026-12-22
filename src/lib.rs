@@ -12,7 +12,7 @@ use std::io::{Read, Write};
 use std::path::Path;
 
 pub mod claude;
-/// Command-line parsing, completions and the man page; needs the `cli` feature.
+/// Command-line parsing, completions and man pages; needs the `cli` feature.
 #[cfg(feature = "cli")]
 pub mod cli;
 /// Codex `config.toml` synchronisation; needs the `cli` feature (`toml_edit`).

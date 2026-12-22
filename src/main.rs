@@ -5,7 +5,9 @@ use std::process::ExitCode;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use clap::{CommandFactory, Parser};
-use hudr::cli::{Cli, CodexCommand, Command, RenderArgs, write_completions, write_man};
+use hudr::cli::{
+    Cli, CodexCommand, Command, RenderArgs, write_completions, write_man, write_man_dir,
+};
 use hudr::codex::{self, SyncOutcome};
 use hudr::config::Config;
 use hudr::{doctor, logfile, paths, preview};
@@ -46,8 +48,8 @@ fn is_misuse(err: &clap::Error) -> bool {
 }
 
 /// Whether the command line asked for a render: it names no subcommand and
-/// neither `--completions` nor `--man`. Conservative, so a flag value that
-/// happens to spell a subcommand name counts as one.
+/// none of `--completions`, `--man` and `--man-dir`. Conservative, so a flag
+/// value that happens to spell a subcommand name counts as one.
 fn meant_as_render() -> bool {
     let cmd = Cli::command();
     let names: Vec<&str> = cmd
@@ -58,7 +60,7 @@ fn meant_as_render() -> bool {
     std::env::args_os().skip(1).all(|arg| {
         let arg = arg.to_string_lossy();
         !names.contains(&arg.as_ref())
-            && !["--completions", "--man"]
+            && !["--completions", "--man", "--man-dir"]
                 .iter()
                 .any(|flag| arg == *flag || arg.starts_with(&format!("{flag}=")))
     })
@@ -186,7 +188,8 @@ fn main() -> ExitCode {
         // A harness pipes its payload in and must not see a failing
         // statusline over flags it was set up with wrong: log them and render
         // with the default arguments. A person at a terminal, and any other
-        // command (a subcommand, `--completions`, `--man`), gets the error.
+        // command (a subcommand, `--completions`, `--man`, `--man-dir`), gets
+        // the error.
         Err(err) if !io::stdin().is_terminal() && is_misuse(&err) && meant_as_render() => {
             log(&format!(
                 "invalid command line: {}; rendered with the default arguments",
@@ -210,6 +213,18 @@ fn main() -> ExitCode {
         let mut stdout = io::stdout().lock();
         if let Err(err) = write_man(&mut stdout) {
             let _ = writeln!(io::stderr(), "hudr: failed to write man page: {err}");
+            return ExitCode::FAILURE;
+        }
+        return ExitCode::SUCCESS;
+    }
+
+    if let Some(dir) = &cli.man_dir {
+        if let Err(err) = write_man_dir(dir) {
+            let _ = writeln!(
+                io::stderr(),
+                "hudr: failed to write man pages to {}: {err}",
+                dir.display()
+            );
             return ExitCode::FAILURE;
         }
         return ExitCode::SUCCESS;

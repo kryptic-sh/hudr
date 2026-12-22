@@ -1,7 +1,11 @@
 #![cfg(feature = "cli")]
 
+use std::collections::BTreeSet;
 use std::io::Write;
 use std::process::{Command, Stdio};
+
+use clap::CommandFactory;
+use hudr::cli::Cli;
 
 #[expect(
     clippy::disallowed_methods,
@@ -37,7 +41,8 @@ fn help_flag_lists_flags_and_subcommands() {
         "--width",
         "--harness",
         "--completions",
-        "--man",
+        "--man ",
+        "--man-dir",
         "codex",
         "preview",
         "doctor",
@@ -68,6 +73,72 @@ fn man_flag_generates_roff_page() {
         stdout.contains(".TH hudr 1"),
         "unexpected man output: {stdout:?}"
     );
+}
+
+/// The pages `--man-dir` owes: one for `cmd` and one for each visible
+/// subcommand under it, each named after the path to its command.
+fn man_page_names(cmd: &clap::Command, name: &str, names: &mut BTreeSet<String>) {
+    names.insert(format!("{name}.1"));
+    for sub in cmd.get_subcommands().filter(|sub| !sub.is_hide_set()) {
+        man_page_names(sub, &format!("{name}-{}", sub.get_name()), names);
+    }
+}
+
+#[test]
+fn man_dir_writes_a_page_for_every_command_and_nothing_else() {
+    let sandbox = tempfile::tempdir().unwrap();
+    let out = hudr_cmd()
+        .arg("--man-dir")
+        .arg(sandbox.path())
+        .output()
+        .unwrap();
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(out.status.success(), "stderr: {stderr}");
+    assert_eq!(stderr, "");
+    assert!(out.stdout.is_empty(), "--man-dir wrote to stdout");
+
+    let mut expected = BTreeSet::new();
+    man_page_names(&Cli::command(), "hudr", &mut expected);
+    assert!(expected.contains("hudr-codex-sync.1"), "got {expected:?}");
+    let written: BTreeSet<String> = std::fs::read_dir(sandbox.path())
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+        .collect();
+    assert_eq!(written, expected);
+
+    for name in &written {
+        let page = std::fs::read_to_string(sandbox.path().join(name)).unwrap();
+        let title = name.strip_suffix(".1").unwrap();
+        assert!(page.contains(&format!(".TH {title} 1")), "{name}: {page:?}");
+    }
+}
+
+#[test]
+fn man_flag_prints_the_root_page_man_dir_writes() {
+    let sandbox = tempfile::tempdir().unwrap();
+    let man = hudr_cmd().arg("--man").output().unwrap();
+    let man_dir = hudr_cmd()
+        .arg("--man-dir")
+        .arg(sandbox.path())
+        .output()
+        .unwrap();
+    assert!(man.status.success() && man_dir.status.success());
+    let written = std::fs::read_to_string(sandbox.path().join("hudr.1")).unwrap();
+    assert_eq!(String::from_utf8(man.stdout).unwrap(), written);
+}
+
+#[test]
+fn man_dir_fails_when_the_directory_is_missing() {
+    let sandbox = tempfile::tempdir().unwrap();
+    let missing = sandbox.path().join("missing");
+    let out = hudr_cmd().arg("--man-dir").arg(&missing).output().unwrap();
+    assert!(!out.status.success());
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        stderr.contains("failed to write man pages to"),
+        "got {stderr:?}"
+    );
+    assert!(!missing.exists());
 }
 
 #[test]
@@ -225,6 +296,7 @@ fn a_bad_command_line_that_is_not_a_render_still_fails_loudly() {
         &["codex", "sync", "--chek"][..],
         &["doctr"][..],
         &["--completions", "bashh"][..],
+        &["--man-dir", "unused", "--width", "80"][..],
     ] {
         let out = hudr_cmd()
             .args(args)
