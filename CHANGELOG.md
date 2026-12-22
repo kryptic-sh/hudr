@@ -8,20 +8,23 @@ and this project adheres to
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-23
+
 ### Added
 
 - `hudr --man-dir <DIR>` writes `hudr.1` and a man page for each subcommand
   (`hudr-codex.1`, `hudr-codex-sync.1` and the rest) into an existing directory.
+  Library: `cli::write_man_dir`.
 
 ### Changed
 
 - The `.deb`, `.rpm`, AUR, Alpine and Homebrew packages install a man page for
   each subcommand beside `hudr.1`, and the completions and man page tarball
   carries them all.
-- The package description is now "Fast, zero-fork, cross-platform statusline
-  renderer for LLM tools" on crates.io, Homebrew, Scoop, Alpine and the `.deb`
-  and `.rpm` packages, and that text followed by " (binary release)" on the AUR,
-  all read from `Cargo.toml`.
+- The description in `hudr --help`, `hudr.1` and the package metadata is now
+  "Fast, zero-fork, cross-platform statusline renderer for LLM tools", read from
+  `Cargo.toml`: on crates.io, Homebrew, Scoop, Alpine and the `.deb` and `.rpm`
+  packages as it stands, and on the AUR followed by " (binary release)".
 - The AUR, Homebrew, Scoop and Alpine packages name
   <https://www.kryptic.sh/projects/hudr/> as their homepage, in place of the
   GitHub repository.
@@ -30,12 +33,15 @@ and this project adheres to
   and the AUR repository's `LICENSE` is now the 0BSD license that Arch puts AUR
   package sources under, in place of a copy of hudr's MIT license; hudr itself
   is still MIT.
+- **Breaking (library API):** `cli::Cli` gains the `man_dir` field, so code that
+  builds a `Cli` or destructures every field of one must be updated.
 
 ### Removed
 
-- Intel macOS (`x86_64-apple-darwin`): from the next release there is no release
+- Intel macOS (`x86_64-apple-darwin`): from this release there is no release
   archive for it, and the Homebrew formula installs on Apple Silicon only
-  (`depends_on arch: :arm64`). Intel Macs can still `cargo install hudr`.
+  (`depends_on arch: :arm64`). Intel Macs can still `cargo install hudr`, but CI
+  no longer builds or tests that target.
 
 ### Fixed
 
@@ -384,7 +390,8 @@ and this project adheres to
   tag-gated publish pipeline in `.github/workflows/ci.yml`, and installation and
   harness setup docs in `README.md`.
 
-[Unreleased]: https://github.com/kryptic-sh/hudr/compare/v0.5.0...HEAD
+[Unreleased]: https://github.com/kryptic-sh/hudr/compare/v0.6.0...HEAD
+[0.6.0]: https://github.com/kryptic-sh/hudr/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/kryptic-sh/hudr/compare/v0.4.3...v0.5.0
 [0.4.3]: https://github.com/kryptic-sh/hudr/compare/v0.4.2...v0.4.3
 [0.4.2]: https://github.com/kryptic-sh/hudr/compare/v0.4.1...v0.4.2
