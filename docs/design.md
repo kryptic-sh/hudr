@@ -1,0 +1,100 @@
+# Design
+
+How hudr's handling of harness payloads was checked, why some defaults are what
+they are, and what was declined.
+
+## Harness payloads
+
+- Antigravity CLI: the payload fields and the statusline limits (300 ms
+  debounce, 5 s timeout, 30 consecutive failures) were checked against
+  `antigravity.google/docs/cli/statusline.md`.
+- Codex: the `StatusLineItem` variants were checked against `openai/codex`
+  (`codex-rs/tui/src/bottom_pane/status_line_setup.rs`).
+- `hrdr`: the fields were checked against `kryptic-sh/hrdr`
+  (`crates/hrdr-app/src/status.rs`). The JSON hudr receives is now
+  `StatusLinePayload` in `crates/hrdr-app/src/statusline.rs`.
+- Claude Code 2.1.337 and Antigravity CLI 1.5.25 payloads were captured live on
+  2026-12-06 and are pinned by `tests/captured_payloads.rs` (`tests/fixtures/`).
+  [Some payloads have not been captured](backlog/uncaptured-payloads.md).
+
+To capture one, for instance after a harness release, hand the status line to a
+script that saves stdin, then scrub paths, ids and the account email:
+
+- Claude Code and Antigravity CLI: point a session's statusline at it
+  (`--settings` on both).
+- `hrdr`: set `statusline_command` (its README, "Custom status line").
+- Codex: no way to capture one is recorded.
+
+## The configured auto-compact window
+
+`claude::auto_compact_window` says what it does not read. The per-model window
+that `/autocompact` saves is under `modelSettings`, in an undocumented format.
+If one of the unread sources turns auto-compact off while the user or project
+settings name a window, the gauge shows that window for the first few percent of
+a session, until the percentage disagrees. This is accepted, since the whole
+module
+[goes once Claude Code sends the window](backlog/compact-window-lookup.md).
+
+## Defaults
+
+- **`classic` theme:** an opt-in preset that keeps the 256-color indices of the
+  `mxaddict/dotfiles` statusline script that hudr replaced. The script had no
+  warn or critical gauge: those colors are hudr's own, and their text moved from
+  16, a slot base16 terminal themes repurpose, to 232 in 0.2.4.
+- **Quota visibility:** `segments.quota.show_below_percent` defaults to showing
+  every window the harness sends, even barely used ones (the captured
+  Antigravity payload has four). Declined on 2026-12-06: `90.0` (hide a window
+  until a tenth of it is used) and `25.0` (only show it once low). Showing
+  everything keeps the gauge draining in view, and anyone wanting a quieter line
+  sets the key.
+- **Paths:** `src/paths.rs` resolves them with `std` alone and does not use
+  `hjkl-xdg` for now. Adding an env-first `home_dir()` to it and extracting it
+  from `hjkl` into a crate of its own is tracked in `kryptic-sh/hjkl`'s backlog,
+  for later reuse.
+
+## Minimum Rust version
+
+`rust-version` in `Cargo.toml` is above hudr's real floor on purpose, to match
+most kryptic-sh projects and leave room to use newer features. A lower one was
+declined on 2026-12-06, when the floor was 1.89 (`File::try_lock` in
+`logfile::rotate_if_full`; edition 2024 alone needs 1.85): 1.88 failed to build,
+1.89 built and passed.
+
+The `msrv` CI job runs on Linux only, so code gated on Windows or macOS, mostly
+the dependencies', is built by stable alone. The risk is low: add Windows and
+macOS to the job if such a build ever breaks on `rust-version`.
+
+## Declined
+
+- **A Codex MCP status line provider** (`tui.status_line_provider`, a `hudr mcp`
+  server), 2026-12-06. `openai/codex` has an MCP-backed setting
+  (`StatusLineSelection::Mcp` in `codex-rs/config/src/types.rs`), but an MCP
+  server is a long-lived daemon, while `hudr codex sync` plus the stdin JSON
+  adapter needs no background process. Not planned even if Codex adds styling
+  there.
+- **Effort fallbacks that read harness config files, kept or made opt-in,**
+  2026-12-06; they were removed. Claude's `settings.json` `effortLevel` and
+  Codex's `config.toml` `model_reasoning_effort` showed stale levels (Codex's
+  ignored profiles, `-c` overrides and `/model` switches), and Claude Code
+  2.1.337 and later leaves `effort` out on purpose for models without it. The
+  accepted cost: older Claude Code versions, and Codex payloads without effort,
+  show no effort segment.
+- **Dirty and ahead/behind counts in the git segment,** 2026-12-06. Without
+  spawning `git`, a dirty count means a `stat` of every entry in the binary
+  `.git/index`, which breaks the [startup budget](../AGENTS.md#this-project) on
+  large repositories (worst on NTFS); ahead/behind needs a commit walk, and a
+  cache shows stale numbers.
+- **Shell-command segments** (`command = "..."`, Starship style). One subprocess
+  per render breaks the zero-fork design and the
+  [startup budget](../AGENTS.md#this-project) (above all with MSYS2/Git Bash and
+  PowerShell on Windows), and a slow command risks Antigravity CLI's timeout and
+  failure limit (above).
+- **`git2` or `gix` for the branch.** Reading `.git/HEAD`, `gitdir:`,
+  `commondir` and `packed-refs` takes a little `std::fs` code; a C library or a
+  multi-crate Git stack slows builds, grows the binary and complicates the
+  `zigbuild` musl and gnu targets, for nothing hudr uses.
+- **`tokio`.** A render is one synchronous pass from stdin through the disk to
+  stdout; a runtime adds binary weight and start-up cost.
+- **`regex`** for the effort suffix in a model's name. It is one fixed pattern
+  (`format::strip_effort_suffix`), and a regex engine is start-up and binary
+  cost for it.

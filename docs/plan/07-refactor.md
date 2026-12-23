@@ -216,8 +216,9 @@ unit.
    strips and every OS allows; it must be seen to fail without the fix. A
    leading space would prove nothing, as trimming leaves one inside a path, and
    Windows drops a trailing one. Add to AGENTS.md "This project" that
-   `HudState`'s three directory fields are display text, not paths. Delete the
-   backlog bug. Must not break: the sanitised `HudState` fields.
+   `HudState`'s three directory fields are display text, not paths. The bug was
+   read from the source, not run. Must not break: the sanitised `HudState`
+   fields.
 
 ### Cuts
 
@@ -282,7 +283,8 @@ Each comes with a test where behaviour can change. None adds a dependency.
 - **Docs that name files or items:**
   - AGENTS.md "This project": `src/state.rs`, `src/codex.rs`, the module list,
     the line about `cli` in CI.
-  - The backlog: `gauge_window`, the `compact_window` plumbing.
+  - [The compact window item](../backlog/compact-window-lookup.md):
+    `gauge_window`, the `compact_window` plumbing.
   - hrdr's `docs/plan/05-statusline-usage.md` names
     `HudState::subagents_reported` (slice 21).
   - The README names no source file.
@@ -318,11 +320,13 @@ Each comes with a test where behaviour can change. None adds a dependency.
 
 - Plans 01 to 06 are done. The one open pull request (a Dependabot bump of
   `actions/download-artifact`) edits other steps of `ci.yml` than slice 1.
-- The backlog's post-MVP item 1 (delete `src/claude.rs`) edits `state.rs` and
-  `lib.rs`. Whichever lands second follows the code.
-- The backlog's Codex sync bug is fixed after slice 11, so `atomic_write_file`
-  is moved (7) and cut (11) first. The Git lookup bug is slice 8. The preview
-  payload and the `.deb` fix can land at any time.
+- [Dropping the compact window lookup](../backlog/compact-window-lookup.md)
+  (deletes `src/claude.rs`) edits `state.rs` and `lib.rs`. Whichever lands
+  second follows the code.
+- The [Codex sync bug](../backlog/codex-sync-symlink.md) is fixed after slice
+  11, so `atomic_write_file` is moved (7) and cut (11) first. The Git lookup bug
+  is slice 8. The [preview payload](../backlog/preview-codex-payload.md) and the
+  [`.deb` fix](../backlog/deb-glibc-depends.md) can land at any time.
 
 ## Left alone
 
@@ -330,8 +334,8 @@ Each comes with a test where behaviour can change. None adds a dependency.
   they have one responsibility.
 - `segments.context.bold_filled`. It reads like part of the `filled_*` family,
   but it applies to the warn and critical states too, so `filled_bold` would
-  mislead. Any later config key rename waits for the backlog's lenient-render
-  idea.
+  mislead. Any later config key rename waits for
+  [the lenient-render idea](../backlog/lenient-config-render.md).
 - `HarnessArg::kind`, `RenderArgs::overrides` and
   `CommonSegmentConfig::into_patch`: `kind` returns an `Option`, `overrides`
   borrows, and `into_patch` is private and named as the rules ask.

@@ -5,8 +5,7 @@ cross-platform statusline renderer for LLM tools, configured via
 `~/.config/hudr/config.toml`.
 
 One line per phase in build order, linking to its phase file, with its status.
-Open decisions, post-MVP tasks, and declined alternatives live in the
-[backlog](../backlog.md).
+Open work is in the [backlog](../backlog/README.md).
 
 - 01 — Crate scaffold, CLI surface, and CI checks — done
 - 02 — Harness state, zero-fork git, and formatting — done
