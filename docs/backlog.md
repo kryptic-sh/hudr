@@ -7,6 +7,33 @@ hold shipped history).
 
 ---
 
+## Write a refactor plan: file sizes, seams and names (asked by the owner, 2026-12-23)
+
+`AGENTS.md` now carries the org-wide rules on file size, seams, splitting and
+naming. Write the plan that brings this repo in line with them, as
+`docs/plan/07-file-splits.md`, listed in `docs/plan/00-index.md`. No split
+starts before the plan is reviewed.
+
+No file is past the limits (1,500 production or 3,000 test lines) at `ad02157`,
+so the plan may turn out to be a short list, or to find nothing to do.
+
+Between 1,000 and 1,500 production lines, to check for a second responsibility:
+`src/state.rs` (1,194), `src/config.rs` (1,137).
+
+The plan needs:
+
+- **Seams.** Read each file whole and list its responsibilities; name each new
+  module for what it owns. The line counts say where to look, not where to cut.
+- **Long functions** that need cutting at their steps, whatever their file's
+  size (not measured yet).
+- **Names** that break the naming rules, listed from a read of the config keys,
+  environment variables, CLI flags, constants, tests and modules (not checked
+  yet). Existing names that break the rules are renamed too, each in a commit of
+  its own.
+- **Order:** one slice per file, set against any open work on the same files.
+
+---
+
 ## Settled decisions (2026-12-04)
 
 - **Cargo dependency set approved:** staged `cargo add` per phase so
