@@ -14,3 +14,4 @@ Open decisions, post-MVP tasks, and declined alternatives live in the
 - 04 — Codex status_line sync and diagnostic subcommands — done
 - 05 — Sub-2 ms benchmarks, security, and hardening — done
 - 06 — Cross-platform packaging and release pipeline — done
+- 07 — [Refactor to the organisation rules](07-refactor.md) — planned

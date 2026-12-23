@@ -7,30 +7,31 @@ hold shipped history).
 
 ---
 
-## Write a refactor plan: file sizes, seams and names (asked by the owner, 2026-12-23)
+## Bugs
 
-`AGENTS.md` now carries the org-wide rules on file size, seams, splitting and
-naming. Write the plan that brings this repo in line with them, as
-`docs/plan/07-file-splits.md`, listed in `docs/plan/00-index.md`. No split
-starts before the plan is reviewed.
+Found while reading the code for plan 07 (2026-12-23). Read from the source, not
+run.
 
-No file is past the limits (1,500 production or 3,000 test lines) at `ad02157`,
-so the plan may turn out to be a short list, or to find nothing to do.
-
-Between 1,000 and 1,500 production lines, to check for a second responsibility:
-`src/state.rs` (1,194), `src/config.rs` (1,137).
-
-The plan needs:
-
-- **Seams.** Read each file whole and list its responsibilities; name each new
-  module for what it owns. The line counts say where to look, not where to cut.
-- **Long functions** that need cutting at their steps, whatever their file's
-  size (not measured yet).
-- **Names** that break the naming rules, listed from a read of the config keys,
-  environment variables, CLI flags, constants, tests and modules (not checked
-  yet). Existing names that break the rules are renamed too, each in a commit of
-  its own.
-- **Order:** one slice per file, set against any open work on the same files.
+- **`hudr preview`'s Codex sample shows no tokens and no context gauge.** Its
+  payload in `PREVIEW_CASES` (`src/preview.rs`) puts `total_input_tokens`,
+  `total_output_tokens`, `context_used` and `context_window_size` under
+  `token_usage`. `RawCodexTokenUsage` reads none of them (it has
+  `total_token_usage`, `last_token_usage` and `model_context_window`), and
+  unknown fields are ignored. `docs/images/preview.png` shows the result.
+  `preview_renders_all_scenarios_and_filters_by_harness` checks only titles. No
+  Codex payload has been captured live, so confirm which shape is right, then
+  rerun `scripts/screenshots.sh`.
+- **`hudr codex sync` replaces a symlinked `config.toml` with a regular file.**
+  `atomic_write_file` renames its temporary file over the target path without
+  resolving links. A config kept in a dotfiles checkout loses its link, and the
+  linked file keeps the old content.
+- **Git metadata and Claude settings are looked up at the display text, not the
+  path sent.** `derive_state` passes `cwd` and `project_dir` through
+  `clean_opt`, which trims them and strips control characters, then gives the
+  result to `git::resolve` and, as `settings_dir`, to the auto-compact window
+  lookup. A path that ends in a space, or holds a control or bidi character,
+  shows no branch, or another directory's, and can read another project's
+  `.claude` settings. Planned as slice 8 of plan 07, after its decision 1.
 
 ---
 
@@ -76,6 +77,15 @@ payload was sent to the Claude Code team on 2026-12-06. Decided 2026-12-06: when
 a Claude Code release sends it, read that field and delete `src/claude.rs`, the
 `compact_window` closure plumbing in `src/state.rs` and `src/lib.rs`, and their
 tests (a breaking library change).
+
+### 2. A render drops only the bad config key
+
+Today every config table has `deny_unknown_fields`, and `run_render_best_effort`
+falls back to the whole default config when loading fails. So one unknown key (a
+typo, or a key a later release renamed) makes a harness render the default bar
+with exit 0, and only the log says why. Idea: a render drops and logs only the
+bad key, while `doctor`, `preview` and `codex` stay strict. Any config key
+rename waits for this.
 
 ---
 
