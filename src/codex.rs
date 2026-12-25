@@ -87,13 +87,7 @@ impl std::error::Error for CodexError {}
 /// Map `hudr`'s configured segments and `[codex]` options onto Codex's
 /// canonical `[tui].status_line` item list and `status_line_use_colors` flag.
 pub fn build_codex_status_line(config: &Config) -> CodexStatusLine {
-    let ordered: Vec<SegmentId> = config
-        .layout
-        .left
-        .iter()
-        .chain(config.layout.right.iter())
-        .copied()
-        .collect();
+    let ordered: Vec<SegmentId> = config.layout.all_segments().collect();
 
     let model_enabled =
         config.segments.model.style_cfg.enabled && ordered.contains(&SegmentId::Model);
@@ -542,13 +536,13 @@ model = "qwen3-coder"
 
 [tui]
 status_line = [
+    "model-with-reasoning",
     "current-dir",
     "git-branch",
     "total-input-tokens",
     "total-output-tokens",
     "context-used",
     "context-window-size",
-    "model-with-reasoning",
 ]
 status_line_use_colors = true
 
@@ -574,13 +568,13 @@ args = ["blender-mcp"]
         assert_eq!(
             spec.items,
             vec![
+                "model-with-reasoning",
                 "current-dir",
                 "git-branch",
                 "total-input-tokens",
                 "total-output-tokens",
                 "context-used",
                 "context-window-size",
-                "model-with-reasoning",
             ]
         );
         assert!(spec.use_colors);
@@ -641,7 +635,9 @@ args = ["blender-mcp"]
         let cfg = Config::default();
         let spec = build_codex_status_line(&cfg);
         let flags = format_cli_flags(&spec);
-        assert!(flags.contains("-c 'tui.status_line=[\"current-dir\",\"git-branch\""));
+        assert!(flags.contains(
+            "-c 'tui.status_line=[\"model-with-reasoning\",\"current-dir\",\"git-branch\""
+        ));
         assert!(flags.contains("-c 'tui.status_line_use_colors=true'"));
 
         let tmp = tempfile::tempdir().unwrap();
@@ -701,6 +697,39 @@ args = ["blender-mcp"]
         assert!(
             decor_out.contains("status_line_use_colors = true # keep comment"),
             "inline comment should be preserved: {decor_out:?}"
+        );
+    }
+
+    #[test]
+    fn build_codex_status_line_collects_segments_across_layout_lines() {
+        let cfg = Config::parse_str(
+            r#"
+            [[layout.lines]]
+            left = ["dir", "git"]
+            right = ["context"]
+
+            [[layout.lines]]
+            left = ["model"]
+            right = ["effort", "cost"]
+
+            [segments.cost]
+            enabled = true
+            "#,
+            None,
+        )
+        .unwrap();
+
+        let spec = build_codex_status_line(&cfg);
+        assert_eq!(
+            spec.items,
+            vec![
+                "current-dir",
+                "git-branch",
+                "context-used",
+                "context-window-size",
+                "model-with-reasoning",
+                "estimated-thread-cost",
+            ]
         );
     }
 }

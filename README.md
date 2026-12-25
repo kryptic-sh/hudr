@@ -139,15 +139,51 @@ icons = "nerd"       # nerd | unicode | ascii | none
 separator = " | "
 
 [layout]
+preset = "split"     # split (default) | two-line
 mode = "truncate"    # truncate | wrap
-left = ["dir", "git", "tokens_in", "tokens_out", "context", "model", "effort", "subagents", "background", "tasks", "quota"]
-right = []
+left = ["model", "effort", "dir", "git", "subagents", "background", "tasks"]
+right = ["tokens_in", "tokens_out", "context", "quota"]
+
+# Optional multi-line layout: when `[[layout.lines]]` is set, each entry renders
+# on its own row and takes precedence over `left` and `right`:
+# [[layout.lines]]
+# left = ["dir", "git", "subagents", "background", "tasks"]
+# right = ["tokens_in", "tokens_out", "context"]
+# [[layout.lines]]
+# left = ["model", "effort"]
+# right = ["quota"]
 
 [segments.dir]
 style = "basename"   # basename | tilde | project_rel
 
 [segments.quota]
 gauge = "remaining"  # remaining | used (used fills the bar as quota is spent)
+```
+
+Omitting `left` or `right` under `[layout]` inherits that side from the active
+`preset` (set `right = []` for a left-only bar).
+
+To keep your layout separate from `config.toml`, place a sibling
+`~/.config/hudr/layout.toml` in the same directory. It is loaded automatically
+and replaces the whole `[layout]` table from `config.toml` (omitted keys use
+layout defaults), even when `config.toml` does not exist. Top-level keys in
+`layout.toml` match `[layout]`:
+
+```toml
+# ~/.config/hudr/layout.toml — switch to the built-in two-line preset:
+preset = "two-line"
+```
+
+Or define custom rows directly in `layout.toml`:
+
+```toml
+[[lines]]
+left = ["dir", "git", "subagents", "background", "tasks"]
+right = ["tokens_in", "tokens_out", "context"]
+
+[[lines]]
+left = ["model", "effort"]
+right = ["quota"]
 ```
 
 `[segments.quota] gauge = "used"` fills the quota gauge as quota is spent;

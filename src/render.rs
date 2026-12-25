@@ -52,41 +52,55 @@ pub fn render_with(
     let palette = config
         .resolve_palette()
         .unwrap_or_else(|_| Palette::for_preset(config.theme));
-    let left = build_segments(&config.layout.left, state, config, &palette, color_mode);
-    let right = build_segments(&config.layout.right, state, config, &palette, color_mode);
 
     let sep_run = StyledRun {
         text: config.separator.clone(),
         style: Style::fg(palette.separator),
     };
 
-    let lines = match avail_width {
-        Some(0) => vec![Vec::new()],
-        Some(width) => match config.layout.mode {
-            LayoutMode::Truncate => {
-                let narrow = |segs: &[BuiltSegment]| -> Vec<Option<BuiltSegment>> {
-                    segs.iter()
-                        .map(|seg| build_narrow(seg, state, config, &palette, color_mode))
-                        .collect()
-                };
-                let (left_narrow, right_narrow) = (narrow(&left), narrow(&right));
-                vec![layout_truncate_split(
-                    Side {
-                        segs: &left,
-                        narrow: &left_narrow,
-                    },
-                    Side {
-                        segs: &right,
-                        narrow: &right_narrow,
-                    },
-                    width,
-                    &sep_run,
-                )]
+    let mut lines = Vec::new();
+    if avail_width == Some(0) {
+        lines.push(Vec::new());
+    } else {
+        for (left_ids, right_ids) in config.layout.rows() {
+            let left = build_segments(left_ids, state, config, &palette, color_mode);
+            let right = build_segments(right_ids, state, config, &palette, color_mode);
+            if left.is_empty() && right.is_empty() {
+                continue;
             }
-            LayoutMode::Wrap => layout_wrap(&left, &right, width, &sep_run),
-        },
-        None => vec![join_unbounded(&left, &right, &sep_run)],
-    };
+            match avail_width {
+                Some(width) => match config.layout.mode {
+                    LayoutMode::Truncate => {
+                        let narrow = |segs: &[BuiltSegment]| -> Vec<Option<BuiltSegment>> {
+                            segs.iter()
+                                .map(|seg| build_narrow(seg, state, config, &palette, color_mode))
+                                .collect()
+                        };
+                        let (left_narrow, right_narrow) = (narrow(&left), narrow(&right));
+                        lines.push(layout_truncate_split(
+                            Side {
+                                segs: &left,
+                                narrow: &left_narrow,
+                            },
+                            Side {
+                                segs: &right,
+                                narrow: &right_narrow,
+                            },
+                            width,
+                            &sep_run,
+                        ));
+                    }
+                    LayoutMode::Wrap => {
+                        lines.extend(layout_wrap(&left, &right, width, &sep_run));
+                    }
+                },
+                None => lines.push(join_unbounded(&left, &right, &sep_run)),
+            }
+        }
+        if lines.is_empty() {
+            lines.push(Vec::new());
+        }
+    }
 
     serialize_ansi(&lines, color_mode)
 }
@@ -214,47 +228,32 @@ struct Side<'a> {
     narrow: &'a [Option<BuiltSegment>],
 }
 
-/// Removes segments, highest priority number first, until the rest fit
-/// `width`; a segment with a narrower form is swapped to it before it is
-/// dropped.
-fn drop_to_fit<'a>(
-    side: Side<'a>,
-    width: usize,
-    sep_w: usize,
-    allow_empty: bool,
-) -> Vec<&'a BuiltSegment> {
-    let mut chosen: Vec<Option<&'a BuiltSegment>> = side.segs.iter().map(Some).collect();
-    let mut narrowed = vec![false; side.segs.len()];
-    let min_keep = usize::from(!allow_empty);
-
-    loop {
-        let kept: Vec<usize> = (0..chosen.len()).filter(|&i| chosen[i].is_some()).collect();
-        let total: usize = kept
-            .iter()
-            .filter_map(|&i| chosen[i].map(seg_width))
-            .sum::<usize>()
-            + sep_w * kept.len().saturating_sub(1);
-        if total <= width {
-            break;
-        }
-        let Some(&idx) = kept.iter().max_by_key(|&&i| (side.segs[i].priority, i)) else {
-            break;
-        };
-        // Narrowing runs even on the last segment kept; only dropping it is
-        // held back by `min_keep`.
-        match side.narrow.get(idx).and_then(Option::as_ref) {
-            Some(narrow) if !narrowed[idx] => {
-                chosen[idx] = Some(narrow);
-                narrowed[idx] = true;
-            }
-            _ if kept.len() > min_keep => chosen[idx] = None,
-            _ => break,
-        }
-    }
-
-    chosen.into_iter().flatten().collect()
+/// Which side of a split row a candidate segment belongs to.
+///
+/// Ordered `Left < Right` so priority ties break rightmost-first (`right`
+/// before `left`).
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum SideKind {
+    Left,
+    Right,
 }
 
+fn side_metrics(chosen: &[Option<&BuiltSegment>], sep_w: usize) -> (usize, usize) {
+    let mut count = 0usize;
+    let mut width = 0usize;
+    for seg in chosen.iter().flatten() {
+        width += seg_width(seg);
+        count += 1;
+    }
+    if count > 1 {
+        width += sep_w * (count - 1);
+    }
+    (count, width)
+}
+
+/// Jointly narrow and drop segments across `left` and `right` by highest
+/// priority number first (tie-breaking rightmost-first: `right` before `left`,
+/// then higher index) until the row fits `width`.
 fn layout_truncate_split(
     left: Side<'_>,
     right: Side<'_>,
@@ -262,38 +261,92 @@ fn layout_truncate_split(
     sep: &StyledRun,
 ) -> Vec<StyledRun> {
     let sep_w = UnicodeWidthStr::width(sep.text.as_str());
-
-    if right.segs.is_empty() {
-        let kept = drop_to_fit(left, width, sep_w, false);
-        let joined = join_segments(&kept, sep);
-        return truncate_runs_to_width(&joined, width);
-    }
-
-    let kept_right = drop_to_fit(right, width, sep_w, false);
-    let right_runs = truncate_runs_to_width(&join_segments(&kept_right, sep), width);
-    let right_w = runs_width(&right_runs);
-
-    if left.segs.is_empty() || right_w >= width {
-        return right_runs;
-    }
-
     let gap = 2usize;
-    if width <= right_w + gap {
-        return right_runs;
+
+    let mut left_chosen: Vec<Option<&BuiltSegment>> = left.segs.iter().map(Some).collect();
+    let mut right_chosen: Vec<Option<&BuiltSegment>> = right.segs.iter().map(Some).collect();
+    let mut left_narrowed = vec![false; left.segs.len()];
+    let mut right_narrowed = vec![false; right.segs.len()];
+
+    loop {
+        let (left_count, left_w) = side_metrics(&left_chosen, sep_w);
+        let (right_count, right_w) = side_metrics(&right_chosen, sep_w);
+        let total_count = left_count + right_count;
+        if total_count == 0 {
+            break;
+        }
+        let total_w = if left_count > 0 && right_count > 0 {
+            left_w + gap + right_w
+        } else {
+            left_w + right_w
+        };
+        if total_w <= width {
+            break;
+        }
+
+        let left_candidates = left_chosen
+            .iter()
+            .enumerate()
+            .filter_map(|(i, slot)| slot.map(|_| (left.segs[i].priority, SideKind::Left, i)));
+        let right_candidates = right_chosen
+            .iter()
+            .enumerate()
+            .filter_map(|(i, slot)| slot.map(|_| (right.segs[i].priority, SideKind::Right, i)));
+        let Some((_, side_kind, idx)) = left_candidates.chain(right_candidates).max() else {
+            break;
+        };
+
+        let (chosen, narrowed, narrow_opt) = match side_kind {
+            SideKind::Left => (
+                &mut left_chosen[idx],
+                &mut left_narrowed[idx],
+                left.narrow.get(idx).and_then(Option::as_ref),
+            ),
+            SideKind::Right => (
+                &mut right_chosen[idx],
+                &mut right_narrowed[idx],
+                right.narrow.get(idx).and_then(Option::as_ref),
+            ),
+        };
+        // Narrowing runs even on the last remaining segment; only dropping it
+        // is held back so at least one segment survives to be clamped.
+        match narrow_opt {
+            Some(narrow) if !*narrowed => {
+                *chosen = Some(narrow);
+                *narrowed = true;
+            }
+            _ if total_count > 1 => *chosen = None,
+            _ => break,
+        }
     }
 
-    let left_budget = width - right_w - gap;
-    let kept_left = drop_to_fit(left, left_budget, sep_w, false);
-    let mut left_runs = truncate_runs_to_width(&join_segments(&kept_left, sep), left_budget);
-    let left_w = runs_width(&left_runs);
+    let left_kept: Vec<&BuiltSegment> = left_chosen.into_iter().flatten().collect();
+    let right_kept: Vec<&BuiltSegment> = right_chosen.into_iter().flatten().collect();
 
-    let pad = width.saturating_sub(left_w + right_w).max(1);
-    left_runs.push(StyledRun {
-        text: " ".repeat(pad),
-        style: Style::default(),
-    });
-    left_runs.extend(right_runs);
-    left_runs
+    match (left_kept.is_empty(), right_kept.is_empty()) {
+        (true, true) => Vec::new(),
+        (false, true) => {
+            let joined = join_segments(&left_kept, sep);
+            truncate_runs_to_width(&joined, width)
+        }
+        (true, false) => {
+            let joined = join_segments(&right_kept, sep);
+            truncate_runs_to_width(&joined, width)
+        }
+        (false, false) => {
+            let mut left_runs = join_segments(&left_kept, sep);
+            let right_runs = join_segments(&right_kept, sep);
+            let left_w = runs_width(&left_runs);
+            let right_w = runs_width(&right_runs);
+            let pad = width.saturating_sub(left_w + right_w).max(1);
+            left_runs.push(StyledRun {
+                text: " ".repeat(pad),
+                style: Style::default(),
+            });
+            left_runs.extend(right_runs);
+            truncate_runs_to_width(&left_runs, width)
+        }
+    }
 }
 
 fn layout_wrap(
@@ -911,5 +964,255 @@ mod tests {
         assert_eq!(line(2), "\u{2026}");
         assert_eq!(line(1), "\u{2026}");
         assert_eq!(line(0), "");
+    }
+
+    #[test]
+    fn joint_priority_drops_low_priority_right_before_high_priority_left() {
+        let json = br#"{
+            "product": "antigravity",
+            "workspace": { "current_dir": "/tmp/hudr" },
+            "branch": "main",
+            "model": { "display_name": "Gemini 4 Neon", "effort": "high" },
+            "context_window": {
+                "total_input_tokens": 12000,
+                "total_output_tokens": 3400,
+                "context_window_size": 200000,
+                "used_percentage": 35.0,
+                "current_usage": { "input_tokens": 70000 }
+            },
+            "quota": {
+                "gemini-5h": { "remaining_fraction": 0.89, "reset_in_seconds": 3230 },
+                "gemini-weekly": { "remaining_fraction": 0.06, "reset_in_seconds": 428771 },
+                "3p-5h": { "remaining_fraction": 1.0, "reset_in_seconds": 0 },
+                "3p-weekly": { "remaining_fraction": 0.5, "reset_in_seconds": 434621 }
+            }
+        }"#;
+        let state = ingest_bytes(json, &IngestOptions::default()).unwrap();
+        let cfg = Config {
+            icons: crate::theme::IconMode::Ascii,
+            ..Config::default()
+        };
+        let render_at = |width| {
+            render_with(&state, &cfg, ResolvedColorMode::None, Some(width))
+                .trim_end_matches('\n')
+                .to_string()
+        };
+
+        // At 115 cols: quota (priority 9) narrows before anything on left is dropped.
+        let at_115 = render_at(115);
+        assert!(at_115.contains("mdl:Gemini 4 Neon"), "{at_115}");
+        assert!(at_115.contains("dir:hudr"), "{at_115}");
+        assert!(at_115.contains("git:main"), "{at_115}");
+        assert!(at_115.contains("q:gem 7d 6% 4d23h"), "{at_115}");
+        assert!(!at_115.contains("gem 5h"), "{at_115}");
+
+        // Tighter: quota (9), tokens_out (6), tokens_in (5) on right all drop
+        // while dir (0), context (1), git (2), model (3) survive.
+        let at_65 = render_at(65);
+        assert!(UnicodeWidthStr::width(at_65.as_str()) <= 65, "{at_65}");
+        assert!(at_65.contains("dir:hudr"), "{at_65}");
+        assert!(at_65.contains("git:main"), "{at_65}");
+        assert!(at_65.contains("mdl:Gemini 4 Neon"), "{at_65}");
+        assert!(at_65.contains("70k/200k (35%)"), "{at_65}");
+        assert!(!at_65.contains("q:"), "{at_65}");
+        assert!(!at_65.contains("out:"), "{at_65}");
+        assert!(!at_65.contains("in:"), "{at_65}");
+    }
+
+    #[test]
+    fn joint_priority_drops_low_priority_left_before_high_priority_right() {
+        let json = br#"{
+            "workspace": { "current_dir": "/tmp/hudr" },
+            "subagents": [{ "status": "running" }],
+            "task_count": 4,
+            "context_window": {
+                "context_window_size": 200000,
+                "used_percentage": 50.0,
+                "current_usage": { "input_tokens": 100000 }
+            }
+        }"#;
+        let state = ingest_bytes(json, &IngestOptions::default()).unwrap();
+        let cfg = Config {
+            icons: crate::theme::IconMode::Ascii,
+            layout: crate::config::LayoutConfig {
+                left: vec![
+                    crate::config::SegmentId::Dir,
+                    crate::config::SegmentId::Subagents,
+                    crate::config::SegmentId::Tasks,
+                ],
+                right: vec![crate::config::SegmentId::Context],
+                ..Config::default().layout
+            },
+            ..Config::default()
+        };
+
+        // Width 28 fits `dir:hudr` (8 cols) + gap (2 cols) + ` 100k/200k (50%) `
+        // (17 cols) = 27 cols, but not tasks or subagents. Lower-importance
+        // segments on left (`tasks` priority 8, `subagents` priority 7) must
+        // drop before `context` (priority 1) on right.
+        let out = render_with(&state, &cfg, ResolvedColorMode::None, Some(28))
+            .trim_end_matches('\n')
+            .to_string();
+        assert_eq!(UnicodeWidthStr::width(out.as_str()), 28, "{out:?}");
+        assert!(out.starts_with("dir:hudr"), "{out:?}");
+        assert!(out.ends_with(" 100k/200k (50%) "), "{out:?}");
+        assert!(!out.contains("tsk:"), "{out:?}");
+        assert!(!out.contains("ag:"), "{out:?}");
+    }
+
+    #[test]
+    fn joint_priority_tie_breaks_right_side_before_left_side() {
+        let json = br#"{
+            "workspace": { "current_dir": "/tmp/hudr" },
+            "branch": "main"
+        }"#;
+        let state = ingest_bytes(json, &IngestOptions::default()).unwrap();
+        let cfg = Config::parse_str(
+            r#"
+            icons = "ascii"
+            [layout]
+            left = ["dir"]
+            right = ["git"]
+            [segments.dir]
+            priority = 5
+            [segments.git]
+            priority = 5
+            "#,
+            None,
+        )
+        .unwrap();
+
+        // Both have priority 5; width 12 cannot fit both ("dir:hudr  git:main" = 18),
+        // so right (`git`) drops first and left (`dir`) survives.
+        let out = render_with(&state, &cfg, ResolvedColorMode::None, Some(12))
+            .trim_end_matches('\n')
+            .to_string();
+        assert_eq!(out, "dir:hudr");
+    }
+
+    #[test]
+    fn multiline_layout_renders_truncate_wrap_unbounded_and_skips_empty_rows() {
+        let json = br#"{
+            "workspace": { "current_dir": "/tmp/hudr" },
+            "branch": "feat/multi-line",
+            "model": { "display_name": "Gemini 4 Neon", "effort": "high" },
+            "context_window": {
+                "context_window_size": 200000,
+                "used_percentage": 50.0,
+                "current_usage": { "input_tokens": 100000 }
+            }
+        }"#;
+        let state = ingest_bytes(json, &IngestOptions::default()).unwrap();
+
+        // 1. Truncate mode with 3 configured rows where the middle row has no data.
+        let cfg = Config::parse_str(
+            r#"
+            icons = "ascii"
+            [[layout.lines]]
+            left = ["model", "effort"]
+            right = ["context"]
+
+            [[layout.lines]]
+            left = ["tasks"]
+            right = ["quota"]
+
+            [[layout.lines]]
+            left = ["dir"]
+            right = ["git"]
+            "#,
+            None,
+        )
+        .unwrap();
+
+        let trunc = render_with(&state, &cfg, ResolvedColorMode::None, Some(60));
+        let trunc_lines: Vec<&str> = trunc.lines().collect();
+        assert_eq!(
+            trunc_lines.len(),
+            2,
+            "empty middle row should be skipped: {trunc_lines:?}"
+        );
+        assert_eq!(UnicodeWidthStr::width(trunc_lines[0]), 60);
+        assert!(trunc_lines[0].starts_with("mdl:Gemini 4 Neon | eff:high"));
+        assert!(trunc_lines[0].ends_with(" 100k/200k (50%) "));
+        assert_eq!(UnicodeWidthStr::width(trunc_lines[1]), 60);
+        assert!(trunc_lines[1].starts_with("dir:hudr"));
+        assert!(trunc_lines[1].ends_with("git:feat/multi-line"));
+
+        // 2. Unbounded (`avail_width = None`) emits each non-empty row on its own line.
+        let unbounded = render_with(&state, &cfg, ResolvedColorMode::None, None);
+        let unbounded_lines: Vec<&str> = unbounded.lines().collect();
+        assert_eq!(unbounded_lines.len(), 2, "{unbounded_lines:?}");
+        assert_eq!(
+            unbounded_lines[0],
+            "mdl:Gemini 4 Neon | eff:high   100k/200k (50%) "
+        );
+        assert_eq!(unbounded_lines[1], "dir:hudr  git:feat/multi-line");
+
+        // 3. Wrap mode wraps each configured row independently within width.
+        let mut wrap_cfg = cfg.clone();
+        wrap_cfg.layout.mode = LayoutMode::Wrap;
+        let wrapped = render_with(&state, &wrap_cfg, ResolvedColorMode::None, Some(22));
+        let wrapped_lines: Vec<&str> = wrapped.lines().collect();
+        assert!(wrapped_lines.len() >= 3, "got {wrapped_lines:?}");
+        for line in &wrapped_lines {
+            assert!(
+                UnicodeWidthStr::width(*line) <= 22,
+                "wrapped line exceeded width 22: {line:?}"
+            );
+        }
+
+        // 4. All-empty rows fall back to a single empty line (and width 0 too).
+        let empty_state = ingest_bytes(b"{}", &IngestOptions::default()).unwrap();
+        assert_eq!(
+            render_with(&empty_state, &cfg, ResolvedColorMode::None, Some(80)),
+            "\n"
+        );
+        assert_eq!(
+            render_with(&empty_state, &cfg, ResolvedColorMode::TrueColor, Some(80)),
+            "\x1b[0m\n"
+        );
+        assert_eq!(
+            render_with(&state, &cfg, ResolvedColorMode::None, Some(0)),
+            "\n"
+        );
+    }
+
+    #[test]
+    fn two_line_preset_renders_workspace_on_line_1_and_model_quota_on_line_2() {
+        let json = br#"{
+            "product": "antigravity",
+            "workspace": { "current_dir": "/tmp/hudr" },
+            "branch": "main",
+            "model": { "display_name": "Gemini 4 Neon (High)", "effort": "high" },
+            "context_window": {
+                "total_input_tokens": 12000,
+                "total_output_tokens": 3400,
+                "context_window_size": 200000,
+                "used_percentage": 50.0,
+                "current_usage": { "input_tokens": 100000 }
+            },
+            "quota": {
+                "gemini-5h": { "remaining_fraction": 0.89, "reset_in_seconds": 3230 }
+            }
+        }"#;
+        let cfg = Config::parse_str("icons = \"ascii\"\n[layout]\npreset = \"two-line\"\n", None)
+            .unwrap();
+        let state = ingest_bytes(json, &cfg.ingest_options(None)).unwrap();
+
+        let out = render_with(&state, &cfg, ResolvedColorMode::None, Some(80));
+        let lines: Vec<&str> = out.lines().collect();
+        assert_eq!(lines.len(), 2, "{lines:?}");
+        assert_eq!(UnicodeWidthStr::width(lines[0]), 80);
+        assert!(lines[0].starts_with("dir:hudr | git:main"), "{lines:?}");
+        assert!(
+            lines[0].ends_with("in:12k | out:3.4k |  100k/200k (50%) "),
+            "{lines:?}"
+        );
+        assert_eq!(UnicodeWidthStr::width(lines[1]), 80);
+        assert!(
+            lines[1].starts_with("mdl:Gemini 4 Neon | eff:high"),
+            "{lines:?}"
+        );
+        assert!(lines[1].ends_with("q:gem 5h 89% 53m"), "{lines:?}");
     }
 }

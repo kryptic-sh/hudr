@@ -3,8 +3,8 @@
 Set Shell bash
 Set FontFamily "Hack Nerd Font Mono"
 Set FontSize 16
-Set Width 1720
-Set Height 300
+Set Width 1840
+Set Height 320
 Set Padding 24
 Set Theme "TokyoNight"
 Set WindowBar Colorful

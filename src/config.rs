@@ -20,7 +20,8 @@ pub enum ConfigSource {
     File(PathBuf),
 }
 
-/// Errors produced while loading or validating `config.toml`.
+/// Errors produced while loading or validating `config.toml` or a sibling
+/// `layout.toml`.
 #[derive(Debug)]
 pub enum ConfigError {
     Io {
@@ -37,6 +38,17 @@ pub enum ConfigError {
     },
 }
 
+impl ConfigError {
+    /// Path of the file that caused this error, if any.
+    #[cfg(feature = "cli")]
+    pub(crate) fn path(&self) -> Option<&Path> {
+        match self {
+            Self::Io { path, .. } | Self::Parse { path, .. } => Some(path.as_path()),
+            Self::Invalid { path, .. } => path.as_deref(),
+        }
+    }
+}
+
 impl fmt::Display for ConfigError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
@@ -45,11 +57,11 @@ impl fmt::Display for ConfigError {
             Self::Invalid {
                 path: Some(p),
                 message,
-            } => write!(f, "invalid config in {}: {message}", p.display()),
+            } => write!(f, "invalid configuration in {}: {message}", p.display()),
             Self::Invalid {
                 path: None,
                 message,
-            } => write!(f, "invalid config: {message}"),
+            } => write!(f, "invalid configuration: {message}"),
         }
     }
 }
@@ -198,38 +210,50 @@ pub struct ConfigOverrides {
 
 impl Config {
     /// Load configuration from `path` if present, or return embedded defaults
-    /// when `path` is `None` or does not exist (without writing anything).
+    /// when `path` is `None` or neither `path` nor a sibling `layout.toml`
+    /// exists (without writing anything).
+    ///
+    /// When `path` is `Some(p)` and `p` is not itself named `layout.toml`
+    /// (case-insensitively), a sibling `layout.toml` in the same directory is
+    /// loaded if present and replaces [`Config::layout`] — even when `p` does
+    /// not exist, in which case defaults are layered with `layout.toml` and
+    /// [`ConfigSource::File`] names `layout.toml`.
     pub fn load_from(path: Option<&Path>) -> Result<(Self, ConfigSource), ConfigError> {
         let Some(p) = path else {
             return Ok((Self::default(), ConfigSource::Defaults));
         };
-        let file = match File::open(p) {
-            Ok(f) => f,
-            Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
-                return Ok((Self::default(), ConfigSource::Defaults));
-            }
-            Err(err) => {
-                return Err(ConfigError::Io {
+
+        let (mut cfg, mut source, validate_path) = match read_bounded_file(p)? {
+            Some(content) => {
+                let parsed: Self = toml::from_str(&content).map_err(|err| ConfigError::Parse {
                     path: p.to_path_buf(),
                     err,
-                });
+                })?;
+                (parsed, ConfigSource::File(p.to_path_buf()), Some(p))
             }
+            None => (Self::default(), ConfigSource::Defaults, None),
         };
-        let mut content = String::new();
-        file.take(MAX_CONFIG_BYTES + 1)
-            .read_to_string(&mut content)
-            .map_err(|err| ConfigError::Io {
-                path: p.to_path_buf(),
-                err,
-            })?;
-        if content.len() as u64 > MAX_CONFIG_BYTES {
-            return Err(ConfigError::Invalid {
-                path: Some(p.to_path_buf()),
-                message: format!("config file exceeds maximum size of {MAX_CONFIG_BYTES} bytes"),
-            });
+
+        let mut layout_override_path = None;
+        if let Some(layout_path) = sibling_layout_path(p)
+            && let Some(layout_content) = read_bounded_file(&layout_path)?
+        {
+            let layout: LayoutConfig =
+                toml::from_str(&layout_content).map_err(|err| ConfigError::Parse {
+                    path: layout_path.clone(),
+                    err,
+                })?;
+            cfg.layout = layout;
+            if matches!(source, ConfigSource::Defaults) {
+                source = ConfigSource::File(layout_path.clone());
+            }
+            layout_override_path = Some(layout_path);
         }
-        let cfg = Self::parse_str(&content, Some(p))?;
-        Ok((cfg, ConfigSource::File(p.to_path_buf())))
+
+        if validate_path.is_some() || layout_override_path.is_some() {
+            cfg.validate(validate_path.or(layout_override_path.as_deref()))?;
+        }
+        Ok((cfg, source))
     }
 
     /// Parse and validate a TOML config string.
@@ -430,6 +454,10 @@ impl Config {
     ///
     /// An override can set a value but not clear one: TOML has no null, and an
     /// empty table names nothing, so neither resets a key to its absent state.
+    /// The one exception is `[layout]`: setting `layout.preset` clears existing
+    /// `left`, `right`, and `lines` so the new preset takes effect cleanly, and
+    /// setting `layout.left` or `layout.right` without `layout.lines` clears
+    /// existing `lines` to switch back to single-line mode.
     ///
     /// The table is a [`toml::Value`], so the `toml` release hudr depends on is
     /// part of this function's signature: a caller passing its own table must
@@ -450,6 +478,20 @@ impl Config {
             path: None,
             message: format!("cannot serialize the config being overridden: {err}"),
         })?;
+        if let Some(over_layout) = value.get("layout").and_then(toml::Value::as_table)
+            && let Some(base_layout) = merged.get_mut("layout").and_then(toml::Value::as_table_mut)
+        {
+            if over_layout.contains_key("preset") {
+                base_layout.remove("left");
+                base_layout.remove("right");
+                base_layout.remove("lines");
+            }
+            if (over_layout.contains_key("left") || over_layout.contains_key("right"))
+                && !over_layout.contains_key("lines")
+            {
+                base_layout.remove("lines");
+            }
+        }
         merge_value(&mut merged, value, "")?;
 
         let merged: Self =
@@ -468,8 +510,7 @@ impl Config {
     /// explicit CLI harness override.
     pub fn ingest_options(&self, harness_override: Option<HarnessKind>) -> IngestOptions {
         let effort_active = self.segments.effort.style_cfg.enabled
-            && (self.layout.left.contains(&SegmentId::Effort)
-                || self.layout.right.contains(&SegmentId::Effort));
+            && self.layout.all_segments().any(|s| s == SegmentId::Effort);
         IngestOptions {
             harness_override,
             strip_effort_suffix: self.segments.model.strip_effort_suffix && effort_active,
@@ -479,6 +520,47 @@ impl Config {
             },
         }
     }
+}
+
+fn read_bounded_file(path: &Path) -> Result<Option<String>, ConfigError> {
+    let file = match File::open(path) {
+        Ok(f) => f,
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(err) => {
+            return Err(ConfigError::Io {
+                path: path.to_path_buf(),
+                err,
+            });
+        }
+    };
+    let mut content = String::new();
+    file.take(MAX_CONFIG_BYTES + 1)
+        .read_to_string(&mut content)
+        .map_err(|err| ConfigError::Io {
+            path: path.to_path_buf(),
+            err,
+        })?;
+    if content.len() as u64 > MAX_CONFIG_BYTES {
+        return Err(ConfigError::Invalid {
+            path: Some(path.to_path_buf()),
+            message: format!("file exceeds maximum size of {MAX_CONFIG_BYTES} bytes"),
+        });
+    }
+    Ok(Some(content))
+}
+
+/// Sibling `layout.toml` beside `config_path`, or `None` when `config_path`
+/// itself is named `layout.toml` (case-insensitively, for case-insensitive
+/// filesystems) or has no file name.
+pub(crate) fn sibling_layout_path(config_path: &Path) -> Option<PathBuf> {
+    let name = config_path.file_name()?;
+    if name
+        .to_str()
+        .is_some_and(|n| n.eq_ignore_ascii_case("layout.toml"))
+    {
+        return None;
+    }
+    Some(config_path.with_file_name("layout.toml"))
 }
 
 fn check_pct(
@@ -540,37 +622,204 @@ pub fn resolve_color(spec: &Option<ColorSpec>, default: Color, palette: &Palette
         .unwrap_or(default)
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+/// Built-in statusline layout presets (`[layout] preset = "..."`).
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum LayoutPreset {
+    /// Single-line left/right split: model and workspace on the left,
+    /// telemetry and quota on the right.
+    #[default]
+    Split,
+    /// Two-line split: workspace, telemetry, and context on line 1,
+    /// model/effort and quota on line 2.
+    TwoLine,
+}
+
+impl LayoutPreset {
+    fn defaults(self) -> (Vec<SegmentId>, Vec<SegmentId>, Vec<LayoutLine>) {
+        match self {
+            Self::Split => (
+                vec![
+                    SegmentId::Model,
+                    SegmentId::Effort,
+                    SegmentId::Dir,
+                    SegmentId::Git,
+                    SegmentId::Subagents,
+                    SegmentId::Background,
+                    SegmentId::Tasks,
+                ],
+                vec![
+                    SegmentId::TokensIn,
+                    SegmentId::TokensOut,
+                    SegmentId::Context,
+                    SegmentId::Quota,
+                ],
+                Vec::new(),
+            ),
+            Self::TwoLine => (
+                Vec::new(),
+                Vec::new(),
+                vec![
+                    LayoutLine {
+                        left: vec![
+                            SegmentId::Dir,
+                            SegmentId::Git,
+                            SegmentId::Subagents,
+                            SegmentId::Background,
+                            SegmentId::Tasks,
+                        ],
+                        right: vec![
+                            SegmentId::TokensIn,
+                            SegmentId::TokensOut,
+                            SegmentId::Context,
+                        ],
+                    },
+                    LayoutLine {
+                        left: vec![SegmentId::Model, SegmentId::Effort],
+                        right: vec![SegmentId::Quota],
+                    },
+                ],
+            ),
+        }
+    }
+}
+
+/// One row of a multi-line status bar (`[[layout.lines]]`).
+#[derive(Debug, Default, Clone, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(default, deny_unknown_fields)]
+pub struct LayoutLine {
+    /// Segments placed on the left side of this row.
+    pub left: Vec<SegmentId>,
+    /// Segments placed on the right side of this row.
+    pub right: Vec<SegmentId>,
+}
+
+#[derive(Debug, Default, Deserialize, Serialize)]
+#[serde(default, deny_unknown_fields)]
+struct RawLayoutConfig {
+    preset: Option<LayoutPreset>,
+    mode: Option<LayoutMode>,
+    padding: Option<u16>,
+    fallback_width: Option<u16>,
+    left: Option<Vec<SegmentId>>,
+    right: Option<Vec<SegmentId>>,
+    lines: Option<Vec<LayoutLine>>,
+}
+
+/// Statusline width, alignment, and row layout (`[layout]`).
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(from = "RawLayoutConfig", into = "RawLayoutConfig")]
 pub struct LayoutConfig {
+    /// Built-in layout preset (`"split"` or `"two-line"`). During
+    /// deserialization, this seeds the default `left`, `right`, and `lines`
+    /// before any explicit overrides in the table are applied; see
+    /// [`LayoutConfig::from_preset`] when constructing in Rust.
+    pub preset: LayoutPreset,
     pub mode: LayoutMode,
     pub padding: u16,
     pub fallback_width: Option<u16>,
     pub left: Vec<SegmentId>,
     pub right: Vec<SegmentId>,
+    /// Optional multi-line rows (`[[layout.lines]]`). When non-empty, each
+    /// entry renders on its own line and takes precedence over `left` and
+    /// `right`.
+    pub lines: Vec<LayoutLine>,
+}
+
+impl From<RawLayoutConfig> for LayoutConfig {
+    fn from(raw: RawLayoutConfig) -> Self {
+        let preset = raw.preset.unwrap_or_default();
+        let (mut left, mut right, mut lines) = preset.defaults();
+        let has_explicit_sides = raw.left.is_some() || raw.right.is_some();
+
+        if let Some(v) = raw.left {
+            left = v;
+        }
+        if let Some(v) = raw.right {
+            right = v;
+        }
+        if let Some(v) = raw.lines {
+            lines = v;
+        } else if has_explicit_sides {
+            lines.clear();
+        }
+
+        Self {
+            preset,
+            mode: raw.mode.unwrap_or_default(),
+            padding: raw.padding.unwrap_or(0),
+            fallback_width: raw.fallback_width,
+            left,
+            right,
+            lines,
+        }
+    }
+}
+
+impl From<LayoutConfig> for RawLayoutConfig {
+    fn from(cfg: LayoutConfig) -> Self {
+        let (def_left, def_right, def_lines) = cfg.preset.defaults();
+        let left = (cfg.left != def_left).then_some(cfg.left);
+        let right = (cfg.right != def_right).then_some(cfg.right);
+        let has_explicit_sides = left.is_some() || right.is_some();
+        let lines = (cfg.lines != def_lines || (has_explicit_sides && !cfg.lines.is_empty()))
+            .then_some(cfg.lines);
+        Self {
+            preset: Some(cfg.preset),
+            mode: Some(cfg.mode),
+            padding: Some(cfg.padding),
+            fallback_width: cfg.fallback_width,
+            left,
+            right,
+            lines,
+        }
+    }
+}
+
+impl LayoutConfig {
+    /// Build a [`LayoutConfig`] populated with `preset`'s default `left`,
+    /// `right`, and `lines`.
+    pub fn from_preset(preset: LayoutPreset) -> Self {
+        let (left, right, lines) = preset.defaults();
+        Self {
+            preset,
+            mode: LayoutMode::Truncate,
+            padding: 0,
+            fallback_width: None,
+            left,
+            right,
+            lines,
+        }
+    }
+
+    /// Active `(left, right)` rows in display order: [`Self::lines`] when
+    /// non-empty, otherwise the single `(&self.left, &self.right)` row.
+    pub(crate) fn rows(&self) -> impl Iterator<Item = (&[SegmentId], &[SegmentId])> + '_ {
+        let single = self
+            .lines
+            .is_empty()
+            .then_some((self.left.as_slice(), self.right.as_slice()));
+        let multi = self
+            .lines
+            .iter()
+            .map(|line| (line.left.as_slice(), line.right.as_slice()));
+        single.into_iter().chain(multi)
+    }
+
+    /// Iterate every configured segment across all active rows (`left` then
+    /// `right` for each row).
+    ///
+    /// When [`Self::lines`] is non-empty, iterates each row in `lines` in
+    /// order; otherwise iterates [`Self::left`] followed by [`Self::right`].
+    pub fn all_segments(&self) -> impl Iterator<Item = SegmentId> + '_ {
+        self.rows()
+            .flat_map(|(left, right)| left.iter().chain(right.iter()).copied())
+    }
 }
 
 impl Default for LayoutConfig {
     fn default() -> Self {
-        Self {
-            mode: LayoutMode::Truncate,
-            padding: 0,
-            fallback_width: None,
-            left: vec![
-                SegmentId::Dir,
-                SegmentId::Git,
-                SegmentId::TokensIn,
-                SegmentId::TokensOut,
-                SegmentId::Context,
-                SegmentId::Model,
-                SegmentId::Effort,
-                SegmentId::Subagents,
-                SegmentId::Background,
-                SegmentId::Tasks,
-                SegmentId::Quota,
-            ],
-            right: Vec::new(),
-        }
+        Self::from_preset(LayoutPreset::default())
     }
 }
 
@@ -1309,11 +1558,16 @@ fg = 244
             ..Config::default()
         };
 
+        cfg.layout.preset = LayoutPreset::TwoLine;
         cfg.layout.mode = LayoutMode::Wrap;
         cfg.layout.padding = 2;
         cfg.layout.fallback_width = Some(60);
         cfg.layout.left = vec![SegmentId::Dir];
         cfg.layout.right = vec![SegmentId::Cost];
+        cfg.layout.lines = vec![LayoutLine {
+            left: vec![SegmentId::Model],
+            right: vec![SegmentId::Quota],
+        }];
 
         // Both colour forms, a hex string and an ANSI-256 index.
         cfg.palette.separator_fg = Some(ColorSpec::Index(200));
@@ -1596,5 +1850,338 @@ fg = 244
         assert!(err.to_string().contains("critical_percent"), "{err}");
         // A merge that fails validation is not applied at all.
         assert_eq!(cfg, before);
+    }
+
+    #[test]
+    fn default_layout_splits_model_left_and_telemetry_right() {
+        let layout = LayoutConfig::default();
+        assert_eq!(
+            layout.left,
+            vec![
+                SegmentId::Model,
+                SegmentId::Effort,
+                SegmentId::Dir,
+                SegmentId::Git,
+                SegmentId::Subagents,
+                SegmentId::Background,
+                SegmentId::Tasks,
+            ]
+        );
+        assert_eq!(
+            layout.right,
+            vec![
+                SegmentId::TokensIn,
+                SegmentId::TokensOut,
+                SegmentId::Context,
+                SegmentId::Quota,
+            ]
+        );
+        assert!(layout.lines.is_empty());
+    }
+
+    #[test]
+    fn layout_lines_parse_iterate_and_drive_ingest_options() {
+        let cfg = Config::parse_str(
+            r#"
+            [[layout.lines]]
+            left = ["dir", "git"]
+            right = ["context"]
+
+            [[layout.lines]]
+            left = ["model", "effort"]
+            right = ["quota"]
+            "#,
+            None,
+        )
+        .unwrap();
+
+        assert_eq!(cfg.layout.lines.len(), 2);
+        assert_eq!(
+            cfg.layout.all_segments().collect::<Vec<_>>(),
+            vec![
+                SegmentId::Dir,
+                SegmentId::Git,
+                SegmentId::Context,
+                SegmentId::Model,
+                SegmentId::Effort,
+                SegmentId::Quota,
+            ]
+        );
+        assert!(cfg.ingest_options(None).strip_effort_suffix);
+
+        // When `lines` is non-empty and omits `effort`, `effort_active` is false
+        // even though the unused default `left` still contains `Effort`.
+        let no_effort = Config::parse_str(
+            r#"
+            [[layout.lines]]
+            left = ["model", "dir"]
+            right = ["context"]
+            "#,
+            None,
+        )
+        .unwrap();
+        assert!(!no_effort.ingest_options(None).strip_effort_suffix);
+
+        // Unknown fields inside `[[layout.lines]]` are rejected.
+        let bad = Config::parse_str("[[layout.lines]]\nbogus = []\n", None).unwrap_err();
+        assert!(bad.to_string().contains("bogus"), "{bad}");
+    }
+
+    #[test]
+    fn apply_value_merges_and_clears_layout_lines() {
+        let mut cfg = Config::default();
+        cfg.apply_value(&override_table(
+            r#"
+            [[layout.lines]]
+            left = ["model", "dir"]
+            right = ["context"]
+
+            [[layout.lines]]
+            left = ["git"]
+            right = ["quota"]
+            "#,
+        ))
+        .unwrap();
+        assert_eq!(
+            cfg.layout.lines,
+            vec![
+                LayoutLine {
+                    left: vec![SegmentId::Model, SegmentId::Dir],
+                    right: vec![SegmentId::Context],
+                },
+                LayoutLine {
+                    left: vec![SegmentId::Git],
+                    right: vec![SegmentId::Quota],
+                },
+            ]
+        );
+
+        // Overriding back to `lines = []` with explicit `left`/`right` restores
+        // single-line mode cleanly.
+        cfg.apply_value(&override_table(
+            r#"
+            [layout]
+            lines = []
+            left = ["dir", "git"]
+            right = ["context"]
+            "#,
+        ))
+        .unwrap();
+        assert!(cfg.layout.lines.is_empty());
+        assert_eq!(cfg.layout.left, vec![SegmentId::Dir, SegmentId::Git]);
+        assert_eq!(cfg.layout.right, vec![SegmentId::Context]);
+        assert_eq!(
+            cfg.layout.all_segments().collect::<Vec<_>>(),
+            vec![SegmentId::Dir, SegmentId::Git, SegmentId::Context]
+        );
+    }
+
+    #[test]
+    fn layout_presets_populate_split_and_two_line_and_allow_explicit_overrides() {
+        let split = Config::parse_str("[layout]\npreset = \"split\"\n", None).unwrap();
+        assert_eq!(split.layout, LayoutConfig::default());
+        assert_eq!(split.layout.preset, LayoutPreset::Split);
+
+        let two_line = Config::parse_str("[layout]\npreset = \"two-line\"\n", None).unwrap();
+        assert_eq!(two_line.layout.preset, LayoutPreset::TwoLine);
+        assert!(two_line.layout.left.is_empty());
+        assert!(two_line.layout.right.is_empty());
+        assert_eq!(
+            two_line.layout.lines,
+            vec![
+                LayoutLine {
+                    left: vec![
+                        SegmentId::Dir,
+                        SegmentId::Git,
+                        SegmentId::Subagents,
+                        SegmentId::Background,
+                        SegmentId::Tasks,
+                    ],
+                    right: vec![
+                        SegmentId::TokensIn,
+                        SegmentId::TokensOut,
+                        SegmentId::Context,
+                    ],
+                },
+                LayoutLine {
+                    left: vec![SegmentId::Model, SegmentId::Effort],
+                    right: vec![SegmentId::Quota],
+                },
+            ]
+        );
+        assert!(two_line.ingest_options(None).strip_effort_suffix);
+
+        // Explicit `left`/`right` on top of `preset = "two-line"` clears `lines`.
+        let overridden = Config::parse_str(
+            "[layout]\npreset = \"two-line\"\nleft = [\"dir\", \"git\"]\n",
+            None,
+        )
+        .unwrap();
+        assert_eq!(overridden.layout.preset, LayoutPreset::TwoLine);
+        assert_eq!(overridden.layout.left, vec![SegmentId::Dir, SegmentId::Git]);
+        assert!(overridden.layout.right.is_empty());
+        assert!(overridden.layout.lines.is_empty());
+
+        // Unknown preset name is rejected.
+        let bad = Config::parse_str("[layout]\npreset = \"three-line\"\n", None).unwrap_err();
+        assert!(bad.to_string().contains("three-line"), "{bad}");
+    }
+
+    #[test]
+    fn apply_value_switches_between_layout_presets_cleanly() {
+        let mut cfg = Config::default();
+        assert_eq!(cfg.layout.preset, LayoutPreset::Split);
+        assert!(cfg.layout.lines.is_empty());
+
+        cfg.apply_value(&override_table("[layout]\npreset = \"two-line\""))
+            .unwrap();
+        assert_eq!(cfg.layout.preset, LayoutPreset::TwoLine);
+        assert!(cfg.layout.left.is_empty());
+        assert!(cfg.layout.right.is_empty());
+        assert_eq!(cfg.layout.lines.len(), 2);
+
+        cfg.apply_value(&override_table("[layout]\npreset = \"split\""))
+            .unwrap();
+        assert_eq!(cfg.layout, LayoutConfig::default());
+    }
+
+    #[test]
+    fn sibling_layout_toml_overrides_config_works_alone_and_reports_errors() {
+        let tmp = tempfile::tempdir().unwrap();
+        let cfg_path = tmp.path().join("config.toml");
+        let layout_path = tmp.path().join("layout.toml");
+
+        // 1. Sibling `layout.toml` alone (when `config.toml` does not exist).
+        std::fs::write(&layout_path, "preset = \"two-line\"\n").unwrap();
+        let (cfg, src) = Config::load_from(Some(&cfg_path)).unwrap();
+        assert_eq!(src, ConfigSource::File(layout_path.clone()));
+        assert_eq!(cfg.layout.preset, LayoutPreset::TwoLine);
+        assert_eq!(cfg.layout.lines.len(), 2);
+
+        // 2. Sibling `layout.toml` overrides `[layout]` in `config.toml`, while
+        //    preserving other settings in `config.toml`.
+        std::fs::write(
+            &cfg_path,
+            "theme = \"nord\"\n[layout]\nleft = [\"dir\"]\nright = []\n",
+        )
+        .unwrap();
+        std::fs::write(
+            &layout_path,
+            "[[lines]]\nleft = [\"model\"]\nright = [\"quota\"]\n",
+        )
+        .unwrap();
+        let (mut cfg, src) = Config::load_from(Some(&cfg_path)).unwrap();
+        assert_eq!(src, ConfigSource::File(cfg_path.clone()));
+        assert_eq!(cfg.theme, ThemePreset::Nord);
+        assert_eq!(
+            cfg.layout,
+            LayoutConfig {
+                lines: vec![LayoutLine {
+                    left: vec![SegmentId::Model],
+                    right: vec![SegmentId::Quota],
+                }],
+                ..LayoutConfig::default()
+            }
+        );
+
+        // 3. `apply_value` applied afterwards still wins over `layout.toml`.
+        cfg.apply_value(&override_table(
+            "[layout]\nlines = []\nleft = [\"git\"]\nright = [\"context\"]\n",
+        ))
+        .unwrap();
+        assert!(cfg.layout.lines.is_empty());
+        assert_eq!(cfg.layout.left, vec![SegmentId::Git]);
+        assert_eq!(cfg.layout.right, vec![SegmentId::Context]);
+
+        // 4. Malformed `layout.toml` reports `layout.toml`'s path.
+        std::fs::write(&layout_path, "preset = [broken\n").unwrap();
+        let err = Config::load_from(Some(&cfg_path)).unwrap_err();
+        assert!(
+            matches!(err, ConfigError::Parse { ref path, .. } if path == &layout_path),
+            "expected Parse naming layout.toml, got {err:?}"
+        );
+
+        // 5. Oversized `layout.toml` reports `layout.toml`'s path.
+        let oversize = "#".repeat((MAX_CONFIG_BYTES as usize) + 16);
+        std::fs::write(&layout_path, oversize).unwrap();
+        let err = Config::load_from(Some(&cfg_path)).unwrap_err();
+        assert!(
+            matches!(err, ConfigError::Invalid { path: Some(ref p), .. } if p == &layout_path),
+            "expected Invalid naming layout.toml, got {err:?}"
+        );
+    }
+
+    #[test]
+    fn apply_value_preset_and_side_overrides_clear_stale_layout_fields() {
+        // 1. Custom `[layout] left = ["dir"]` + `apply_value(preset = "two-line")`
+        //    -> clean `TwoLine` preset.
+        let mut cfg = Config::parse_str("[layout]\nleft = [\"dir\"]\n", None).unwrap();
+        cfg.apply_value(&override_table("[layout]\npreset = \"two-line\""))
+            .unwrap();
+        assert_eq!(cfg.layout, LayoutConfig::from_preset(LayoutPreset::TwoLine));
+
+        // 2. Custom `[[layout.lines]]` + `apply_value(preset = "split")`
+        //    -> clean `Split` preset.
+        let mut cfg = Config::parse_str(
+            "[[layout.lines]]\nleft = [\"model\"]\nright = [\"quota\"]\n",
+            None,
+        )
+        .unwrap();
+        cfg.apply_value(&override_table("[layout]\npreset = \"split\""))
+            .unwrap();
+        assert_eq!(cfg.layout, LayoutConfig::from_preset(LayoutPreset::Split));
+
+        // 3. Custom `[[layout.lines]]` + `apply_value(left = ["dir"])`
+        //    -> switches to single-line mode (`lines` empty, `left = [Dir]`).
+        let mut cfg = Config::parse_str(
+            "[[layout.lines]]\nleft = [\"model\"]\nright = [\"quota\"]\n",
+            None,
+        )
+        .unwrap();
+        cfg.apply_value(&override_table("[layout]\nleft = [\"dir\"]"))
+            .unwrap();
+        assert!(cfg.layout.lines.is_empty());
+        assert_eq!(cfg.layout.left, vec![SegmentId::Dir]);
+    }
+
+    #[test]
+    fn layout_config_serde_round_trip_is_lossless_with_explicit_sides_and_default_lines() {
+        let mut cfg = LayoutConfig::from_preset(LayoutPreset::TwoLine);
+        cfg.left = vec![SegmentId::Dir];
+        let val = toml::Value::try_from(&cfg).unwrap();
+        let round_tripped: LayoutConfig = val.try_into().unwrap();
+        assert_eq!(round_tripped, cfg);
+    }
+
+    #[test]
+    fn partial_layout_inherits_omitted_side_and_allows_empty_right() {
+        let partial = Config::parse_str("[layout]\nleft = [\"dir\"]\n", None).unwrap();
+        assert_eq!(partial.layout.left, vec![SegmentId::Dir]);
+        assert_eq!(partial.layout.right, LayoutConfig::default().right);
+
+        let left_only =
+            Config::parse_str("[layout]\nleft = [\"dir\"]\nright = []\n", None).unwrap();
+        assert_eq!(left_only.layout.left, vec![SegmentId::Dir]);
+        assert!(left_only.layout.right.is_empty());
+    }
+
+    #[test]
+    fn sibling_layout_path_is_case_insensitive_and_avoids_self_reload() {
+        let tmp = tempfile::tempdir().unwrap();
+        assert_eq!(sibling_layout_path(&tmp.path().join("layout.toml")), None);
+        assert_eq!(sibling_layout_path(&tmp.path().join("Layout.toml")), None);
+        assert_eq!(
+            sibling_layout_path(&tmp.path().join("config.toml")),
+            Some(tmp.path().join("layout.toml"))
+        );
+
+        // Loading a file explicitly named `layout.toml` as a full Config must
+        // not re-read it as a `LayoutConfig`.
+        let layout_as_cfg = tmp.path().join("layout.toml");
+        std::fs::write(&layout_as_cfg, "theme = \"nord\"\n").unwrap();
+        let (cfg, src) = Config::load_from(Some(&layout_as_cfg)).unwrap();
+        assert_eq!(src, ConfigSource::File(layout_as_cfg));
+        assert_eq!(cfg.theme, ThemePreset::Nord);
+        assert_eq!(cfg.layout, LayoutConfig::default());
     }
 }

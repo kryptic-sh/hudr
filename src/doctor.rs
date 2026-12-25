@@ -67,7 +67,22 @@ pub fn run_doctor_with(paths: &DoctorPaths, out: &mut impl Write) -> io::Result<
     // 1. Config
     let (cfg, config_ok) = match Config::load_from(paths.hudr_config.as_deref()) {
         Ok((cfg, ConfigSource::File(p))) => {
-            writeln!(out, "config: {} (found, valid)", p.display())?;
+            if paths.hudr_config.as_deref() == Some(p.as_path()) {
+                writeln!(out, "config: {} (found, valid)", p.display())?;
+                if let Some(layout_path) = crate::config::sibling_layout_path(&p)
+                    && layout_path.exists()
+                {
+                    writeln!(out, "layout: {} (found, active)", layout_path.display())?;
+                }
+            } else {
+                let label = paths
+                    .hudr_config
+                    .as_deref()
+                    .map(|cfg_path| cfg_path.display().to_string())
+                    .unwrap_or_else(|| "<unresolved>".to_string());
+                writeln!(out, "config: {label} (not found, using defaults)")?;
+                writeln!(out, "layout: {} (found, active)", p.display())?;
+            }
             (cfg, true)
         }
         Ok((cfg, ConfigSource::Defaults)) => {
@@ -80,7 +95,15 @@ pub fn run_doctor_with(paths: &DoctorPaths, out: &mut impl Write) -> io::Result<
             (cfg, true)
         }
         Err(err) => {
-            writeln!(out, "config: ERROR: {err}")?;
+            let sibling = paths
+                .hudr_config
+                .as_deref()
+                .and_then(crate::config::sibling_layout_path);
+            if sibling.is_some() && err.path() == sibling.as_deref() {
+                writeln!(out, "layout: ERROR: {err}")?;
+            } else {
+                writeln!(out, "config: ERROR: {err}")?;
+            }
             (Config::default(), false)
         }
     };
@@ -392,5 +415,75 @@ mod tests {
         let text = String::from_utf8(out).unwrap();
         assert!(text.contains("config: ERROR:"));
         assert!(text.contains("codex:") && text.contains("error:"));
+    }
+
+    #[test]
+    fn doctor_reports_config_and_sibling_layout_states() {
+        let tmp = tempfile::tempdir().unwrap();
+        let cfg_path = tmp.path().join("config.toml");
+        let layout_path = tmp.path().join("layout.toml");
+
+        let run = || {
+            let paths = DoctorPaths {
+                hudr_config: Some(cfg_path.clone()),
+                cwd: Some(tmp.path().to_path_buf()),
+                ..DoctorPaths::default()
+            };
+            let mut out = Vec::new();
+            let ok = run_doctor_with(&paths, &mut out).unwrap();
+            (ok, String::from_utf8(out).unwrap())
+        };
+
+        // 1. `config.toml` only: no `layout:` line.
+        fs::write(&cfg_path, "theme = \"nord\"\n").unwrap();
+        let (ok, text) = run();
+        assert!(ok, "{text}");
+        assert!(text.contains(&format!("config: {} (found, valid)", cfg_path.display())));
+        assert!(!text.contains("layout:"), "{text}");
+
+        // 2. `config.toml` + sibling `layout.toml`: both lines present.
+        fs::write(&layout_path, "preset = \"two-line\"\n").unwrap();
+        let (ok, text) = run();
+        assert!(ok, "{text}");
+        assert!(text.contains(&format!("config: {} (found, valid)", cfg_path.display())));
+        assert!(text.contains(&format!(
+            "layout: {} (found, active)",
+            layout_path.display()
+        )));
+
+        // 3. Sibling `layout.toml` alone without `config.toml`.
+        fs::remove_file(&cfg_path).unwrap();
+        let (ok, text) = run();
+        assert!(ok, "{text}");
+        assert!(text.contains(&format!(
+            "config: {} (not found, using defaults)",
+            cfg_path.display()
+        )));
+        assert!(text.contains(&format!(
+            "layout: {} (found, active)",
+            layout_path.display()
+        )));
+
+        // 4. Malformed sibling `layout.toml` alone: `layout: ERROR:` and `ok == false`.
+        fs::write(&layout_path, "preset = [broken\n").unwrap();
+        let (ok, text) = run();
+        assert!(!ok, "{text}");
+        assert!(text.contains("layout: ERROR:"), "{text}");
+        assert!(!text.contains("config: ERROR:"), "{text}");
+
+        // 5. Valid `config.toml` + malformed sibling `layout.toml`: `layout: ERROR:`.
+        fs::write(&cfg_path, "theme = \"nord\"\n").unwrap();
+        let (ok, text) = run();
+        assert!(!ok, "{text}");
+        assert!(text.contains("layout: ERROR:"), "{text}");
+        assert!(!text.contains("config: ERROR:"), "{text}");
+
+        // 6. Malformed `config.toml` + valid sibling `layout.toml`: `config: ERROR:`.
+        fs::write(&cfg_path, "theme = [broken\n").unwrap();
+        fs::write(&layout_path, "preset = \"two-line\"\n").unwrap();
+        let (ok, text) = run();
+        assert!(!ok, "{text}");
+        assert!(text.contains("config: ERROR:"), "{text}");
+        assert!(!text.contains("layout: ERROR:"), "{text}");
     }
 }

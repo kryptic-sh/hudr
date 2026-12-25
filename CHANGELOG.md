@@ -8,6 +8,38 @@ and this project adheres to
 
 ## [Unreleased]
 
+### Added
+
+- Built-in `[layout]` presets (`preset = "split"` and `preset = "two-line"`):
+  `"split"` (the default) is a single-line left/right split, and `"two-line"`
+  puts workspace, telemetry, and context on line 1 and model, effort, and quota
+  on line 2. Library: `config::LayoutPreset` and `LayoutConfig::from_preset`.
+- Multi-line status bars via `[[layout.lines]]` (`left` and `right` per row).
+  When non-empty, each row renders on its own line in order (or wraps per row in
+  `mode = "wrap"`), empty rows are skipped, and `hudr codex sync` / `print`
+  collects segments across every configured row. Library: `config::LayoutLine`
+  and `LayoutConfig::all_segments`.
+- Sibling `layout.toml` auto-loading: `Config::load_from` automatically loads a
+  `layout.toml` beside `config.toml` (replacing the whole `[layout]` table from
+  `config.toml`, or layering over defaults when `config.toml` does not exist).
+  `hudr doctor` notes when an active sibling `layout.toml` is found.
+
+### Changed
+
+- The default `[layout]` now splits segments across `left` (`model`, `effort`,
+  `dir`, `git`, `subagents`, `background`, `tasks`) and `right` (`tokens_in`,
+  `tokens_out`, `context`, `quota`), anchoring `model` at column 0 and aligning
+  telemetry and quota to the right edge. Omitting `left` or `right` under
+  `[layout]` inherits that side from the active `preset` (set `right = []` for a
+  left-only bar).
+- `layout.mode = "truncate"` now narrows and drops segments jointly across
+  `left` and `right` by priority (highest priority number first, tie-breaking
+  rightmost first) instead of fitting `right` first, so low-priority segments on
+  `right` no longer starve high-priority segments on `left`.
+- **Breaking (library API):** `config::LayoutConfig` gains the `preset` and
+  `lines` fields, so code that builds a `LayoutConfig` or destructures every
+  field of one must be updated.
+
 ## [0.6.0] - 2026-12-23
 
 ### Added

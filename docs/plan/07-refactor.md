@@ -124,7 +124,6 @@ today.
      `Option<DocumentMut>`.
    - `DetachedStyle` and `DetachedMode` are one enum twice: keep `DetachedMode`
      with serde.
-   - `drop_to_fit` takes `allow_empty`, false at every call: delete it.
    - `HudState`'s `subagents_running`, `subagents_total` and
      `subagents_reported`: `subagents: Option<SubagentCounts>`.
 6. **Owned value where a borrow does.** `simple_segment` takes `value: String`
@@ -259,8 +258,8 @@ Each comes with a test where behaviour can change. None adds a dependency.
 19. **All Codex API changes:** `CodexError`'s `source`, the `apply_to_document`
     error, `check_document`, `SyncMode`, `load_codex_document` and the `_` arm
     (items 2 to 5). `Breaking`.
-20. **`DetachedMode` with `drop_to_fit`.** `Breaking` for `DetachedStyle`. The
-    TOML spellings `sha`, `tag_or_sha` and `hide` must not change.
+20. **`DetachedMode`.** `Breaking` for `DetachedStyle`. The TOML spellings
+    `sha`, `tag_or_sha` and `hide` must not change.
 21. `SubagentCounts`. `Breaking`. The reported-zero tests must still pass.
 22. Item 6 alone: `&str` in `simple_segment`, with its benchmark. Output does
     not change.
