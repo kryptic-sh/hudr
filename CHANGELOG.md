@@ -8,6 +8,8 @@ and this project adheres to
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-26
+
 ### Added
 
 - Built-in `[layout]` presets (`preset = "split"` and `preset = "two-line"`):
@@ -422,7 +424,8 @@ and this project adheres to
   tag-gated publish pipeline in `.github/workflows/ci.yml`, and installation and
   harness setup docs in `README.md`.
 
-[Unreleased]: https://github.com/kryptic-sh/hudr/compare/v0.6.0...HEAD
+[Unreleased]: https://github.com/kryptic-sh/hudr/compare/v0.7.0...HEAD
+[0.7.0]: https://github.com/kryptic-sh/hudr/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/kryptic-sh/hudr/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/kryptic-sh/hudr/compare/v0.4.3...v0.5.0
 [0.4.3]: https://github.com/kryptic-sh/hudr/compare/v0.4.2...v0.4.3
