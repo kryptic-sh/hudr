@@ -143,10 +143,12 @@ jobs:
           test -s "$man_dir/hudr.1"
           test -s "$man_dir/hudr-codex-sync.1"
           printf '{}' | cargo run --locked -q -- > /dev/null
-      # Run the suite with a sentinel home, which a test that forgot to point
-      # hudr at directories of its own would write into, and look for anything
-      # new under the real user directories too. It is a second run of the
-      # suite because the one in `rust-checks` shares its environment with the
+      # Run the suite with a sentinel home, and look for anything new under the
+      # real user directories too. `hudr_cmd` in tests/cli_smoke.rs gives hudr a
+      # home of its own, so what this still catches is a test that calls the
+      # library in its own process, or that starts hudr without that helper,
+      # and writes to the user's directories. It is a second run of the suite
+      # because the one in `rust-checks` shares its environment with the
       # toolchain, the cache and the other tools, which write to the home
       # directory themselves.
       - &leak-guard

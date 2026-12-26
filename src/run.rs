@@ -176,12 +176,14 @@ fn read_stdin(stdin: impl Read) -> io::Result<Vec<u8>> {
 mod tests {
     use super::*;
 
-    /// Render args with plain output and the config at `config`.
+    /// Render args with plain output, the config at `config` and a width of
+    /// their own, so that `$COLUMNS` is not read.
     fn plain_args(config: std::path::PathBuf) -> cli::RenderArgs {
         cli::RenderArgs {
             config: Some(config),
             color: Some(cli::ColorArg::Never),
             icons: Some(cli::IconsArg::Ascii),
+            width: Some(80),
             ..cli::RenderArgs::default()
         }
     }

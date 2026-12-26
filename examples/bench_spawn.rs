@@ -267,7 +267,28 @@ fn check_gate(hudr_p50: f64, delta_p50: f64) {
     println!("PASS: cold-process latency within gate.");
 }
 
+/// Runs the benchmark again without the variables that would take hudr's log
+/// out of the home that `run_once` gives it, where the caller has any set.
+/// `run_once` does not drop them itself, since that would add to its time.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "a process cannot safely change its own environment"
+)]
+fn rerun_without_log_vars() {
+    const LOG_VARS: [&str; 2] = ["HUDR_LOG", "XDG_STATE_HOME"];
+    if LOG_VARS.iter().all(|k| std::env::var_os(k).is_none()) {
+        return;
+    }
+    let mut command = Command::new(std::env::current_exe().unwrap());
+    for key in LOG_VARS {
+        command.env_remove(key);
+    }
+    let status = command.status().unwrap();
+    std::process::exit(status.code().unwrap_or(1));
+}
+
 fn main() {
+    rerun_without_log_vars();
     let fixtures = setup_fixtures();
 
     let mut legacy_script = if has_sh_and_jq() {

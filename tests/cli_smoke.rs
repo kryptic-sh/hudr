@@ -1,21 +1,108 @@
 #![cfg(feature = "cli")]
 
 use std::collections::BTreeSet;
-use std::io::Write;
+use std::ffi::OsStr;
+use std::io::{
+    self,
+    Write,
+};
+use std::path::Path;
 use std::process::{
     Command,
+    Output,
     Stdio,
 };
 
 use clap::CommandFactory;
 use hudr::cli::Cli;
+use tempfile::TempDir;
 
+/// A command line of the compiled hudr, which cannot reach the developer's own
+/// files. It has no `spawn`: its home is removed with it, so it has to wait for
+/// the process to end.
+struct HudrCommand {
+    command: Command,
+    home: TempDir,
+}
+
+/// hudr with an empty home directory of its own and none of the developer's
+/// variables: those that name a config or a log, and those that change the
+/// output, such as `NO_COLOR` and `COLUMNS`. The exception is `SystemRoot`,
+/// which Windows needs to run a program.
 #[expect(
     clippy::disallowed_methods,
     reason = "integration test spawns the compiled hudr binary"
 )]
-fn hudr_cmd() -> Command {
-    Command::new(env!("CARGO_BIN_EXE_hudr"))
+fn hudr_cmd() -> HudrCommand {
+    let home = tempfile::tempdir().unwrap();
+    let mut command = Command::new(env!("CARGO_BIN_EXE_hudr"));
+    command
+        .env_clear()
+        .envs(std::env::var_os("SystemRoot").map(|root| ("SystemRoot", root)))
+        // Set, not only cleared: without them hudr asks the OS for the
+        // account's home directory.
+        .env("HOME", home.path())
+        .env("USERPROFILE", home.path());
+    HudrCommand { command, home }
+}
+
+impl HudrCommand {
+    fn arg(mut self, arg: impl AsRef<OsStr>) -> Self {
+        self.command.arg(arg);
+        self
+    }
+
+    fn args(mut self, args: impl IntoIterator<Item: AsRef<OsStr>>) -> Self {
+        self.command.args(args);
+        self
+    }
+
+    fn env(mut self, key: &str, value: impl AsRef<OsStr>) -> Self {
+        self.command.env(key, value);
+        self
+    }
+
+    /// Run it to its end with nothing on stdin.
+    fn output(mut self) -> io::Result<Output> {
+        self.command.output()
+    }
+
+    /// Run it to its end with `stdin` piped in, as a harness does.
+    fn output_with_stdin(mut self, stdin: &[u8]) -> io::Result<Output> {
+        let mut child = self
+            .command
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()?;
+        child.stdin.as_mut().unwrap().write_all(stdin)?;
+        child.wait_with_output()
+    }
+}
+
+#[test]
+fn hudr_cmd_looks_for_every_file_in_a_home_of_its_own_that_is_then_removed() {
+    let hudr = hudr_cmd();
+    let home = hudr.home.path().to_path_buf();
+    let out = hudr.arg("doctor").output().unwrap();
+    assert!(out.status.success());
+    let report = String::from_utf8(out.stdout).unwrap();
+    for file in [
+        "config",
+        "antigravity (settings)",
+        "antigravity (shared-settings)",
+        "claude",
+        "codex",
+        "hrdr",
+        "log",
+    ] {
+        let path = report
+            .lines()
+            .find_map(|line| line.trim_start().strip_prefix(file)?.strip_prefix(": "))
+            .unwrap_or_else(|| panic!("no {file:?} in {report}"));
+        assert!(Path::new(path).starts_with(&home), "{file}: {path}");
+    }
+    assert!(!home.exists());
 }
 
 #[test]
@@ -154,15 +241,7 @@ fn piped_json_exits_zero_for_zero_arg_and_flag_paths() {
         &["--config", cfg_str, "--color", "never"][..],
         &["--config", cfg_str, "--width", "80", "--color", "never"][..],
     ] {
-        let mut child = hudr_cmd()
-            .args(args)
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()
-            .unwrap();
-        child.stdin.as_mut().unwrap().write_all(b"{}").unwrap();
-        let out = child.wait_with_output().unwrap();
+        let out = hudr_cmd().args(args).output_with_stdin(b"{}").unwrap();
         assert!(
             out.status.success(),
             "args {args:?} failed: {}",
@@ -172,15 +251,10 @@ fn piped_json_exits_zero_for_zero_arg_and_flag_paths() {
     }
 
     let payload = br#"{"product":"antigravity","workspace":{"current_dir":"/tmp/hudr"},"model":{"display_name":"Gemini 4 Neon (High)","effort":"high"},"context_window":{"total_input_tokens":12400,"total_output_tokens":900,"context_window_size":1048576,"used_percentage":10.0,"current_usage":{"input_tokens":104858}}}"#;
-    let mut child = hudr_cmd()
+    let out = hudr_cmd()
         .args(["--config", cfg_str, "--color", "never", "--icons", "ascii"])
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
+        .output_with_stdin(payload)
         .unwrap();
-    child.stdin.as_mut().unwrap().write_all(payload).unwrap();
-    let out = child.wait_with_output().unwrap();
     assert!(
         out.status.success(),
         "stderr: {}",
@@ -197,26 +271,17 @@ fn piped_json_exits_zero_for_zero_arg_and_flag_paths() {
 
 /// Render `payload` with the config `hudr.toml` beside `log` (none unless a
 /// test writes one), plain output, `extra_args`, and the log at `log`.
-fn render_logging_to(
-    log: &std::path::Path,
-    payload: &[u8],
-    extra_args: &[&str],
-) -> std::process::Output {
+fn render_logging_to(log: &Path, payload: &[u8], extra_args: &[&str]) -> Output {
     let cfg_path = log.with_file_name("hudr.toml");
-    let mut child = hudr_cmd()
+    hudr_cmd()
         .args(["--config", cfg_path.to_str().unwrap()])
         .args(["--color", "never", "--icons", "ascii"])
         .args(extra_args)
         // Also the config when a rejected command line falls back to defaults.
         .env("HUDR_CONFIG", &cfg_path)
         .env("HUDR_LOG", log)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .unwrap();
-    child.stdin.as_mut().unwrap().write_all(payload).unwrap();
-    child.wait_with_output().unwrap()
+        .output_with_stdin(payload)
+        .unwrap()
 }
 
 #[test]
@@ -304,7 +369,6 @@ fn a_bad_command_line_that_is_not_a_render_still_fails_loudly() {
         let out = hudr_cmd()
             .args(args)
             .env("HUDR_LOG", &log)
-            .stdin(Stdio::null())
             .output()
             .unwrap();
         assert!(!out.status.success(), "{args:?} succeeded");
@@ -342,20 +406,15 @@ fn effort_is_not_read_from_harness_config_files() {
         &br#"{"session_id":"s-1","model":{"display_name":"Opus 5.5"}}"#[..],
         &br#"{"thread_id":"t-1","model":"gpt-5.6-sol"}"#[..],
     ] {
-        let mut child = hudr_cmd()
+        let out = hudr_cmd()
             .args(["--config", cfg_path.to_str().unwrap()])
             .args(["--color", "never", "--icons", "ascii"])
             .env("HOME", &home)
             .env("USERPROFILE", &home)
             .env("CLAUDE_CONFIG_DIR", &claude_dir)
             .env("CODEX_HOME", &codex_dir)
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()
+            .output_with_stdin(payload)
             .unwrap();
-        child.stdin.as_mut().unwrap().write_all(payload).unwrap();
-        let out = child.wait_with_output().unwrap();
         assert!(
             out.status.success(),
             "stderr: {}",
@@ -368,7 +427,7 @@ fn effort_is_not_read_from_harness_config_files() {
 }
 
 /// A home whose Codex config has a comment and a status line hudr did not write.
-fn sandbox_with_codex_config() -> tempfile::TempDir {
+fn sandbox_with_codex_config() -> TempDir {
     let sandbox = tempfile::tempdir().unwrap();
     let codex_dir = sandbox.path().join("home").join(".codex");
     std::fs::create_dir_all(&codex_dir).unwrap();
@@ -381,23 +440,20 @@ fn sandbox_with_codex_config() -> tempfile::TempDir {
     sandbox
 }
 
-/// hudr with every directory it reads or writes inside `sandbox`.
-fn sandbox_cmd(sandbox: &std::path::Path) -> Command {
+/// hudr with every directory it reads or writes inside `sandbox`, which
+/// outlives the command.
+fn sandbox_cmd(sandbox: &Path) -> HudrCommand {
     let home = sandbox.join("home");
-    let mut cmd = hudr_cmd();
-    cmd.env("HOME", &home)
+    hudr_cmd()
+        .env("HOME", &home)
         .env("USERPROFILE", &home)
         .env("XDG_CONFIG_HOME", sandbox.join("xdg"))
         .env("XDG_STATE_HOME", sandbox.join("state"))
-        .env_remove("HUDR_LOG")
         .env("CODEX_HOME", home.join(".codex"))
-        .env_remove("HUDR_CONFIG")
-        .env_remove("CLAUDE_CONFIG_DIR");
-    cmd
 }
 
 /// The log file of a `sandbox_cmd` in `sandbox`.
-fn sandbox_log(sandbox: &std::path::Path) -> std::path::PathBuf {
+fn sandbox_log(sandbox: &Path) -> std::path::PathBuf {
     sandbox.join("state").join("hudr").join("hudr.log")
 }
 
@@ -509,29 +565,14 @@ fn claude_payload(mut dirs: serde_json::Value) -> String {
 
 /// Render `payload` in plain text with hudr's files in `sandbox` and Claude
 /// Code's user settings in `claude_dir`, checking that stderr stays empty.
-fn render_with_claude_settings(
-    sandbox: &std::path::Path,
-    claude_dir: &std::path::Path,
-    payload: &str,
-) -> String {
-    let mut child = hudr_cmd()
+fn render_with_claude_settings(sandbox: &Path, claude_dir: &Path, payload: &str) -> String {
+    let out = hudr_cmd()
         .args(["--color", "never", "--icons", "ascii", "--width", "200"])
         .env("HUDR_CONFIG", sandbox.join("hudr.toml"))
         .env("HUDR_LOG", sandbox.join("hudr.log"))
         .env("CLAUDE_CONFIG_DIR", claude_dir)
-        .env_remove("CLAUDE_CODE_AUTO_COMPACT_WINDOW")
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
+        .output_with_stdin(payload.as_bytes())
         .unwrap();
-    child
-        .stdin
-        .as_mut()
-        .unwrap()
-        .write_all(payload.as_bytes())
-        .unwrap();
-    let out = child.wait_with_output().unwrap();
     assert!(out.status.success());
     assert_eq!(String::from_utf8_lossy(&out.stderr), "");
     String::from_utf8(out.stdout).unwrap()
