@@ -32,6 +32,18 @@ and this project adheres to
   shows the Git branch, and under Claude Code it uses the project's
   `autoCompactWindow` and `autoCompactEnabled` settings. Both were looked up at
   the stripped path, which does not exist.
+- `hudr codex sync` no longer makes a private Codex `config.toml` readable by
+  other local users, on Linux and macOS, while it rewrites the file. It wrote
+  the new content to a temporary file with default permissions and restricted it
+  only afterwards. The temporary file is now private from the start and gets
+  your config's permissions before any content. If those cannot be set, sync
+  fails and leaves your config as it was; it used to ignore that. On Linux and
+  macOS, a `config.toml` that sync creates now gets mode `600`.
+- `hudr codex sync` keeps the group of `config.toml` on Linux and macOS. The
+  file moved to the group that new files get there, which then got the access
+  meant for the other one. If you are not in the file's group, sync cannot keep
+  it, and the new group gets only the access that both the old group and
+  everyone else had (`640` becomes `600`, `644` stays).
 
 ## [0.7.1] - 2026-12-26
 

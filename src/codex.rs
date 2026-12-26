@@ -439,6 +439,57 @@ args = ["blender-mcp"]
         assert!(updated.contains("\"estimated-thread-cost\""));
     }
 
+    #[cfg(unix)]
+    #[test]
+    fn sync_keeps_the_mode_of_an_existing_config() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let tmp = tempfile::tempdir().unwrap();
+        for mode in [0o600, 0o640, 0o644, 0o400] {
+            let target = tmp.path().join(format!("{mode:o}.toml"));
+            fs::write(&target, "model = \"gpt\"\n").unwrap();
+            fs::set_permissions(&target, fs::Permissions::from_mode(mode)).unwrap();
+
+            let outcome =
+                sync_codex_config(&Config::default(), &target, false, false, &mut Vec::new())
+                    .unwrap();
+
+            assert_eq!(outcome, SyncOutcome::Updated(target.clone()));
+            let synced = fs::metadata(&target).unwrap().permissions().mode() & 0o777;
+            assert_eq!(synced, mode, "{synced:o} instead of {mode:o}");
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn sync_creates_a_missing_config_for_its_owner_alone() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let tmp = tempfile::tempdir().unwrap();
+        let target = tmp.path().join("config.toml");
+        sync_codex_config(&Config::default(), &target, false, false, &mut Vec::new()).unwrap();
+        let mode = fs::metadata(&target).unwrap().permissions().mode();
+        assert_eq!(mode & 0o077, 0, "open to others: {mode:o}");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn sync_updates_a_read_only_config_and_keeps_it_read_only() {
+        let tmp = tempfile::tempdir().unwrap();
+        let target = tmp.path().join("config.toml");
+        fs::write(&target, "model = \"gpt\"\n").unwrap();
+        let mut perms = fs::metadata(&target).unwrap().permissions();
+        perms.set_readonly(true);
+        fs::set_permissions(&target, perms).unwrap();
+
+        sync_codex_config(&Config::default(), &target, false, false, &mut Vec::new()).unwrap();
+
+        assert!(fs::read_to_string(&target).unwrap().contains("[tui]"));
+        assert!(fs::metadata(&target).unwrap().permissions().readonly());
+        let left: Vec<_> = fs::read_dir(tmp.path()).unwrap().collect();
+        assert_eq!(left.len(), 1, "a temporary file was left behind: {left:?}");
+    }
+
     #[test]
     fn print_flags_and_dry_run_do_not_touch_disk() {
         let cfg = Config::default();

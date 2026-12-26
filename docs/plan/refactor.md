@@ -139,8 +139,6 @@ today.
    (`git grep -nE '^ {8}(model|effort|session|sb|vim|label)\.to_string\(\),$' -- src/segments.rs`).
    This helps the startup budget: some are made before `enabled` is checked.
 7. **Discarded failures:**
-   - `atomic_write_file` drops a failed `set_permissions`, which leaves the file
-     with other permissions: return it.
    - `run_preview` skips a built-in payload that does not parse: `expect` it.
    - `format_toml_snippet` drops `apply_to_document`'s result without saying why
      it cannot fail.
@@ -260,8 +258,7 @@ Each comes with a test where behaviour can change. None adds a dependency.
 21. `SubagentCounts`. `Breaking`. The reported-zero tests must still pass.
 22. Item 6 alone: `&str` in `simple_segment`, with its benchmark. Output does
     not change.
-23. Item 7, which changes behaviour: a `Fixed` entry, and a test for the
-    permissions error if one can be provoked.
+23. Item 7.
 24. Item 8: the missing docs.
 25. Set `exclude` in `Cargo.toml` to `/AGENTS.md`, `/docs/`, `/.github/`,
     `/scripts/` and `/pkg/`, beside the `.cargo/` and `.git-blame-ignore-revs`
