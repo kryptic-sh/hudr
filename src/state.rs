@@ -244,41 +244,14 @@ fn derive_state(
         .harness_override
         .unwrap_or_else(|| detect_harness(raw));
 
-    let sent_project_dir = raw
-        .workspace
-        .as_ref()
-        .and_then(|w| w.project_dir.as_deref());
-    // The lookups below take the raw values: sanitizing can change a path.
-    let (raw_cwd, cwd) = first_non_empty_with_raw([
-        raw.workspace
-            .as_ref()
-            .and_then(|w| w.current_dir.as_deref()),
-        raw.cwd.as_deref(),
-        raw.dir.as_deref(),
-        sent_project_dir,
-    ])
-    .unzip();
-    let (raw_project_dir, project_dir) = first_non_empty_with_raw([sent_project_dir]).unzip();
-    let git_worktree = clean_opt(
-        raw.workspace
-            .as_ref()
-            .and_then(|w| w.git_worktree.as_deref()),
-    );
-
-    let mut branch = raw_cwd.and_then(|dir| git::resolve(Path::new(dir), options.git));
-    if branch.is_none()
-        && let Some(explicit) = clean_opt(raw.branch.as_deref())
-    {
-        branch = Some(GitInfo {
-            head: GitHead::Branch(explicit),
-            worktree: git_worktree.clone(),
-            state: None,
-        });
-    } else if let Some(ref mut info) = branch
-        && info.worktree.is_none()
-    {
-        info.worktree = git_worktree.clone();
-    }
+    let Directories {
+        raw_cwd,
+        cwd,
+        raw_project_dir,
+        project_dir,
+        git_worktree,
+    } = extract_directories(raw);
+    let branch = resolve_branch(raw, options, raw_cwd, git_worktree.as_deref());
 
     // Claude Code reads project settings from the directory it was started
     // in, which it reports as the project directory; without one, the
@@ -294,26 +267,7 @@ fn derive_state(
         raw.model.as_ref().and_then(RawModel::provider),
     ]);
 
-    let effort = first_non_empty([
-        raw.model.as_ref().and_then(RawModel::effort),
-        raw.effort.as_ref().and_then(RawEffort::level),
-        raw.effort_level.as_deref(),
-        raw.model_reasoning_effort.as_deref(),
-        raw.reasoning_effort.as_deref(),
-    ]);
-
-    let model_name = raw
-        .model
-        .as_ref()
-        .and_then(RawModel::clean_display_name)
-        .and_then(|m| {
-            let maybe_stripped = if options.strip_effort_suffix && effort.is_some() {
-                strip_effort_suffix(&m)
-            } else {
-                m.as_str()
-            };
-            clean_opt(Some(maybe_stripped))
-        });
+    let (model_name, effort) = extract_model_and_effort(raw, options);
 
     let quotas = extract_quotas(raw, now_unix);
     let (subagents_running, subagents_total) = extract_subagents(raw);
@@ -373,6 +327,100 @@ fn derive_state(
         ttft_secs,
         terminal_width,
     }
+}
+
+/// The payload's directories: `raw_*` as sent, the others cleaned for display.
+struct Directories<'a> {
+    raw_cwd: Option<&'a str>,
+    cwd: Option<String>,
+    raw_project_dir: Option<&'a str>,
+    project_dir: Option<String>,
+    git_worktree: Option<String>,
+}
+
+fn extract_directories(raw: &HudInput) -> Directories<'_> {
+    let sent_project_dir = raw
+        .workspace
+        .as_ref()
+        .and_then(|w| w.project_dir.as_deref());
+    // The Git and settings lookups take the raw values: sanitizing can change
+    // a path.
+    let (raw_cwd, cwd) = first_non_empty_with_raw([
+        raw.workspace
+            .as_ref()
+            .and_then(|w| w.current_dir.as_deref()),
+        raw.cwd.as_deref(),
+        raw.dir.as_deref(),
+        sent_project_dir,
+    ])
+    .unzip();
+    let (raw_project_dir, project_dir) = first_non_empty_with_raw([sent_project_dir]).unzip();
+    let git_worktree = clean_opt(
+        raw.workspace
+            .as_ref()
+            .and_then(|w| w.git_worktree.as_deref()),
+    );
+
+    Directories {
+        raw_cwd,
+        cwd,
+        raw_project_dir,
+        project_dir,
+        git_worktree,
+    }
+}
+
+/// The branch Git reports for `raw_cwd`, else the one the payload names.
+fn resolve_branch(
+    raw: &HudInput,
+    options: &IngestOptions,
+    raw_cwd: Option<&str>,
+    git_worktree: Option<&str>,
+) -> Option<GitInfo> {
+    let mut branch = raw_cwd.and_then(|dir| git::resolve(Path::new(dir), options.git));
+    if branch.is_none()
+        && let Some(explicit) = clean_opt(raw.branch.as_deref())
+    {
+        branch = Some(GitInfo {
+            head: GitHead::Branch(explicit),
+            worktree: git_worktree.map(str::to_string),
+            state: None,
+        });
+    } else if let Some(ref mut info) = branch
+        && info.worktree.is_none()
+    {
+        info.worktree = git_worktree.map(str::to_string);
+    }
+
+    branch
+}
+
+fn extract_model_and_effort(
+    raw: &HudInput,
+    options: &IngestOptions,
+) -> (Option<String>, Option<String>) {
+    let effort = first_non_empty([
+        raw.model.as_ref().and_then(RawModel::effort),
+        raw.effort.as_ref().and_then(RawEffort::level),
+        raw.effort_level.as_deref(),
+        raw.model_reasoning_effort.as_deref(),
+        raw.reasoning_effort.as_deref(),
+    ]);
+
+    let model_name = raw
+        .model
+        .as_ref()
+        .and_then(RawModel::clean_display_name)
+        .and_then(|m| {
+            let maybe_stripped = if options.strip_effort_suffix && effort.is_some() {
+                strip_effort_suffix(&m)
+            } else {
+                m.as_str()
+            };
+            clean_opt(Some(maybe_stripped))
+        });
+
+    (model_name, effort)
 }
 
 fn detect_harness(raw: &HudInput) -> HarnessKind {

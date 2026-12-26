@@ -36,7 +36,6 @@ split.
 
 | Function                                     | File              | Cut at                                                            | Slice |
 | -------------------------------------------- | ----------------- | ----------------------------------------------------------------- | ----- |
-| `derive_state`                               | `state.rs`        | directories, branch, model with effort, then the struct           | 9     |
 | `parse_payload`                              | `state/parse.rs`  | the pass that drops unreadable fields                             | 10    |
 | `extract_quotas`                             | `state/quota.rs`  | the `quota` map, the `rate_limits` windows                        | 10    |
 | `build_codex_status_line`                    | codex mapping     | one segment's items, the omitted list                             | 11    |
@@ -101,7 +100,7 @@ today.
    - `format_push_string`, 2: `dropped_fields_warning`, `build_git`
      (`git grep -n 'push_str(&format!' -- src`). `write!` drops a temporary
      `String`.
-   - `assigning_clones`, 2: `derive_state`, `merge_value`
+   - `assigning_clones`, 1: `merge_value`
      (`git grep -nE '^ *\*?[a-z_.]+ = [a-z_]+\.clone\(\);' -- src`).
    - `map_unwrap_or`, 3: `Config::parse_str`, `report_config` in `doctor.rs`,
      `build_context`.
@@ -212,7 +211,6 @@ unit.
    field that is picked.
    - `first_non_empty_with_raw` returns that value with its display text, so the
      choice is written once. `first_non_empty` is the same choice without it.
-   - Slice 9 has to keep both values together when it cuts the directories out.
 
 ### Cuts
 
@@ -220,7 +218,8 @@ Proof for each: the reviewer puts the pieces back and compares them with the old
 function; the named function's tests pass unchanged. Must not break: output
 bytes, and for slice 10 which fields are dropped and reported.
 
-9. `derive_state`.
+9. Done. `derive_state`. `Directories` holds the raw values with the display
+   text.
 10. `parse_payload`, `extract_quotas`.
 11. `build_codex_status_line`, `atomic_write_file`. The byte-for-byte Codex
     fixture test must pass.
