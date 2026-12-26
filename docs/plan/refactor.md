@@ -72,10 +72,6 @@ harness settings keys and the Codex item names are fixed from outside and stay.
 No new dependency is needed for any item here. Errors are written by hand, as
 today.
 
-6. **Owned value where a borrow does.** `simple_segment` takes `value: String`
-   and only formats it. Take `&str`, which removes 6 copies
-   (`git grep -nE '^ {8}(model|effort|session|sb|vim|label)\.to_string\(\),$' -- src/segments.rs`).
-   This helps the startup budget: some are made before `enabled` is checked.
 7. **Discarded failures:**
    - `run_preview` skips a built-in payload that does not parse: `expect` it.
    - `render_with`, `resolve_color` and `resolve_style` drop a colour or palette
@@ -198,8 +194,7 @@ Each comes with a test where behaviour can change. None adds a dependency.
     - `SubagentCounts` is in `state.rs`, with public `running` and `total` and
       no serde (for slice 30). A segment draws the counts as they are: a list
       never has more running than its total, but counts given as input can.
-22. Item 6 alone: `&str` in `simple_segment`, with its benchmark. Output does
-    not change.
+22. Done. `simple_segment` takes `&str`.
 23. Item 7.
 24. Item 8: the missing docs.
 25. Set `exclude` in `Cargo.toml` to `/AGENTS.md`, `/docs/`, `/.github/`,

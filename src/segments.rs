@@ -2,6 +2,7 @@
 
 mod quota;
 
+use std::borrow::Cow;
 use std::fmt::Write as _;
 use std::path::Path;
 
@@ -135,14 +136,14 @@ fn simple_segment(
     cfg: &CommonSegmentConfig,
     default_fg: Color,
     default_icon: &str,
-    value: String,
+    value: &str,
     palette: &Palette,
 ) -> Option<BuiltSegment> {
     if !cfg.enabled || value.is_empty() {
         return None;
     }
     let icon = cfg.icon.as_deref().unwrap_or(default_icon);
-    let text = clamp_opt_width(format_with_icon(icon, &value), cfg.max_width);
+    let text = clamp_opt_width(format_with_icon(icon, value), cfg.max_width);
     if text.is_empty() {
         return None;
     }
@@ -168,20 +169,18 @@ fn build_dir(
     }
     let cwd = state.cwd.as_deref()?;
     let label = match cfg.style {
-        DirStyle::Basename => dir_basename(cwd).to_string(),
-        DirStyle::Tilde => collapse_home(cwd),
+        DirStyle::Basename => Cow::Borrowed(dir_basename(cwd)),
+        DirStyle::Tilde => Cow::Owned(collapse_home(cwd)),
         DirStyle::ProjectRel => match state.project_dir.as_deref() {
             Some(proj) => match Path::new(cwd).strip_prefix(Path::new(proj)) {
-                Ok(rel) if !rel.as_os_str().is_empty() => {
-                    format!(
-                        "{}/{}",
-                        dir_basename(proj),
-                        rel.to_string_lossy().replace('\\', "/")
-                    )
-                }
-                _ => dir_basename(cwd).to_string(),
+                Ok(rel) if !rel.as_os_str().is_empty() => Cow::Owned(format!(
+                    "{}/{}",
+                    dir_basename(proj),
+                    rel.to_string_lossy().replace('\\', "/")
+                )),
+                _ => Cow::Borrowed(dir_basename(cwd)),
             },
-            None => dir_basename(cwd).to_string(),
+            None => Cow::Borrowed(dir_basename(cwd)),
         },
     };
     simple_segment(
@@ -189,7 +188,7 @@ fn build_dir(
         &cfg.common,
         palette.dir,
         icons.dir,
-        label,
+        &label,
         palette,
     )
 }
@@ -241,25 +240,26 @@ fn build_git(
     }
     let info = state.git.as_ref()?;
     let mut label = match &info.head {
-        GitHead::Branch(name) => name.clone(),
-        GitHead::Ref(name) => name.clone(),
+        GitHead::Branch(name) => Cow::Borrowed(name.as_str()),
+        GitHead::Ref(name) => Cow::Borrowed(name.as_str()),
         GitHead::Detached {
             short_sha: _,
             tag: Some(tag),
-        } => format!("@{tag}"),
+        } => Cow::Owned(format!("@{tag}")),
         GitHead::Detached {
             short_sha,
             tag: None,
-        } => format!("@{short_sha}"),
+        } => Cow::Owned(format!("@{short_sha}")),
     };
     if cfg.show_worktree
         && let Some(ref wt) = info.worktree
     {
-        let _ = write!(label, " ({wt})");
+        let _ = write!(label.to_mut(), " ({wt})");
     }
     if cfg.show_state
         && let Some(repo_state) = info.state
     {
+        let label = label.to_mut();
         label.push('|');
         label.push_str(repo_state.as_str());
     }
@@ -268,7 +268,7 @@ fn build_git(
         &cfg.common,
         palette.git,
         icons.git,
-        label,
+        &label,
         palette,
     )
 }
@@ -279,13 +279,17 @@ fn build_tokens_in(
     palette: &Palette,
     icons: &IconSet,
 ) -> Option<BuiltSegment> {
+    let cfg = &config.segments.tokens_in.common;
+    if !cfg.enabled {
+        return None;
+    }
     let n = state.tokens_in?;
     simple_segment(
         SegmentId::TokensIn,
-        &config.segments.tokens_in.common,
+        cfg,
         palette.tokens_in,
         icons.tokens_in,
-        fmt_tokens(n),
+        &fmt_tokens(n),
         palette,
     )
 }
@@ -296,13 +300,17 @@ fn build_tokens_out(
     palette: &Palette,
     icons: &IconSet,
 ) -> Option<BuiltSegment> {
+    let cfg = &config.segments.tokens_out.common;
+    if !cfg.enabled {
+        return None;
+    }
     let n = state.tokens_out?;
     simple_segment(
         SegmentId::TokensOut,
-        &config.segments.tokens_out.common,
+        cfg,
         palette.tokens_out,
         icons.tokens_out,
-        fmt_tokens(n),
+        &fmt_tokens(n),
         palette,
     )
 }
@@ -490,7 +498,7 @@ fn build_model(
         &cfg.common,
         palette.model,
         icons.model,
-        model.to_string(),
+        model,
         palette,
     )
 }
@@ -507,7 +515,7 @@ fn build_effort(
         &config.segments.effort.common,
         palette.effort,
         icons.effort,
-        effort.to_string(),
+        effort,
         palette,
     )
 }
@@ -535,7 +543,7 @@ fn build_subagents(
         &cfg.common,
         palette.subagents,
         icons.subagents,
-        label,
+        &label,
         palette,
     )
 }
@@ -546,15 +554,16 @@ fn build_background(
     palette: &Palette,
     icons: &IconSet,
 ) -> Option<BuiltSegment> {
-    if state.background_running == 0 {
+    let cfg = &config.segments.background.common;
+    if !cfg.enabled || state.background_running == 0 {
         return None;
     }
     simple_segment(
         SegmentId::Background,
-        &config.segments.background.common,
+        cfg,
         palette.background,
         icons.background,
-        state.background_running.to_string(),
+        &state.background_running.to_string(),
         palette,
     )
 }
@@ -565,15 +574,16 @@ fn build_tasks(
     palette: &Palette,
     icons: &IconSet,
 ) -> Option<BuiltSegment> {
-    if state.task_count == 0 {
+    let cfg = &config.segments.tasks.common;
+    if !cfg.enabled || state.task_count == 0 {
         return None;
     }
     simple_segment(
         SegmentId::Tasks,
-        &config.segments.tasks.common,
+        cfg,
         palette.tasks,
         icons.tasks,
-        state.task_count.to_string(),
+        &state.task_count.to_string(),
         palette,
     )
 }
@@ -623,7 +633,7 @@ fn build_session(
         &config.segments.session.common,
         palette.session,
         icons.session,
-        session.to_string(),
+        session,
         palette,
     )
 }
@@ -640,7 +650,7 @@ fn build_sandbox(
         &config.segments.sandbox.common,
         palette.sandbox,
         icons.sandbox,
-        sb.to_string(),
+        sb,
         palette,
     )
 }
@@ -657,7 +667,7 @@ fn build_vim(
         &config.segments.vim.common,
         palette.vim,
         icons.vim,
-        vim.to_string(),
+        vim,
         palette,
     )
 }
@@ -677,7 +687,7 @@ fn build_mode(
         &config.segments.mode.common,
         palette.mode,
         icons.mode,
-        label.to_string(),
+        label,
         palette,
     )
 }
@@ -688,8 +698,11 @@ fn build_ttft(
     palette: &Palette,
     icons: &IconSet,
 ) -> Option<BuiltSegment> {
-    let secs = state.ttft_secs?;
     let cfg = &config.segments.ttft.common;
+    if !cfg.enabled {
+        return None;
+    }
+    let secs = state.ttft_secs?;
     let icon = cfg.icon.as_deref().unwrap_or(icons.ttft);
     let value = if icon.is_empty() {
         format!("ttft {secs:.2}s")
@@ -701,7 +714,7 @@ fn build_ttft(
         cfg,
         palette.ttft,
         icons.ttft,
-        value,
+        &value,
         palette,
     )
 }
