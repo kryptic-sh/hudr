@@ -153,9 +153,10 @@ today.
      error and fall back. The fallback stays, since a render has nowhere to
      report it; say so. Only a `Config` changed after loading can reach it.
 8. **Public API docs.** 21 public types and functions have no `///` (fields and
-   variants not counted), in `config.rs`, `theme.rs` and `git.rs`. 23 public
-   functions returning `Result` have no `# Errors`. Counts come from a script
-   over the source; `cargo rustdoc --all-features --lib -- -W missing_docs` and
+   variants not counted), in `config.rs` and its modules, `theme.rs` and
+   `git.rs`. 23 public functions returning `Result` have no `# Errors`. Counts
+   come from a script over the source;
+   `cargo rustdoc --all-features --lib -- -W missing_docs` and
    `cargo clippy --all-features -- -W clippy::missing_errors_doc` list them.
 
 Nothing found: `unwrap`, `expect` or `panic!` in production code, `unsafe`,
@@ -189,16 +190,11 @@ unit.
    - `RawModel::clean_display_name` is in the parent, in its own `impl` block,
      so `wire` needs no code from its parent.
    - A test that checks a whole payload stays in the parent.
-3. **`config.rs`** into `segments`, `overrides`, `palette`.
-   - `segments`: the segment tables and patch forms, `DirStyle`, `QuotaGauge`,
-     `DetachedStyle` and its `From`. No `impl Config`.
-   - `overrides`: `ConfigOverrides`, and an `impl Config` block with
-     `apply_overrides` and `apply_value`; `merge_value` and `merge_mismatch`.
-   - `palette`: `PaletteOverrides`, `resolve_color`, and an `impl Config` block
-     with `resolve_palette`.
-   - The parent keeps `Config`, loading, `validate`, `validate_segment_colors`,
-     `check_pct`, `ConfigError`, `SegmentId`, the layout types and
-     `CodexConfig`.
+3. Done. **`config.rs`** is split into `segments`, `overrides` and `palette`.
+   - `validate_segment_colors` stayed in the parent, away from
+     `resolve_palette`: slice 18 changes both.
+   - The test helper `override_table` is in the parent's tests, for the children
+     too.
 4. **`lib.rs`**: `RenderError`, the three `run_render_*` functions,
    `load_render_config` and `read_stdin` to `run.rs`, with the `best_effort_*`
    tests. The `cli` gate goes on the `mod` line and on the `pub use` that keeps

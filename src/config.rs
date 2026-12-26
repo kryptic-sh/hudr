@@ -19,7 +19,6 @@ use crate::state::{
     IngestOptions,
 };
 use crate::theme::{
-    Color,
     ColorMode,
     ColorSpec,
     IconMode,
@@ -28,9 +27,14 @@ use crate::theme::{
 };
 
 mod overrides;
+mod palette;
 mod segments;
 
 pub use overrides::ConfigOverrides;
+pub use palette::{
+    PaletteOverrides,
+    resolve_color,
+};
 pub use segments::{
     CommonSegmentConfig,
     ContextSegmentConfig,
@@ -303,71 +307,6 @@ impl Config {
         Ok(())
     }
 
-    /// Build the concrete [`Palette`] by layering `[palette]` overrides on top
-    /// of `self.theme`.
-    pub fn resolve_palette(&self) -> Result<Palette, String> {
-        let base = Palette::for_preset(self.theme);
-        let mut p = base;
-        let apply = |slot: &mut Color, spec: &Option<ColorSpec>, key: &str| -> Result<(), String> {
-            if let Some(c) = spec {
-                *slot = c.resolve(&base).map_err(|err| format!("{key}: {err}"))?;
-            }
-            Ok(())
-        };
-
-        apply(
-            &mut p.separator,
-            &self.palette.separator_fg,
-            "palette.separator_fg",
-        )?;
-        apply(
-            &mut p.provider,
-            &self.palette.provider_fg,
-            "palette.provider_fg",
-        )?;
-        apply(&mut p.dir, &self.palette.dir_fg, "palette.dir_fg")?;
-        apply(&mut p.git, &self.palette.git_fg, "palette.git_fg")?;
-        apply(
-            &mut p.tokens_in,
-            &self.palette.tokens_in_fg,
-            "palette.tokens_in_fg",
-        )?;
-        apply(
-            &mut p.tokens_out,
-            &self.palette.tokens_out_fg,
-            "palette.tokens_out_fg",
-        )?;
-        apply(&mut p.model, &self.palette.model_fg, "palette.model_fg")?;
-        apply(&mut p.effort, &self.palette.effort_fg, "palette.effort_fg")?;
-        apply(
-            &mut p.subagents,
-            &self.palette.subagents_fg,
-            "palette.subagents_fg",
-        )?;
-        apply(
-            &mut p.background,
-            &self.palette.background_fg,
-            "palette.background_fg",
-        )?;
-        apply(&mut p.tasks, &self.palette.tasks_fg, "palette.tasks_fg")?;
-        apply(&mut p.quota_ok, &self.palette.quota_fg, "palette.quota_fg")?;
-        apply(&mut p.cost, &self.palette.cost_fg, "palette.cost_fg")?;
-        apply(
-            &mut p.session,
-            &self.palette.session_fg,
-            "palette.session_fg",
-        )?;
-        apply(
-            &mut p.sandbox,
-            &self.palette.sandbox_fg,
-            "palette.sandbox_fg",
-        )?;
-        apply(&mut p.vim, &self.palette.vim_fg, "palette.vim_fg")?;
-        apply(&mut p.mode, &self.palette.mode_fg, "palette.mode_fg")?;
-        apply(&mut p.ttft, &self.palette.ttft_fg, "palette.ttft_fg")?;
-        Ok(p)
-    }
-
     fn validate_segment_colors(&self) -> Result<(), String> {
         let base = Palette::for_preset(self.theme);
         let check = |key: &str, c: &Option<ColorSpec>| -> Result<(), String> {
@@ -481,13 +420,6 @@ fn check_pct(
         return Err(err(format!("{name} ({val}) must be between 0.0 and 100.0")));
     }
     Ok(())
-}
-
-/// Resolve an optional color override against `default` and `palette`.
-pub fn resolve_color(spec: &Option<ColorSpec>, default: Color, palette: &Palette) -> Color {
-    spec.as_ref()
-        .and_then(|s| s.resolve(palette).ok())
-        .unwrap_or(default)
 }
 
 /// Built-in statusline layout presets (`[layout] preset = "..."`).
@@ -689,29 +621,6 @@ impl Default for LayoutConfig {
     fn default() -> Self {
         Self::from_preset(LayoutPreset::default())
     }
-}
-
-#[derive(Debug, Default, Clone, PartialEq, Eq, Deserialize, Serialize)]
-#[serde(default, deny_unknown_fields)]
-pub struct PaletteOverrides {
-    pub separator_fg: Option<ColorSpec>,
-    pub provider_fg: Option<ColorSpec>,
-    pub dir_fg: Option<ColorSpec>,
-    pub git_fg: Option<ColorSpec>,
-    pub tokens_in_fg: Option<ColorSpec>,
-    pub tokens_out_fg: Option<ColorSpec>,
-    pub model_fg: Option<ColorSpec>,
-    pub effort_fg: Option<ColorSpec>,
-    pub subagents_fg: Option<ColorSpec>,
-    pub background_fg: Option<ColorSpec>,
-    pub tasks_fg: Option<ColorSpec>,
-    pub quota_fg: Option<ColorSpec>,
-    pub cost_fg: Option<ColorSpec>,
-    pub session_fg: Option<ColorSpec>,
-    pub sandbox_fg: Option<ColorSpec>,
-    pub vim_fg: Option<ColorSpec>,
-    pub mode_fg: Option<ColorSpec>,
-    pub ttft_fg: Option<ColorSpec>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
