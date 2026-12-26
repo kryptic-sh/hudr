@@ -519,15 +519,16 @@ fn build_subagents(
     icons: &IconSet,
 ) -> Option<BuiltSegment> {
     let cfg = &config.segments.subagents;
-    // A missing list means "not reported"; a reported one is shown even when it
-    // is empty, so the orchestrator's pane always carries the count.
-    if !cfg.common.enabled || !state.subagents_reported {
+    if !cfg.common.enabled {
         return None;
     }
+    // `None` means "not reported"; a reported count is shown even when it is
+    // zero, so the orchestrator's pane always carries the count.
+    let counts = state.subagents?;
     let label = if cfg.active_only {
-        state.subagents_running.to_string()
+        counts.running.to_string()
     } else {
-        format!("{}/{}", state.subagents_running, state.subagents_total)
+        format!("{}/{}", counts.running, counts.total)
     };
     simple_segment(
         SegmentId::Subagents,

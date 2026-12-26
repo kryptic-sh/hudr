@@ -693,6 +693,11 @@ mod tests {
             render_with(&state, &all, ResolvedColorMode::None, Some(80)).trim_end(),
             "🤖 1/2"
         );
+        let state = ingest_bytes(br#"{"subagents": []}"#, &IngestOptions::default()).unwrap();
+        assert_eq!(
+            render_with(&state, &all, ResolvedColorMode::None, Some(80)).trim_end(),
+            "🤖 0/0"
+        );
         // No list at all means the count is unknown, so no segment.
         assert_eq!(render(b"{}"), "");
     }

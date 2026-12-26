@@ -56,8 +56,11 @@ Still to rename, the names without a unit (slice 27):
 What a user has to change: an embedder fails to compile until it uses the new
 library name, and a config using one of the three keys above has to be edited.
 Other TOML spellings and all JSON spellings do not change. hrdr
-(`crates/hrdr-tui`) embeds hudr and pins 0.5. Its tests read `HudState::branch`
-(now `git`, slice 15) and the three subagent count fields (slice 21).
+(`crates/hrdr-tui`) embeds hudr and pins 0.5. Its tests in `hudr_status.rs` read
+`HudState::branch` (now `git`, slice 15) and `subagents_running`,
+`subagents_total` and `subagents_reported` (now `subagents`, slice 21: `Some`
+with the counts where `subagents_reported` is asserted). No other hrdr code
+reads them.
 
 Checked and fine: the remaining config keys, `HUDR_CONFIG` and `HUDR_LOG`, the
 CLI flags, module names. `HUDR` in `scripts/screenshots.*` is the project's
@@ -69,9 +72,6 @@ harness settings keys and the Codex item names are fixed from outside and stay.
 No new dependency is needed for any item here. Errors are written by hand, as
 today.
 
-5. **Types that should carry the rule:**
-   - `HudState`'s `subagents_running`, `subagents_total` and
-     `subagents_reported`: `subagents: Option<SubagentCounts>`.
 6. **Owned value where a borrow does.** `simple_segment` takes `value: String`
    and only formats it. Take `&str`, which removes 6 copies
    (`git grep -nE '^ {8}(model|effort|session|sb|vim|label)\.to_string\(\),$' -- src/segments.rs`).
@@ -194,7 +194,10 @@ Each comes with a test where behaviour can change. None adds a dependency.
 19. Done. **All Codex API changes.**
 20. Done. **`DetachedMode`.** It is in `git`, which reads it, and `config` does
     not re-export it.
-21. `SubagentCounts`. `Breaking`. The reported-zero tests must still pass.
+21. Done. `HudState::subagents` is an `Option<SubagentCounts>`.
+    - `SubagentCounts` is in `state.rs`, with public `running` and `total` and
+      no serde (for slice 30). A segment draws the counts as they are: a list
+      never has more running than its total, but counts given as input can.
 22. Item 6 alone: `&str` in `simple_segment`, with its benchmark. Output does
     not change.
 23. Item 7.
@@ -269,8 +272,8 @@ entry.
   - AGENTS.md "This project": the module list.
   - [The compact window item](../backlog/compact-window-lookup.md):
     `gauge_window`, the `compact_window` plumbing.
-  - hrdr's `docs/plan/05-statusline-usage.md` names
-    `HudState::subagents_reported` (slice 21).
+  - hrdr's `docs/backlog/hudr-layout-options.md` lists the library and config
+    names that change in 0.8.0 (slices 15, 21 and 27).
   - The README names no source file.
 - **Config keys.** Slice 27 renames three. Until slice 26 lands, an unknown key
   rejects the whole file, and a render then draws the default bar with exit 0.

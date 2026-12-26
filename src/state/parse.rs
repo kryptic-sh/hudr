@@ -264,13 +264,13 @@ mod tests {
         let (state, dropped) =
             ingest(br#"{"subagents": {"a": {"status": 5}}, "model": {"display_name": "Gem"}}"#);
         assert_eq!(dropped, ["subagents"]);
-        assert_eq!(state.subagents_total, 0);
+        assert_eq!(state.subagents, None);
         assert_eq!(state.model_name.as_deref(), Some("Gem"));
 
         // An array is all or nothing: one bad entry drops every subagent.
         let (state, dropped) = ingest(br#"{"subagents": [{"status": "running"}, {"status": 5}]}"#);
         assert_eq!(dropped, ["subagents"]);
-        assert_eq!(state.subagents_total, 0);
+        assert_eq!(state.subagents, None);
 
         // A bad entry in Antigravity's quota map loses only its reset time.
         let (state, dropped) = ingest(

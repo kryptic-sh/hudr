@@ -26,6 +26,11 @@ and this project adheres to
     and `ansi256:N`.
   - `MAX_STDIN_BYTES` is now `STDIN_MAX_BYTES`, and `logfile::MAX_LOG_BYTES` is
     now `logfile::LOG_MAX_BYTES`.
+- **Breaking (library API):** `state::HudState::subagents`, an
+  `Option<SubagentCounts>`, replaces `subagents_running`, `subagents_total` and
+  `subagents_reported`. It is `None` where `subagents_reported` was `false`;
+  otherwise read the counts from the `running` and `total` fields of the new
+  `state::SubagentCounts`, both zero for an empty list.
 - **Breaking (library API):** the errors for config colors and for
   `Config::apply_value` are typed. Their text is the same.
   - `theme::ColorSpec::resolve` fails with the new `theme::ColorError` in place

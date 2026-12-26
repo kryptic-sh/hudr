@@ -110,6 +110,14 @@ pub struct QuotaStatus {
     pub reset_in_seconds: Option<u64>,
 }
 
+/// How many sub-agents a session has.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub struct SubagentCounts {
+    pub running: usize,
+    /// Every sub-agent, the running ones included.
+    pub total: usize,
+}
+
 /// Normalized, sanitized state consumed by the segment and layout engine.
 #[derive(Debug, Default, Clone, PartialEq)]
 pub struct HudState {
@@ -134,11 +142,9 @@ pub struct HudState {
     pub effort: Option<String>,
     /// Every rate-limit window or `quota` map bucket the harness reports.
     pub quotas: Vec<QuotaStatus>,
-    pub subagents_running: usize,
-    pub subagents_total: usize,
-    /// Whether the payload carried a `subagents` list at all, so a reported
-    /// count of zero is known rather than absent.
-    pub subagents_reported: bool,
+    /// `None` when the payload carries no `subagents` list; an empty list is a
+    /// known zero.
+    pub subagents: Option<SubagentCounts>,
     /// Background commands the harness reports as still running.
     pub background_running: u64,
     pub task_count: usize,
@@ -270,8 +276,7 @@ fn derive_state(
     let (model_name, effort) = extract_model_and_effort(raw, options);
 
     let quotas = extract_quotas(raw, now_unix);
-    let (subagents_running, subagents_total) = extract_subagents(raw);
-    let subagents_reported = raw.subagents.is_some();
+    let subagents = extract_subagents(raw);
     let background_running = raw.background_running.unwrap_or(0);
     let task_count = raw.task_count.unwrap_or(0);
 
@@ -313,9 +318,7 @@ fn derive_state(
         model_name,
         effort,
         quotas,
-        subagents_running,
-        subagents_total,
-        subagents_reported,
+        subagents,
         background_running,
         task_count,
         agent_state,
@@ -471,10 +474,8 @@ fn detect_harness(raw: &HudInput) -> HarnessKind {
     HarnessKind::Generic
 }
 
-fn extract_subagents(raw: &HudInput) -> (usize, usize) {
-    let Some(ref list) = raw.subagents else {
-        return (0, 0);
-    };
+fn extract_subagents(raw: &HudInput) -> Option<SubagentCounts> {
+    let list = raw.subagents.as_ref()?;
     let total = list.len();
     let running = list
         .iter()
@@ -484,7 +485,7 @@ fn extract_subagents(raw: &HudInput) -> (usize, usize) {
                 .is_some_and(|st| st.eq_ignore_ascii_case("running"))
         })
         .count();
-    (running, total)
+    Some(SubagentCounts { running, total })
 }
 
 fn extract_sandbox(raw: &HudInput) -> Option<String> {
@@ -626,8 +627,13 @@ mod tests {
         assert_eq!(state.ctx_used, Some(63_382 + 20_857));
         assert_eq!(state.ctx_window, Some(1_048_576));
         assert_eq!(state.used_pct, Some(14.24));
-        assert_eq!(state.subagents_running, 1);
-        assert_eq!(state.subagents_total, 2);
+        assert_eq!(
+            state.subagents,
+            Some(SubagentCounts {
+                running: 1,
+                total: 2,
+            })
+        );
         assert_eq!(state.task_count, 2);
         assert_eq!(state.cycle_mode.as_deref(), Some("plan"));
         assert_eq!(state.sandbox.as_deref(), Some("sandbox"));
@@ -992,9 +998,13 @@ mod tests {
             })
         );
         assert_eq!(from_struct.quotas.len(), 1);
-        assert_eq!(from_struct.subagents_running, 1);
-        assert_eq!(from_struct.subagents_total, 2);
-        assert!(from_struct.subagents_reported);
+        assert_eq!(
+            from_struct.subagents,
+            Some(SubagentCounts {
+                running: 1,
+                total: 2,
+            })
+        );
         assert_eq!(from_struct.background_running, 4);
         assert_eq!(from_struct.task_count, 3);
         assert_eq!(from_struct.sandbox.as_deref(), Some("sandbox"));
@@ -1025,11 +1035,14 @@ mod tests {
     #[test]
     fn a_reported_empty_subagent_list_is_a_known_zero() {
         let empty = ingest_bytes(br#"{"subagents": []}"#, &IngestOptions::default()).unwrap();
-        assert!(empty.subagents_reported);
-        assert_eq!((empty.subagents_running, empty.subagents_total), (0, 0));
+        let zero = Some(SubagentCounts {
+            running: 0,
+            total: 0,
+        });
+        assert_eq!(empty.subagents, zero);
 
         let absent = ingest_bytes(b"{}", &IngestOptions::default()).unwrap();
-        assert!(!absent.subagents_reported);
+        assert_eq!(absent.subagents, None);
         assert_eq!(absent.background_running, 0);
 
         // The typed path marks the count the same way.
@@ -1039,7 +1052,7 @@ mod tests {
             ..HudInput::default()
         };
         let from_input = HudState::from_input(&input, &IngestOptions::default());
-        assert!(from_input.subagents_reported);
+        assert_eq!(from_input.subagents, zero);
         assert_eq!(from_input.background_running, 3);
     }
 
