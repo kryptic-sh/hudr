@@ -26,6 +26,13 @@ and this project adheres to
     and `ansi256:N`.
   - `MAX_STDIN_BYTES` is now `STDIN_MAX_BYTES`, and `logfile::MAX_LOG_BYTES` is
     now `logfile::LOG_MAX_BYTES`.
+- The error for a config where `layout`, `segments`, or the `dir`, `git`,
+  `model`, `effort`, `subagents` or `quota` table in `segments`, is not a table
+  names a different type, in every command that reports it, the log and the
+  library's `config::ConfigError`: `layout = 5` now gives
+  `expected struct LayoutPatch` in place of `expected struct RawLayoutConfig`,
+  and `segments.dir = 5` gives `expected struct DirSegmentPatch` in place of
+  `expected struct RawDirSegmentConfig`.
 
 ### Fixed
 

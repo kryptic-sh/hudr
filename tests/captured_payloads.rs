@@ -26,7 +26,7 @@ fn ingest(payload: &[u8], compact_window: Option<u64>) -> HudState {
 }
 
 #[test]
-fn claude_code_2_1_337() {
+fn the_captured_claude_code_2_1_337_payload_reads_as_expected_and_drops_no_field() {
     let state = ingest(CLAUDE_CODE, None);
     assert_eq!(state.harness, HarnessKind::Claude);
     assert_eq!(state.model_name.as_deref(), Some("Opus 5.5"));
@@ -53,7 +53,7 @@ fn claude_code_2_1_337() {
 }
 
 #[test]
-fn antigravity_cli_1_5_25() {
+fn the_captured_antigravity_cli_1_5_25_payload_reads_as_expected_and_drops_no_field() {
     let state = ingest(ANTIGRAVITY, Some(500_000));
     assert_eq!(state.harness, HarnessKind::Antigravity);
     // The effort suffix in the display name is stripped; effort is its own.

@@ -90,7 +90,7 @@ pub struct LayoutLine {
 
 #[derive(Debug, Default, Deserialize, Serialize)]
 #[serde(default, deny_unknown_fields)]
-struct RawLayoutConfig {
+struct LayoutPatch {
     preset: Option<LayoutPreset>,
     mode: Option<LayoutMode>,
     padding: Option<u16>,
@@ -102,7 +102,7 @@ struct RawLayoutConfig {
 
 /// Statusline width, alignment, and row layout (`[layout]`).
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
-#[serde(from = "RawLayoutConfig", into = "RawLayoutConfig")]
+#[serde(from = "LayoutPatch", into = "LayoutPatch")]
 pub struct LayoutConfig {
     /// Built-in layout preset (`"split"` or `"two-line"`). During
     /// deserialization, this seeds the default `left`, `right`, and `lines`
@@ -120,8 +120,8 @@ pub struct LayoutConfig {
     pub lines: Vec<LayoutLine>,
 }
 
-impl From<RawLayoutConfig> for LayoutConfig {
-    fn from(raw: RawLayoutConfig) -> Self {
+impl From<LayoutPatch> for LayoutConfig {
+    fn from(raw: LayoutPatch) -> Self {
         let preset = raw.preset.unwrap_or_default();
         let (mut left, mut right, mut lines) = preset.defaults();
         let has_explicit_sides = raw.left.is_some() || raw.right.is_some();
@@ -150,7 +150,7 @@ impl From<RawLayoutConfig> for LayoutConfig {
     }
 }
 
-impl From<LayoutConfig> for RawLayoutConfig {
+impl From<LayoutConfig> for LayoutPatch {
     fn from(cfg: LayoutConfig) -> Self {
         let (def_left, def_right, def_lines) = cfg.preset.defaults();
         let left = (cfg.left != def_left).then_some(cfg.left);

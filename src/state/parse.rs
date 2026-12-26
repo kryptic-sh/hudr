@@ -117,10 +117,11 @@ fn repair_text(bytes: &[u8]) -> Option<Vec<u8>> {
 /// harness can send by cutting a title between the two halves of a pair.
 /// Malformed escapes are left for the parser to report.
 fn replace_lone_surrogates(bytes: &[u8]) -> Option<Vec<u8>> {
-    const ESCAPE_LEN: usize = 6;
+    const ESCAPE_BYTES: usize = 6;
     let mut out: Option<Vec<u8>> = None;
     let mut replace = |at: usize| {
-        out.get_or_insert_with(|| bytes.to_vec())[at..at + ESCAPE_LEN].copy_from_slice(b"\\ufffd");
+        out.get_or_insert_with(|| bytes.to_vec())[at..at + ESCAPE_BYTES]
+            .copy_from_slice(b"\\ufffd");
     };
     let mut in_string = false;
     // Start of a leading-surrogate escape still waiting for its trailing one.
@@ -128,7 +129,7 @@ fn replace_lone_surrogates(bytes: &[u8]) -> Option<Vec<u8>> {
     let mut i = 0;
     while i < bytes.len() {
         let unit = (in_string && bytes[i] == b'\\' && bytes.get(i + 1) == Some(&b'u'))
-            .then(|| bytes.get(i + 2..i + ESCAPE_LEN))
+            .then(|| bytes.get(i + 2..i + ESCAPE_BYTES))
             .flatten()
             .filter(|hex| hex.iter().all(u8::is_ascii_hexdigit))
             .and_then(|hex| u16::from_str_radix(std::str::from_utf8(hex).ok()?, 16).ok());
@@ -144,7 +145,7 @@ fn replace_lone_surrogates(bytes: &[u8]) -> Option<Vec<u8>> {
                 0xDC00..=0xDFFF if !paired => replace(i),
                 _ => {}
             }
-            i += ESCAPE_LEN;
+            i += ESCAPE_BYTES;
             continue;
         }
         match bytes[i] {

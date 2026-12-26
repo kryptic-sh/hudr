@@ -139,7 +139,7 @@ impl CommonSegmentPatch {
 
 #[derive(Debug, Default, Deserialize, Serialize)]
 #[serde(default, deny_unknown_fields)]
-struct RawDirSegmentConfig {
+struct DirSegmentPatch {
     #[serde(flatten)]
     common: CommonSegmentPatch,
     style: Option<DirStyle>,
@@ -147,7 +147,7 @@ struct RawDirSegmentConfig {
 
 #[derive(Debug, Default, Deserialize, Serialize)]
 #[serde(default, deny_unknown_fields)]
-struct RawGitSegmentConfig {
+struct GitSegmentPatch {
     #[serde(flatten)]
     common: CommonSegmentPatch,
     detached: Option<DetachedStyle>,
@@ -157,7 +157,7 @@ struct RawGitSegmentConfig {
 
 #[derive(Debug, Default, Deserialize, Serialize)]
 #[serde(default, deny_unknown_fields)]
-struct RawModelSegmentConfig {
+struct ModelSegmentPatch {
     #[serde(flatten)]
     common: CommonSegmentPatch,
     show_provider: Option<bool>,
@@ -166,14 +166,14 @@ struct RawModelSegmentConfig {
 
 #[derive(Debug, Default, Deserialize, Serialize)]
 #[serde(default, deny_unknown_fields)]
-struct RawEffortSegmentConfig {
+struct EffortSegmentPatch {
     #[serde(flatten)]
     common: CommonSegmentPatch,
 }
 
 #[derive(Debug, Default, Deserialize, Serialize)]
 #[serde(default, deny_unknown_fields)]
-struct RawSubagentsSegmentConfig {
+struct SubagentsSegmentPatch {
     #[serde(flatten)]
     common: CommonSegmentPatch,
     active_only: Option<bool>,
@@ -181,7 +181,7 @@ struct RawSubagentsSegmentConfig {
 
 #[derive(Debug, Default, Deserialize, Serialize)]
 #[serde(default, deny_unknown_fields)]
-struct RawQuotaSegmentConfig {
+struct QuotaSegmentPatch {
     #[serde(flatten)]
     common: CommonSegmentPatch,
     show_below_percent: Option<f64>,
@@ -192,18 +192,18 @@ struct RawQuotaSegmentConfig {
 
 #[derive(Debug, Default, Deserialize, Serialize)]
 #[serde(default, deny_unknown_fields)]
-struct RawSegmentsConfig {
-    dir: Option<RawDirSegmentConfig>,
-    git: Option<RawGitSegmentConfig>,
+struct SegmentsPatch {
+    dir: Option<DirSegmentPatch>,
+    git: Option<GitSegmentPatch>,
     tokens_in: Option<CommonSegmentPatch>,
     tokens_out: Option<CommonSegmentPatch>,
     context: Option<ContextSegmentConfig>,
-    model: Option<RawModelSegmentConfig>,
-    effort: Option<RawEffortSegmentConfig>,
-    subagents: Option<RawSubagentsSegmentConfig>,
+    model: Option<ModelSegmentPatch>,
+    effort: Option<EffortSegmentPatch>,
+    subagents: Option<SubagentsSegmentPatch>,
     background: Option<CommonSegmentPatch>,
     tasks: Option<CommonSegmentPatch>,
-    quota: Option<RawQuotaSegmentConfig>,
+    quota: Option<QuotaSegmentPatch>,
     cost: Option<CommonSegmentPatch>,
     session: Option<CommonSegmentPatch>,
     sandbox: Option<CommonSegmentPatch>,
@@ -213,7 +213,7 @@ struct RawSegmentsConfig {
 }
 
 #[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
-#[serde(from = "RawSegmentsConfig", into = "RawSegmentsConfig")]
+#[serde(from = "SegmentsPatch", into = "SegmentsPatch")]
 pub struct SegmentsConfig {
     pub dir: DirSegmentConfig,
     pub git: GitSegmentConfig,
@@ -234,8 +234,8 @@ pub struct SegmentsConfig {
     pub ttft: SimpleSegmentConfig,
 }
 
-impl From<RawSegmentsConfig> for SegmentsConfig {
-    fn from(raw: RawSegmentsConfig) -> Self {
+impl From<SegmentsPatch> for SegmentsConfig {
+    fn from(raw: SegmentsPatch) -> Self {
         let mut cfg = Self::default();
         if let Some(patch) = raw.dir {
             cfg.dir.common = patch.common.apply(cfg.dir.common);
@@ -327,14 +327,14 @@ impl From<RawSegmentsConfig> for SegmentsConfig {
 
 /// The patch form of the configuration, so it serializes into the same TOML
 /// shape it was parsed from and merges with an override table.
-impl From<SegmentsConfig> for RawSegmentsConfig {
+impl From<SegmentsConfig> for SegmentsPatch {
     fn from(cfg: SegmentsConfig) -> Self {
         Self {
-            dir: Some(RawDirSegmentConfig {
+            dir: Some(DirSegmentPatch {
                 common: cfg.dir.common.into_patch(),
                 style: Some(cfg.dir.style),
             }),
-            git: Some(RawGitSegmentConfig {
+            git: Some(GitSegmentPatch {
                 common: cfg.git.common.into_patch(),
                 detached: Some(cfg.git.detached),
                 show_worktree: Some(cfg.git.show_worktree),
@@ -343,21 +343,21 @@ impl From<SegmentsConfig> for RawSegmentsConfig {
             tokens_in: Some(cfg.tokens_in.common.into_patch()),
             tokens_out: Some(cfg.tokens_out.common.into_patch()),
             context: Some(cfg.context),
-            model: Some(RawModelSegmentConfig {
+            model: Some(ModelSegmentPatch {
                 common: cfg.model.common.into_patch(),
                 show_provider: Some(cfg.model.show_provider),
                 strip_effort_suffix: Some(cfg.model.strip_effort_suffix),
             }),
-            effort: Some(RawEffortSegmentConfig {
+            effort: Some(EffortSegmentPatch {
                 common: cfg.effort.common.into_patch(),
             }),
-            subagents: Some(RawSubagentsSegmentConfig {
+            subagents: Some(SubagentsSegmentPatch {
                 common: cfg.subagents.common.into_patch(),
                 active_only: Some(cfg.subagents.active_only),
             }),
             background: Some(cfg.background.common.into_patch()),
             tasks: Some(cfg.tasks.common.into_patch()),
-            quota: Some(RawQuotaSegmentConfig {
+            quota: Some(QuotaSegmentPatch {
                 common: cfg.quota.common.into_patch(),
                 show_below_percent: Some(cfg.quota.show_below_percent),
                 warn_remaining_percent: Some(cfg.quota.warn_remaining_percent),

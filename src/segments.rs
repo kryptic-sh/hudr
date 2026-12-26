@@ -822,7 +822,7 @@ mod tests {
     }
 
     #[test]
-    fn build_context_compaction_trigger_and_missing_window_fallback() {
+    fn the_gauge_is_critical_past_a_nonzero_trigger_and_a_percentage_without_a_window_or_tokens() {
         let cfg = Config::default();
         let palette = cfg.resolve_palette().unwrap();
         let icons = IconSet::for_mode(IconMode::Ascii);

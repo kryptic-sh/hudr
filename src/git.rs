@@ -22,8 +22,8 @@ use std::path::{
 use crate::format::sanitize_text;
 
 const MAX_WALK_DEPTH: usize = 64;
-const MAX_META_FILE_BYTES: u64 = 4096;
-const MAX_PACKED_REFS_BYTES: u64 = 8 * 1024 * 1024;
+const META_FILE_MAX_BYTES: u64 = 4096;
+const PACKED_REFS_MAX_BYTES: u64 = 8 * 1024 * 1024;
 const MAX_TAG_WALK_DEPTH: usize = 8;
 
 /// How detached `HEAD` commits are represented.
@@ -96,7 +96,7 @@ struct GitDirs {
 /// directories without spawning any subprocess.
 pub fn resolve(cwd: &Path, options: GitOptions) -> Option<GitInfo> {
     let dirs = locate_git_dirs(cwd)?;
-    let head_raw = read_small_text(&dirs.gitdir.join("HEAD"), MAX_META_FILE_BYTES)?;
+    let head_raw = read_small_text(&dirs.gitdir.join("HEAD"), META_FILE_MAX_BYTES)?;
     let head = parse_head(&head_raw, &dirs.commondir, options.detached)?;
     let state = if options.show_state {
         detect_repo_state(&dirs.gitdir)
@@ -148,7 +148,7 @@ fn locate_git_dirs(start: &Path) -> Option<GitDirs> {
 
 /// Follow a `.git` file in `dir`, as a linked worktree or a submodule has.
 fn read_git_file(dot_git: &Path, dir: &Path) -> Option<GitDirs> {
-    let content = read_small_text(dot_git, MAX_META_FILE_BYTES)?;
+    let content = read_small_text(dot_git, META_FILE_MAX_BYTES)?;
     let raw_gitdir = content.trim().strip_prefix("gitdir:")?.trim();
     if raw_gitdir.is_empty() {
         return None;
@@ -175,7 +175,7 @@ fn read_git_file(dot_git: &Path, dir: &Path) -> Option<GitDirs> {
 
 /// The directory `gitdir`'s `commondir` file names, or `gitdir` itself.
 fn read_commondir(gitdir: &Path) -> PathBuf {
-    match read_small_text(&gitdir.join("commondir"), MAX_META_FILE_BYTES) {
+    match read_small_text(&gitdir.join("commondir"), META_FILE_MAX_BYTES) {
         Some(raw_common) => {
             let trimmed = raw_common.trim();
             if trimmed.is_empty() {
@@ -328,7 +328,7 @@ fn find_loose_tag(root: &Path, dir: &Path, target_oid: &str, depth: usize) -> Op
                 return Some(found);
             }
         } else if ft.is_file()
-            && let Some(content) = read_small_text(&path, MAX_META_FILE_BYTES)
+            && let Some(content) = read_small_text(&path, META_FILE_MAX_BYTES)
             && content.trim().eq_ignore_ascii_case(target_oid)
             && let Ok(rel) = path.strip_prefix(root)
         {
@@ -341,7 +341,7 @@ fn find_loose_tag(root: &Path, dir: &Path, target_oid: &str, depth: usize) -> Op
 fn find_packed_tag(packed_refs: &Path, target_oid: &str) -> Option<String> {
     let file = File::open(packed_refs).ok()?;
     let target_bytes = target_oid.as_bytes();
-    let mut reader = BufReader::with_capacity(64 * 1024, file.take(MAX_PACKED_REFS_BYTES));
+    let mut reader = BufReader::with_capacity(64 * 1024, file.take(PACKED_REFS_MAX_BYTES));
     let mut line = Vec::with_capacity(128);
     let mut last_tag_buf: Vec<u8> = Vec::with_capacity(64);
     let mut has_last_tag = false;

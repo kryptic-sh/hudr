@@ -16,14 +16,14 @@ use std::path::Path;
 
 use serde_json::Value;
 
-use crate::config::MAX_CONFIG_BYTES;
+use crate::config::CONFIG_MAX_BYTES;
 use crate::paths;
 
 /// Environment variable that sets the window, ahead of the settings files.
 const WINDOW_ENV: &str = "CLAUDE_CODE_AUTO_COMPACT_WINDOW";
 
 /// Smallest window Claude Code accepts, in tokens.
-const MIN_WINDOW: u64 = 100_000;
+const MIN_WINDOW_TOKENS: u64 = 100_000;
 
 /// A bare number up to this is a count of thousands (`500` is 500k), as in
 /// Claude Code's `autoCompactWindow` setting.
@@ -40,7 +40,7 @@ const MAX_THOUSANDS: f64 = 1_000.0;
 /// value cannot be read (`"autoCompactWindow": true`), which leaves no window:
 /// the gauge then works the window out from the payload, the safe side. An
 /// environment value that is not a window falls through to the files. A
-/// settings file that is not a regular file, or is over `MAX_CONFIG_BYTES`, is
+/// settings file that is not a regular file, or is over `CONFIG_MAX_BYTES`, is
 /// not read: this runs on every Claude Code render.
 ///
 /// This misses managed settings, a window set for one model with
@@ -89,7 +89,7 @@ fn auto_compact_window_with(
 }
 
 /// The contents of `path` when it is a regular file of at most
-/// `MAX_CONFIG_BYTES`.
+/// `CONFIG_MAX_BYTES`.
 fn read_small_file(path: &Path) -> Option<Vec<u8>> {
     if !fs::metadata(path).ok()?.is_file() {
         return None;
@@ -97,16 +97,16 @@ fn read_small_file(path: &Path) -> Option<Vec<u8>> {
     let mut bytes = Vec::new();
     File::open(path)
         .ok()?
-        .take(MAX_CONFIG_BYTES + 1)
+        .take(CONFIG_MAX_BYTES + 1)
         .read_to_end(&mut bytes)
         .ok()?;
-    (bytes.len() as u64 <= MAX_CONFIG_BYTES).then_some(bytes)
+    (bytes.len() as u64 <= CONFIG_MAX_BYTES).then_some(bytes)
 }
 
 /// A window as Claude Code writes one: a token count (`500000`), one with a
 /// `k` or `M` suffix (`500k`, `1M`, `1.5M`), or a bare count of thousands
 /// (`500`). `None` for anything else (signs, exponents, inner spaces) or below
-/// [`MIN_WINDOW`].
+/// [`MIN_WINDOW_TOKENS`].
 fn parse_window(text: &str) -> Option<u64> {
     let text = text.trim();
     let (number, scale) = match text.char_indices().last()? {
@@ -127,7 +127,7 @@ fn parse_window(text: &str) -> Option<u64> {
         value * scale
     };
     let tokens = tokens.round();
-    (tokens >= MIN_WINDOW as f64 && tokens < u64::MAX as f64).then_some(tokens as u64)
+    (tokens >= MIN_WINDOW_TOKENS as f64 && tokens < u64::MAX as f64).then_some(tokens as u64)
 }
 
 #[cfg(test)]
@@ -223,7 +223,7 @@ mod tests {
             Some(500_000)
         );
         // Too large to read on every render.
-        let padding = " ".repeat(MAX_CONFIG_BYTES as usize);
+        let padding = " ".repeat(CONFIG_MAX_BYTES as usize);
         fs::write(
             &settings,
             format!(r#"{{"autoCompactWindow": 500000}}{padding}"#),

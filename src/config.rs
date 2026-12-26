@@ -58,7 +58,7 @@ pub use segments::{
     SubagentsSegmentConfig,
 };
 
-pub(crate) const MAX_CONFIG_BYTES: u64 = 256 * 1024;
+pub(crate) const CONFIG_MAX_BYTES: u64 = 256 * 1024;
 
 /// Where a loaded [`Config`] originated.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -380,16 +380,16 @@ fn read_bounded_file(path: &Path) -> Result<Option<String>, ConfigError> {
         }
     };
     let mut content = String::new();
-    file.take(MAX_CONFIG_BYTES + 1)
+    file.take(CONFIG_MAX_BYTES + 1)
         .read_to_string(&mut content)
         .map_err(|err| ConfigError::Io {
             path: path.to_path_buf(),
             err,
         })?;
-    if content.len() as u64 > MAX_CONFIG_BYTES {
+    if content.len() as u64 > CONFIG_MAX_BYTES {
         return Err(ConfigError::Invalid {
             path: Some(path.to_path_buf()),
-            message: format!("file exceeds maximum size of {MAX_CONFIG_BYTES} bytes"),
+            message: format!("file exceeds maximum size of {CONFIG_MAX_BYTES} bytes"),
         });
     }
     Ok(Some(content))
@@ -522,7 +522,7 @@ mod tests {
         ));
 
         let huge_toml = tmp.path().join("huge.toml");
-        let oversize = "#".repeat((MAX_CONFIG_BYTES as usize) + 16);
+        let oversize = "#".repeat((CONFIG_MAX_BYTES as usize) + 16);
         std::fs::write(&huge_toml, oversize).unwrap();
         let err = Config::load_from(Some(&huge_toml)).unwrap_err();
         assert!(
@@ -641,7 +641,7 @@ mod tests {
         );
 
         // 5. Oversized `layout.toml` reports `layout.toml`'s path.
-        let oversize = "#".repeat((MAX_CONFIG_BYTES as usize) + 16);
+        let oversize = "#".repeat((CONFIG_MAX_BYTES as usize) + 16);
         std::fs::write(&layout_path, oversize).unwrap();
         let err = Config::load_from(Some(&cfg_path)).unwrap_err();
         assert!(

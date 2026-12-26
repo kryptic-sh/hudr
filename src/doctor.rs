@@ -15,9 +15,9 @@ use std::time::Instant;
 
 use crate::codex;
 use crate::config::{
+    CONFIG_MAX_BYTES,
     Config,
     ConfigSource,
-    MAX_CONFIG_BYTES,
 };
 use crate::git::{
     self,
@@ -241,18 +241,18 @@ fn inspect_json_statusline(
     };
     let mut raw = String::new();
     if file
-        .take(MAX_CONFIG_BYTES + 1)
+        .take(CONFIG_MAX_BYTES + 1)
         .read_to_string(&mut raw)
         .is_err()
     {
         return writeln!(out, "  {label}: {} (unreadable)", p.display());
     }
-    if raw.len() as u64 > MAX_CONFIG_BYTES {
+    if raw.len() as u64 > CONFIG_MAX_BYTES {
         return writeln!(
             out,
             "  {label}: {} (exceeds {} bytes)",
             p.display(),
-            MAX_CONFIG_BYTES
+            CONFIG_MAX_BYTES
         );
     }
     let status = match serde_json::from_str::<serde_json::Value>(&raw) {

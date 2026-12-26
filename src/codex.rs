@@ -23,8 +23,8 @@ use toml_edit::{
 };
 
 use crate::config::{
+    CONFIG_MAX_BYTES,
     Config,
-    MAX_CONFIG_BYTES,
 };
 
 mod atomic_write;
@@ -269,16 +269,16 @@ pub fn load_codex_document(path: &Path) -> Result<(DocumentMut, bool), CodexErro
     };
 
     let mut content = String::new();
-    file.take(MAX_CONFIG_BYTES + 1)
+    file.take(CONFIG_MAX_BYTES + 1)
         .read_to_string(&mut content)
         .map_err(|err| CodexError::Io {
             path: path.to_path_buf(),
             err,
         })?;
-    if content.len() as u64 > MAX_CONFIG_BYTES {
+    if content.len() as u64 > CONFIG_MAX_BYTES {
         return Err(CodexError::TooLarge {
             path: path.to_path_buf(),
-            max_bytes: MAX_CONFIG_BYTES,
+            max_bytes: CONFIG_MAX_BYTES,
         });
     }
 

@@ -375,7 +375,7 @@ mod tests {
     }
 
     #[test]
-    fn nested_hrdr_zero_window_used_pct_derivation() {
+    fn a_used_percentage_gives_the_used_tokens_and_a_zero_window_is_unknown() {
         let nested_hrdr = br#"{
             "product": "hrdr",
             "model": { "id": "qwen3", "provider": "zen" },

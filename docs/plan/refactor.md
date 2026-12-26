@@ -35,7 +35,7 @@ split.
 ## Long functions
 
 Left whole: `Palette::for_preset` and `IconSet::for_mode` (lookup tables),
-`From<RawSegmentsConfig>` and `resolve_palette` (declarative lists),
+`From<SegmentsPatch>` and `resolve_palette` (declarative lists),
 `extract_usage`, `truncate_runs_to_width` and `main` in `main.rs` (one job
 each), and the long tests.
 
@@ -43,19 +43,7 @@ each), and the long tests.
 
 Before 1.0 a rename keeps no alias. No flag or environment variable is renamed.
 
-| Old                                                            | New                                                                                        | Kind     | Users see it             |
-| -------------------------------------------------------------- | ------------------------------------------------------------------------------------------ | -------- | ------------------------ |
-| `MAX_CONFIG_BYTES`                                             | `CONFIG_MAX_BYTES`                                                                         | constant | no                       |
-| `MAX_META_FILE_BYTES`, `MAX_PACKED_REFS_BYTES`                 | `META_FILE_MAX_BYTES`, `PACKED_REFS_MAX_BYTES`                                             | constant | no                       |
-| `MIN_WINDOW`                                                   | `MIN_WINDOW_TOKENS`                                                                        | constant | no                       |
-| `ESCAPE_LEN`                                                   | `ESCAPE_BYTES`                                                                             | constant | no                       |
-| `Raw*SegmentConfig`, `RawSegmentsConfig` (config, not wire)    | `*SegmentPatch`, `SegmentsPatch`, as `CommonSegmentPatch`                                  | type     | only in parse error text |
-| `nested_hrdr_zero_window_used_pct_derivation`                  | `a_used_percentage_gives_the_used_tokens_and_a_zero_window_is_unknown`                     | test     | no                       |
-| `build_context_compaction_trigger_and_missing_window_fallback` | `the_context_gauge_turns_critical_at_the_compaction_trigger_and_is_plain_without_a_window` | test     | no                       |
-| `claude_code_2_1_337`                                          | `the_captured_claude_code_2_1_337_payload_is_read_in_full`                                 | test     | no                       |
-| `antigravity_cli_1_5_25`                                       | `the_captured_antigravity_cli_1_5_25_payload_is_read_in_full`                              | test     | no                       |
-
-The names without a unit (slice 27):
+Still to rename, the names without a unit (slice 27):
 
 | Old                         | New                   | Kind       | Users see it    |
 | --------------------------- | --------------------- | ---------- | --------------- |
@@ -222,7 +210,7 @@ with both names.
 
 15. Done. The library names: `common`, `HudState::git`, `ColorSpec::Text`, the
     two public byte limits.
-16. The private constants, the patch types and the four tests.
+16. Done. The private constants, the patch types and the four tests.
 
 ### Idiom
 
