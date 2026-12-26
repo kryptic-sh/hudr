@@ -137,53 +137,66 @@ fn locate_git_dirs(start: &Path) -> Option<GitDirs> {
         }
 
         if meta.is_file() {
-            let content = read_small_text(&dot_git, MAX_META_FILE_BYTES)?;
-            let raw_gitdir = content.trim().strip_prefix("gitdir:")?.trim();
-            if raw_gitdir.is_empty() {
-                return None;
-            }
-            let gitdir_path = Path::new(raw_gitdir);
-            let joined = if gitdir_path.is_absolute() {
-                gitdir_path.to_path_buf()
-            } else {
-                dir.join(gitdir_path)
-            };
-            let gitdir = normalize_lexical(&joined);
-            if !gitdir.is_dir() {
-                return None;
-            }
-
-            let commondir = match read_small_text(&gitdir.join("commondir"), MAX_META_FILE_BYTES) {
-                Some(raw_common) => {
-                    let trimmed = raw_common.trim();
-                    if trimmed.is_empty() {
-                        gitdir.clone()
-                    } else {
-                        let cp = Path::new(trimmed);
-                        let resolved = if cp.is_absolute() {
-                            cp.to_path_buf()
-                        } else {
-                            gitdir.join(cp)
-                        };
-                        let norm = normalize_lexical(&resolved);
-                        if norm.is_dir() { norm } else { gitdir.clone() }
-                    }
-                }
-                None => gitdir.clone(),
-            };
-
-            let worktree = infer_worktree_name(&gitdir, &commondir);
-            return Some(GitDirs {
-                gitdir,
-                commondir,
-                worktree,
-            });
+            return read_git_file(&dot_git, dir);
         }
 
         current = dir.parent();
     }
 
     None
+}
+
+/// Follow a `.git` file in `dir`, as a linked worktree or a submodule has.
+fn read_git_file(dot_git: &Path, dir: &Path) -> Option<GitDirs> {
+    let content = read_small_text(dot_git, MAX_META_FILE_BYTES)?;
+    let raw_gitdir = content.trim().strip_prefix("gitdir:")?.trim();
+    if raw_gitdir.is_empty() {
+        return None;
+    }
+    let gitdir_path = Path::new(raw_gitdir);
+    let joined = if gitdir_path.is_absolute() {
+        gitdir_path.to_path_buf()
+    } else {
+        dir.join(gitdir_path)
+    };
+    let gitdir = normalize_lexical(&joined);
+    if !gitdir.is_dir() {
+        return None;
+    }
+
+    let commondir = read_commondir(&gitdir);
+    let worktree = infer_worktree_name(&gitdir, &commondir);
+    Some(GitDirs {
+        gitdir,
+        commondir,
+        worktree,
+    })
+}
+
+/// The directory `gitdir`'s `commondir` file names, or `gitdir` itself.
+fn read_commondir(gitdir: &Path) -> PathBuf {
+    match read_small_text(&gitdir.join("commondir"), MAX_META_FILE_BYTES) {
+        Some(raw_common) => {
+            let trimmed = raw_common.trim();
+            if trimmed.is_empty() {
+                gitdir.to_path_buf()
+            } else {
+                let cp = Path::new(trimmed);
+                let resolved = if cp.is_absolute() {
+                    cp.to_path_buf()
+                } else {
+                    gitdir.join(cp)
+                };
+                let norm = normalize_lexical(&resolved);
+                if norm.is_dir() {
+                    norm
+                } else {
+                    gitdir.to_path_buf()
+                }
+            }
+        }
+        None => gitdir.to_path_buf(),
+    }
 }
 
 fn infer_worktree_name(gitdir: &Path, commondir: &Path) -> Option<String> {
