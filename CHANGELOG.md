@@ -70,6 +70,8 @@ and this project adheres to
   `expected struct LayoutPatch` in place of `expected struct RawLayoutConfig`,
   and `segments.dir = 5` gives `expected struct DirSegmentPatch` in place of
   `expected struct RawDirSegmentConfig`.
+- The crates.io package leaves out `docs/`, `scripts/`, `pkg/`, `.github/` and
+  `AGENTS.md`. Building, testing and the examples need none of them.
 
 ### Fixed
 
