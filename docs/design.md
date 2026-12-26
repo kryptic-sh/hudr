@@ -31,7 +31,10 @@ they are, and what was declined.
   restart from 0 as Codex's own counts do. hudr does not turn that into 100%:
   the same marks, with a total that is right, are left by a remote compaction, a
   rollback or a new context window after it (source read at `2cbbf0c9b5`,
-  2026-09-08).
+  2026-09-08). Showing 100% only where the last total is 0, which those do not
+  leave in practice, was declined on 2026-12-27: none of 80,529 `token_count`
+  events in 405 local session files had these marks, since Codex compacts before
+  the window is full.
 - `hrdr`: the fields were checked against `kryptic-sh/hrdr`
   (`crates/hrdr-app/src/status.rs`). The JSON hudr receives is now
   `StatusLinePayload` in `crates/hrdr-app/src/statusline.rs`. No capture is
