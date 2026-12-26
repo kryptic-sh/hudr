@@ -1,0 +1,6 @@
+# `cargo fmtv` formats with one imported item per line, and `cargo fmtv --check`
+# checks it. It is an alias because `imports_layout` is unstable
+# (rust-lang/rustfmt#3361): stable takes it on the command line but ignores it
+# in rustfmt.toml. A plain `cargo fmt` undoes the layout.
+[alias]
+fmtv = "fmt --all -- --config imports_layout=Vertical"

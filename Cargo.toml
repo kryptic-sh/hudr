@@ -11,8 +11,9 @@ readme = "README.md"
 authors = ["mxaddict <mxaddict@kryptic.sh>"]
 keywords = ["statusline", "cli", "llm", "claude", "tui"]
 categories = ["command-line-utilities"]
-# README screenshots: the crate's code never reads them.
-exclude = ["docs/images/"]
+# README screenshots, the cargo alias for formatting and the commits `git blame`
+# skips: the crate's code never reads them.
+exclude = ["docs/images/", ".cargo/", ".git-blame-ignore-revs"]
 
 # Package channel values Cargo has no field for, read by the kryptic-sh/actions
 # packaging actions (alpine-apk, aur-bin, brew-tap, scoop-bucket).

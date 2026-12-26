@@ -278,7 +278,8 @@ Each comes with a test where behaviour can change. None adds a dependency.
     permissions error if one can be provoked.
 24. Item 8: the missing docs.
 25. Set `exclude` in `Cargo.toml` to `/AGENTS.md`, `/docs/`, `/.github/`,
-    `/scripts/` and `/pkg/`. Today only `docs/images/` is excluded. No code
+    `/scripts/` and `/pkg/`, beside the `.cargo/` and `.git-blame-ignore-revs`
+    already there. Of `docs/`, only `docs/images/` is excluded today. No code
     includes a file from these, and the release jobs read `pkg/` from the
     checkout. Proof: `cargo package --list`, and `cargo package --locked` in CI.
 
