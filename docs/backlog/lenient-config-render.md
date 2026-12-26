@@ -7,5 +7,7 @@ back to the whole default config when loading fails. So one unknown key (a typo,
 or a key a later release renamed) makes a harness render the default bar with
 exit 0, and only the log says why.
 
-The idea: a render drops and logs only the bad key, while `doctor`, `preview`
-and `codex` stay strict. Any config key rename waits for this.
+Decided by the owner on 2026-12-26: a render drops and logs only the bad key and
+keeps the rest, with no marker in the bar, while `doctor`, `preview` and `codex`
+stay strict. It is slice 26 of [the refactor plan](../plan/refactor.md), after
+`config.rs` is split and before any config key is renamed.

@@ -63,6 +63,15 @@ module
   from `hjkl` into a crate of its own is tracked in `kryptic-sh/hjkl`'s backlog,
   for later reuse.
 
+## Publish secrets
+
+`publish-crates`, `aur-bin`, `brew-tap` and `scoop-bucket` read their secrets
+from the organisation, so a key is rotated in one place for every kryptic-sh
+repository (decided 2026-12-18, confirmed 2026-12-26). The `v*` tag policy of
+the `release` environment gates those jobs. Moving the secrets into that
+environment was declined: it would limit them to the jobs that name it, but each
+repository would need its own copies.
+
 ## Minimum Rust version
 
 `rust-version` in `Cargo.toml` is above hudr's real floor on purpose, to match
@@ -109,3 +118,7 @@ macOS to the job if such a build ever breaks on `rust-version`.
 - **`regex`** for the effort suffix in a model's name. It is one fixed pattern
   (`format::strip_effort_suffix`), and a regex engine is start-up and binary
   cost for it.
+- **Flat input keys for hrdr** (`cost_usd`, `vim_mode`, `subagents_running`,
+  `subagents_total`), 2026-12-26. `HudInput` reads the nested `cost`, `vim` and
+  `subagents`; a second spelling of each has to be kept working, to save hrdr a
+  few lines.

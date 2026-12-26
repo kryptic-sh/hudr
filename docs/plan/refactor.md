@@ -2,9 +2,12 @@
 
 ## Status
 
-Planned 2026-12-23, asked by the owner. Nothing is done, and nothing starts
-until the owner says so. The rules are the organisation block and "This project"
-in [AGENTS.md](../../AGENTS.md).
+Planned 2026-12-23, asked by the owner, who gave the go on 2026-12-26: first the
+small bugs that do not depend on it (the
+[`.deb` fix](../backlog/deb-glibc-depends.md) and the
+[preview payload](../backlog/preview-codex-payload.md)), then every slice.
+Nothing is done yet. The rules are the organisation block and "This project" in
+[AGENTS.md](../../AGENTS.md).
 
 ## Survey
 
@@ -54,7 +57,7 @@ each), and the other long tests.
 
 ## Names
 
-No config key, flag or environment variable is renamed.
+Before 1.0 a rename keeps no alias. No flag or environment variable is renamed.
 
 | Old                                                            | New                                                                                        | Kind     | Users see it             |
 | -------------------------------------------------------------- | ------------------------------------------------------------------------------------------ | -------- | ------------------------ |
@@ -73,15 +76,26 @@ No config key, flag or environment variable is renamed.
 | `claude_code_2_1_337`                                          | `the_captured_claude_code_2_1_337_payload_is_read_in_full`                                 | test     | no                       |
 | `antigravity_cli_1_5_25`                                       | `the_captured_antigravity_cli_1_5_25_payload_is_read_in_full`                              | test     | no                       |
 
-What a user has to change: an embedder fails to compile until it uses the new
-library name. TOML and JSON spellings do not change. hrdr (`crates/hrdr-tui`)
-embeds hudr and pins 0.5. Its tests read `HudState::branch` (slice 15) and the
-three subagent count fields (slice 21).
+The names without a unit (slice 27):
 
-Checked and fine: the other config keys, `HUDR_CONFIG` and `HUDR_LOG`, the CLI
-flags, module names. `HUDR` in `scripts/screenshots.*` is the project's stated
-exception. `HudInput`, the `Raw*` wire types and their fields, the harness
-settings keys and the Codex item names are fixed from outside and stay.
+| Old                         | New                   | Kind       | Users see it    |
+| --------------------------- | --------------------- | ---------- | --------------- |
+| `layout.padding`            | `padding_cols`        | config key | config, library |
+| `layout.fallback_width`     | `fallback_width_cols` | config key | config, library |
+| `max_width` on each segment | `max_width_cols`      | config key | config, library |
+| `HudState::ctx_used`        | `ctx_used_tokens`     | field      | library         |
+| `HudState::ctx_window`      | `ctx_window_tokens`   | field      | library         |
+
+What a user has to change: an embedder fails to compile until it uses the new
+library name, and a config using one of the three keys above has to be edited.
+Other TOML spellings and all JSON spellings do not change. hrdr
+(`crates/hrdr-tui`) embeds hudr and pins 0.5. Its tests read `HudState::branch`
+(slice 15) and the three subagent count fields (slice 21).
+
+Checked and fine: the remaining config keys, `HUDR_CONFIG` and `HUDR_LOG`, the
+CLI flags, module names. `HUDR` in `scripts/screenshots.*` is the project's
+stated exception. `HudInput`, the `Raw*` wire types and their fields, the
+harness settings keys and the Codex item names are fixed from outside and stay.
 
 ## Rust idiom
 
@@ -206,18 +220,17 @@ unit.
 
 ### Fix before the cuts
 
-8. **The raw path for both lookups** (decision 1, which must be settled first).
-   `derive_state` gives `git::resolve` and, as `settings_dir`, the Claude
-   settings lookup the trimmed and stripped text. Give both the unchanged value
-   of the field `first_non_empty` picks, so a blank `current_dir` still falls
-   through to `cwd`. A `fix` commit of its own, with a `Fixed` entry. Test: a
-   repository in a directory whose name holds `U+202E`, which `sanitize_text`
-   strips and every OS allows; it must be seen to fail without the fix. A
-   leading space would prove nothing, as trimming leaves one inside a path, and
-   Windows drops a trailing one. Add to AGENTS.md "This project" that
-   `HudState`'s three directory fields are display text, not paths. The bug was
-   read from the source, not run. Must not break: the sanitised `HudState`
-   fields.
+8. **The raw path for both lookups** (decision 1). `derive_state` gives
+   `git::resolve` and, as `settings_dir`, the Claude settings lookup the trimmed
+   and stripped text. Give both the unchanged value of the field
+   `first_non_empty` picks, so a blank `current_dir` still falls through to
+   `cwd`. A `fix` commit of its own, with a `Fixed` entry. Test: a repository in
+   a directory whose name holds `U+202E`, which `sanitize_text` strips and every
+   OS allows; it must be seen to fail without the fix. A leading space would
+   prove nothing, as trimming leaves one inside a path, and Windows drops a
+   trailing one. Add to AGENTS.md "This project" that `HudState`'s three
+   directory fields are display text, not paths. The bug was read from the
+   source, not run. Must not break: the sanitised `HudState` fields.
 
 ### Cuts
 
@@ -271,6 +284,39 @@ Each comes with a test where behaviour can change. None adds a dependency.
     includes a file from these, and the release jobs read `pkg/` from the
     checkout. Proof: `cargo package --list`, and `cargo package --locked` in CI.
 
+### Config keys
+
+26. **[A render drops only the bad key](../backlog/lenient-config-render.md)**,
+    any time after slice 3 and before slice 27. A `Changed` entry.
+27. **The names without a unit** (table above). `Breaking`, with old and new
+    names, and no alias. Update the README's note on Claude's `statusLine`
+    padding, `docs/design.md` and the samples. Proof: a config with an old key
+    keeps its other settings in a render, and `doctor` names the key. At the
+    release, ask the dotfiles session to check its hudr config for the old keys.
+
+### For embedders
+
+Asked for by hrdr (`crates/hrdr-tui/src/hudr_status.rs`), approved by the owner
+on 2026-12-26 for 0.8.0. Each has a changelog entry.
+
+28. **The rendered lines as data.** A public function next to `render` that
+    returns the lines of `StyledRun` which `render_with` builds for
+    `serialize_ansi`; `render` goes through it. hrdr parses the ANSI string back
+    into spans today, and the number of lines gives it the height of its status
+    row. After slice 5. Proof: serialising its lines gives the bytes `render`
+    returns, for each layout.
+29. **Every path a config came from.** `Config::load_from` returns one
+    `ConfigSource`, which does not name a sibling `layout.toml` loaded beside
+    `config.toml`. Return each path read or looked for, missing ones included,
+    so that an embedder knows when to reload; `doctor` uses it too. After
+    slice 3. `Breaking`.
+30. **Sub-agent counts as input.** `HudInput::subagents` takes the counts of
+    slice 21 as well as a list, so an embedder does not make up entries. With or
+    after slice 21. The payloads read today must still parse.
+31. **Host limits.** A render option for ASCII icons at most and for no colour,
+    applied after the config and never turning icons back on: `icons = "none"`
+    stays. After slice 28.
+
 ## What breaks silently here
 
 - **The build without `cli`.** hrdr uses it, and CI does not make it until
@@ -287,8 +333,8 @@ Each comes with a test where behaviour can change. None adds a dependency.
   - hrdr's `docs/plan/05-statusline-usage.md` names
     `HudState::subagents_reported` (slice 21).
   - The README names no source file.
-- **Config keys.** No slice renames one. An unknown key rejects the whole file,
-  and a render then draws the default bar with exit 0.
+- **Config keys.** Slice 27 renames three. Until slice 26 lands, an unknown key
+  rejects the whole file, and a render then draws the default bar with exit 0.
 - **Wire names.** Renaming a `HudState` field is safe. Renaming a `HudInput`
   field is not: its Rust name is the JSON name unless `serde` renames it.
 - Nothing uses `module_path!`, `file!`, `#[path]` or a log target.
@@ -300,10 +346,10 @@ Each comes with a test where behaviour can change. None adds a dependency.
 
 - **Every slice:** the commands in AGENTS.md "This project", the two no-`cli`
   commands of slice 1, and `CHANGELOG.md` where a user would notice.
-- **Slices on the render path** (8, 9, 10, 12, 13, 17, 18, 20, 21, 22):
-  `bench_inproc` and `bench_spawn` against one baseline, built before slice 2
-  and kept in a checkout of its own. Every slice is compared with it, never with
-  the slice before, so small losses cannot add up.
+- **Slices on the render path** (8, 9, 10, 12, 13, 17, 18, 20, 21, 22, 26, 28,
+  29, 31): `bench_inproc` and `bench_spawn` against one baseline, built before
+  slice 2 and kept in a checkout of its own. Every slice is compared with it,
+  never with the slice before, so small losses cannot add up.
   - Run at least 10 interleaved pairs, baseline then slice, under `gatr perf` on
     a quiet machine.
   - First time the baseline against itself the same way. If that spread exceeds
@@ -333,8 +379,8 @@ Each comes with a test where behaviour can change. None adds a dependency.
   they have one responsibility.
 - `segments.context.bold_filled`. It reads like part of the `filled_*` family,
   but it applies to the warn and critical states too, so `filled_bold` would
-  mislead. Any later config key rename waits for
-  [the lenient-render idea](../backlog/lenient-config-render.md).
+  mislead. Any config key rename waits for
+  [the lenient render](../backlog/lenient-config-render.md).
 - `HarnessArg::kind`, `RenderArgs::overrides` and
   `CommonSegmentConfig::into_patch`: `kind` returns an `Option`, `overrides`
   borrows, and `into_patch` is private and named as the rules ask.
@@ -342,25 +388,16 @@ Each comes with a test where behaviour can change. None adds a dependency.
 - The preview payloads: a lookup table.
 - `HudInput`'s flat shape and every name fixed from outside.
 
-## Decisions for the owner
+## Decisions
 
-1. **`HudState`'s `cwd`, `project_dir` and `git_worktree` are `String`**, and
-   the rule says paths are `Path`. What a user sees today: in a directory whose
-   name ends with a space, or holds a control or bidi character, the bar shows
-   no branch or another directory's, and Claude Code's gauge may read another
-   project's settings. Options: (a) hold the raw `PathBuf` and sanitise where
-   drawn, which moves the safety boundary and hands embedders unsafe text; (b)
-   keep them as display text, give the Git lookup and the Claude settings lookup
-   (`settings_dir`) the raw path, and say so in "This project"; (c) only change
-   the type, which fixes nothing. Recommend (b). Settle it before slice 8.
-2. **Unit suffixes** on `ctx_used`, `ctx_window`, `padding`, `fallback_width`,
-   `max_width`. `MIN_WINDOW` gains `_TOKENS` because `claude.rs` reads windows
-   written in tokens, thousands and millions, and `MAX_THOUSANDS` beside it is
-   not in tokens. `ctx_window` sits among token fields and follows the payload's
-   `context_window`. Options: leave these five, or add `_tokens` and `_cols`.
-   Recommend leave: three are config keys users have set.
-3. **`ci.yml`** could be split into checks and a reusable release workflow.
-   Options: leave, or split. Recommend leave: a split changes the job gates and
-   secret passing, which only a real tag fully proves.
-4. **Release.** Ship all the `Breaking` slices in one 0.7.0 (recommended), or
-   let them go out with whatever cut comes next.
+Settled by the owner on 2026-12-26:
+
+1. **Paths.** `HudState`'s `cwd`, `project_dir` and `git_worktree` stay display
+   text (`String`), and the Git lookup and the Claude settings lookup get the
+   raw path (slice 8). Holding the raw `PathBuf` instead was declined: it hands
+   embedders text that is not sanitised.
+2. **Unit suffixes** are added, config keys included, with no alias (slice 27).
+3. **`ci.yml`** stays one file. A split changes the job gates and secret
+   passing, which only a real tag fully proves.
+4. **Release.** Every `Breaking` slice ships in one 0.8.0, so hrdr adapts once.
+   Urgent fixes ship before the first of them lands.
