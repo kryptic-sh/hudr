@@ -1,0 +1,5 @@
+# Commits that only reformat. GitHub skips them in blame; for a local
+# `git blame`: git config blame.ignoreRevsFile .git-blame-ignore-revs
+
+# style: put each imported item on its own line
+de8d24d92d603d33bf8c457f9e934ddda14ce3a2
