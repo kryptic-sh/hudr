@@ -18,6 +18,8 @@ use std::process::{
 };
 use std::time::Instant;
 
+use tempfile::TempDir;
+
 const ROUNDS: usize = 50;
 const WARMUP: usize = 5;
 
@@ -100,7 +102,15 @@ fn has_sh_and_jq() -> bool {
         .is_ok_and(|s| s.success())
 }
 
-fn main() {
+/// What each run needs: the binaries, the home directory and hudr's payload.
+struct Fixtures {
+    hudr_bin: PathBuf,
+    noop_bin: PathBuf,
+    tmp: TempDir,
+    payload: Vec<u8>,
+}
+
+fn setup_fixtures() -> Fixtures {
     let target_dir = PathBuf::from("target").join("release");
     let hudr_bin = target_dir.join(exe_name("hudr"));
     let noop_bin = target_dir.join("examples").join(exe_name("noop"));
@@ -119,26 +129,60 @@ fn main() {
     fs::write(repo_dir.join(".git").join("HEAD"), "ref: refs/heads/main\n").unwrap();
     let payload = build_payload(&repo_dir);
 
-    let mut legacy_script = if has_sh_and_jq() {
-        find_legacy_script()
-    } else {
-        None
-    };
+    Fixtures {
+        hudr_bin,
+        noop_bin,
+        tmp,
+        payload,
+    }
+}
 
-    let (_, sample_out) = run_once(&hudr_bin, &[], &payload, tmp.path()).expect("hudr sanity run");
+fn check_hudr_renders(fixtures: &Fixtures) {
+    let Fixtures {
+        hudr_bin,
+        tmp,
+        payload,
+        ..
+    } = fixtures;
+
+    let (_, sample_out) = run_once(hudr_bin, &[], payload, tmp.path()).expect("hudr sanity run");
     assert!(!sample_out.is_empty(), "hudr rendered empty output");
+}
+
+/// Runs every program unmeasured; a legacy script that fails is dropped.
+fn warm_up(fixtures: &Fixtures, legacy_script: &mut Option<PathBuf>) {
+    let Fixtures {
+        hudr_bin,
+        noop_bin,
+        tmp,
+        payload,
+    } = fixtures;
 
     for _ in 0..WARMUP {
-        let _ = run_once(&noop_bin, &[], b"", tmp.path()).expect("noop warmup");
-        let _ = run_once(&hudr_bin, &[], &payload, tmp.path()).expect("hudr warmup");
-        if let Some(ref script) = legacy_script {
+        let _ = run_once(noop_bin, &[], b"", tmp.path()).expect("noop warmup");
+        let _ = run_once(hudr_bin, &[], payload, tmp.path()).expect("hudr warmup");
+        if let Some(ref script) = *legacy_script {
             let s = script.to_string_lossy();
-            if let Err(err) = run_once(Path::new("sh"), &[s.as_ref()], &payload, tmp.path()) {
+            if let Err(err) = run_once(Path::new("sh"), &[s.as_ref()], payload, tmp.path()) {
                 eprintln!("note: skipping optional legacy baseline ({err})");
-                legacy_script = None;
+                *legacy_script = None;
             }
         }
     }
+}
+
+/// Returns the sorted times of noop, hudr and the legacy script, the last empty
+/// when that script is missing or fails.
+fn measure(
+    fixtures: &Fixtures,
+    legacy_script: &mut Option<PathBuf>,
+) -> (Vec<u64>, Vec<u64>, Vec<u64>) {
+    let Fixtures {
+        hudr_bin,
+        noop_bin,
+        tmp,
+        payload,
+    } = fixtures;
 
     let mut noop_ns = Vec::with_capacity(ROUNDS);
     let mut hudr_ns = Vec::with_capacity(ROUNDS);
@@ -146,23 +190,23 @@ fn main() {
 
     for _ in 0..ROUNDS {
         noop_ns.push(
-            run_once(&noop_bin, &[], b"", tmp.path())
+            run_once(noop_bin, &[], b"", tmp.path())
                 .expect("noop run")
                 .0,
         );
         hudr_ns.push(
-            run_once(&hudr_bin, &[], &payload, tmp.path())
+            run_once(hudr_bin, &[], payload, tmp.path())
                 .expect("hudr run")
                 .0,
         );
-        if let Some(ref script) = legacy_script {
+        if let Some(ref script) = *legacy_script {
             let s = script.to_string_lossy();
-            match run_once(Path::new("sh"), &[s.as_ref()], &payload, tmp.path()) {
+            match run_once(Path::new("sh"), &[s.as_ref()], payload, tmp.path()) {
                 Ok((ns, _)) => legacy_ns.push(ns),
                 Err(err) => {
                     eprintln!("note: dropping optional legacy baseline ({err})");
                     legacy_ns.clear();
-                    legacy_script = None;
+                    *legacy_script = None;
                 }
             }
         }
@@ -171,9 +215,13 @@ fn main() {
     noop_ns.sort_unstable();
     hudr_ns.sort_unstable();
     legacy_ns.sort_unstable();
+    (noop_ns, hudr_ns, legacy_ns)
+}
 
-    let noop_p50 = percentile_ms(&noop_ns, 0.50);
-    let hudr_p50 = percentile_ms(&hudr_ns, 0.50);
+/// Prints the percentiles and returns the p50 of hudr and its delta to noop.
+fn report(payload: &[u8], noop_ns: &[u64], hudr_ns: &[u64], legacy_ns: &[u64]) -> (f64, f64) {
+    let noop_p50 = percentile_ms(noop_ns, 0.50);
+    let hudr_p50 = percentile_ms(hudr_ns, 0.50);
     let delta_p50 = hudr_p50 - noop_p50;
 
     println!(
@@ -183,25 +231,28 @@ fn main() {
     println!(
         "  noop   p50={:6.2} ms  p95={:6.2} ms  p99={:6.2} ms",
         noop_p50,
-        percentile_ms(&noop_ns, 0.95),
-        percentile_ms(&noop_ns, 0.99)
+        percentile_ms(noop_ns, 0.95),
+        percentile_ms(noop_ns, 0.99)
     );
     println!(
         "  hudr   p50={:6.2} ms  p95={:6.2} ms  p99={:6.2} ms",
         hudr_p50,
-        percentile_ms(&hudr_ns, 0.95),
-        percentile_ms(&hudr_ns, 0.99)
+        percentile_ms(hudr_ns, 0.95),
+        percentile_ms(hudr_ns, 0.99)
     );
     println!("  delta (hudr - noop) p50 = {delta_p50:+.2} ms");
     if !legacy_ns.is_empty() {
         println!(
             "  legacy p50={:6.2} ms  p95={:6.2} ms  p99={:6.2} ms",
-            percentile_ms(&legacy_ns, 0.50),
-            percentile_ms(&legacy_ns, 0.95),
-            percentile_ms(&legacy_ns, 0.99)
+            percentile_ms(legacy_ns, 0.50),
+            percentile_ms(legacy_ns, 0.95),
+            percentile_ms(legacy_ns, 0.99)
         );
     }
+    (hudr_p50, delta_p50)
+}
 
+fn check_gate(hudr_p50: f64, delta_p50: f64) {
     if cfg!(windows) {
         assert!(
             delta_p50 < 1.0,
@@ -214,4 +265,20 @@ fn main() {
         );
     }
     println!("PASS: cold-process latency within gate.");
+}
+
+fn main() {
+    let fixtures = setup_fixtures();
+
+    let mut legacy_script = if has_sh_and_jq() {
+        find_legacy_script()
+    } else {
+        None
+    };
+
+    check_hudr_renders(&fixtures);
+    warm_up(&fixtures, &mut legacy_script);
+    let (noop_ns, hudr_ns, legacy_ns) = measure(&fixtures, &mut legacy_script);
+    let (hudr_p50, delta_p50) = report(&fixtures.payload, &noop_ns, &hudr_ns, &legacy_ns);
+    check_gate(hudr_p50, delta_p50);
 }
