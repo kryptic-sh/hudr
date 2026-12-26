@@ -81,6 +81,21 @@ pub fn run_doctor_with(paths: &DoctorPaths, out: &mut impl Write) -> io::Result<
     writeln!(out)?;
 
     // 1. Config
+    let (cfg, config_ok) = report_config(paths, out)?;
+
+    // 2. Git discovery timing
+    writeln!(out)?;
+    report_git(paths, out)?;
+
+    // 3. Harnesses
+    writeln!(out)?;
+    report_harnesses(paths, &cfg, out)?;
+
+    Ok(config_ok)
+}
+
+/// Returns the config, or the defaults and `false` when it is invalid.
+fn report_config(paths: &DoctorPaths, out: &mut impl Write) -> io::Result<(Config, bool)> {
     let (cfg, config_ok) = match Config::load_from(paths.hudr_config.as_deref()) {
         Ok((cfg, ConfigSource::File(p))) => {
             if paths.hudr_config.as_deref() == Some(p.as_path()) {
@@ -134,9 +149,10 @@ pub fn run_doctor_with(paths: &DoctorPaths, out: &mut impl Write) -> io::Result<
             "  under Antigravity CLI, color = \"auto\" lowers truecolor to 256 colors; color = \"always\" keeps truecolor"
         )?;
     }
+    Ok((cfg, config_ok))
+}
 
-    // 2. Git discovery timing
-    writeln!(out)?;
+fn report_git(paths: &DoctorPaths, out: &mut impl Write) -> io::Result<()> {
     if let Some(cwd) = paths.cwd.as_deref() {
         let start = Instant::now();
         let info = git::resolve(
@@ -183,9 +199,11 @@ pub fn run_doctor_with(paths: &DoctorPaths, out: &mut impl Write) -> io::Result<
     } else {
         writeln!(out, "git: unavailable (could not determine cwd)")?;
     }
+    Ok(())
+}
 
-    // 3. Harnesses (read-only, never prints secrets or emails)
-    writeln!(out)?;
+/// Read-only, never prints secrets or emails.
+fn report_harnesses(paths: &DoctorPaths, cfg: &Config, out: &mut impl Write) -> io::Result<()> {
     writeln!(out, "harnesses:")?;
     inspect_json_statusline("antigravity (settings)", paths.agy_settings.as_deref(), out)?;
     inspect_json_statusline(
@@ -199,10 +217,9 @@ pub fn run_doctor_with(paths: &DoctorPaths, out: &mut impl Write) -> io::Result<
     {
         inspect_json_statusline("claude-work", Some(work), out)?;
     }
-    inspect_codex(&cfg, paths.codex_config.as_deref(), out)?;
+    inspect_codex(cfg, paths.codex_config.as_deref(), out)?;
     inspect_file_presence("hrdr", paths.hrdr_config.as_deref(), out)?;
-
-    Ok(config_ok)
+    Ok(())
 }
 
 fn inspect_json_statusline(
