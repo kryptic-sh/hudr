@@ -208,8 +208,9 @@ unit.
    - A test that renders a whole bar stays in the parent.
 6. Done. **`segments.rs`**: the quota code to `segments/quota.rs`. `gauge_runs`
    is in the parent, since the context gauge is drawn with it too.
-7. **`codex.rs`** into `status_line`, `atomic_write`. Update the file name for
-   the item names in AGENTS.md "This project".
+7. Done. **`codex.rs`** into `status_line`, `atomic_write`.
+   - The parent keeps `CodexError` and the printed forms with the document edit
+     and the sync.
 
 ### Fix before the cuts
 
@@ -381,8 +382,7 @@ entry.
   (deletes `src/claude.rs`) edits `state.rs`, `state/usage.rs`, `lib.rs` and
   `run.rs`. Whichever lands second follows the code.
 - The [Codex sync bug](../backlog/codex-sync-symlink.md) is fixed after slice
-  11, so `atomic_write_file` is moved (7) and cut (11) first. The Git lookup bug
-  is slice 8.
+  11, so `atomic_write_file` is cut first. The Git lookup bug is slice 8.
 
 ## Left alone
 
