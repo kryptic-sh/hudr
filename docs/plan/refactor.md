@@ -106,8 +106,8 @@ unit.
 4. Done. **`lib.rs`**: the render from stdin, with `RenderError`, into `run`.
    - The `cli` gate is on the `mod` line and on the `pub use`, not on the items.
 5. Done. **`render.rs`** into `layout`, `ansi`.
-   - The parent keeps the entry points and the width resolution. `render_with`
-     builds the lines with `layout` and passes them to `serialize_ansi`.
+   - The parent keeps the entry points and the width resolution. `build_lines`
+     builds the lines with `layout`, for `serialize_ansi` and for embedders.
    - `truncate_text_to_width` and `truncate_runs_to_width` are in `layout`, and
      `segments.rs` uses them through `crate::render`.
    - A test that renders a whole bar stays in the parent.
@@ -197,12 +197,9 @@ Slices 28 to 31 were asked for by hrdr (`crates/hrdr-tui/src/hudr_status.rs`),
 and the owner approved them on 2026-12-26 for 0.8.0. Each slice has a changelog
 entry.
 
-28. **The rendered lines as data.** A public function next to `render` that
-    returns the lines of `StyledRun` which `render_with` builds for
-    `serialize_ansi`; `render` goes through it. hrdr parses the ANSI string back
-    into spans today, and the number of lines gives it the height of its status
-    row. After slice 5. Proof: serialising its lines gives the bytes `render`
-    returns, for each layout.
+28. Done. **The rendered lines as data.** `render::render_lines`, with the
+    arguments of `render`, returns the lines of `StyledRun` with the color mode
+    applied to their styles.
 29. **Every path a config came from.** `Config::load_from` returns one
     `ConfigSource`, which does not name a sibling `layout.toml` loaded beside
     `config.toml`. Return each path read or looked for, missing ones included,
@@ -211,9 +208,15 @@ entry.
 30. **Sub-agent counts as input.** `HudInput::subagents` takes the counts of
     slice 21 as well as a list, so an embedder does not make up entries. With or
     after slice 21. The payloads read today must still parse.
-31. **Host limits.** A render option for ASCII icons at most and for no colour,
-    applied after the config and never turning icons back on: `icons = "none"`
-    stays. After slice 28.
+31. **Host limits.** ASCII icons at most and no colour, applied after the config
+    and never turning icons back on: `icons = "none"` stays. After slice 28.
+    - A method on `Config` does it without a break: the embedder calls it after
+      `apply_value` and before the render. It lowers `icons` from `nerd` or
+      `unicode` to `ascii` and sets `color` to `Never`. Not a render option:
+      `build_segments`, which is public, and `build_narrow` read `config.icons`
+      themselves.
+    - Open: a segment's own `icon` bypasses `config.icons`. Does "ASCII at most"
+      cover it?
 32. Done. **Codex's own context figure.** `total_tokens` on
     `RawCodexUsageBucket`. A full window is not recognised, since its marks are
     not its own: [Harness payloads](../design.md#harness-payloads).

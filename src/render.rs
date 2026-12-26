@@ -53,8 +53,77 @@ pub fn render(state: &HudState, config: &Config, cli_width: Option<u16>) -> Stri
     render_in_env(state, config, cli_width, |k| std::env::var_os(k))
 }
 
-/// [`render`] with the environment lookup, used for color detection and
-/// `$COLUMNS`, passed in.
+/// [`render`] with the environment lookup passed in.
+fn render_in_env(
+    state: &HudState,
+    config: &Config,
+    cli_width: Option<u16>,
+    env: impl Fn(&str) -> Option<OsString>,
+) -> String {
+    let (lines, color_mode) = lay_out_in_env(state, config, cli_width, env);
+    serialize_ansi(&lines, color_mode)
+}
+
+/// The status bar that [`render`] writes, as lines of styled runs, for a program
+/// that draws it itself.
+///
+/// Draw the runs of a line side by side: separators and padding are runs too.
+/// The number of lines is the height of the bar, at least 1; a blank bar is one
+/// line without runs. The styles are as [`render`] draws them, reduced to the
+/// color depth it would use. A color that is `None` is the terminal's default,
+/// and [`Color::Reset`] does not occur.
+///
+/// For a bar without color, set `config.color` to [`ColorMode::Never`] instead of
+/// ignoring the styles, since the context segment then shows its percentage as
+/// text.
+///
+/// Text from the payload and from Git is sanitized, but `separator`, a segment's
+/// `icon` and the context `format` are used as configured. They can hold control
+/// characters and escape sequences, and a line break there does not start a new
+/// line in the result.
+///
+/// [`Color::Reset`]: crate::theme::Color::Reset
+///
+/// ```
+/// use hudr::config::Config;
+/// use hudr::render::render_lines;
+/// use hudr::state::ingest_bytes;
+///
+/// let config = Config::default();
+/// let state = ingest_bytes(br#"{"model":"gem"}"#, &config.ingest_options(None))?;
+/// let lines = render_lines(&state, &config, Some(80));
+///
+/// assert_eq!(lines.len(), 1);
+/// for run in &lines[0] {
+///     println!("{:?} in {:?}", run.text, run.style.fg);
+/// }
+/// # Ok::<(), serde_json::Error>(())
+/// ```
+pub fn render_lines(
+    state: &HudState,
+    config: &Config,
+    cli_width: Option<u16>,
+) -> Vec<Vec<StyledRun>> {
+    render_lines_in_env(state, config, cli_width, |k| std::env::var_os(k))
+}
+
+/// [`render_lines`] with the environment lookup passed in.
+fn render_lines_in_env(
+    state: &HudState,
+    config: &Config,
+    cli_width: Option<u16>,
+    env: impl Fn(&str) -> Option<OsString>,
+) -> Vec<Vec<StyledRun>> {
+    let (mut lines, color_mode) = lay_out_in_env(state, config, cli_width, env);
+    for run in lines.iter_mut().flatten() {
+        run.style = run.style.in_color_mode(color_mode);
+    }
+    lines
+}
+
+/// The laid-out lines of the bar and the color depth to draw them in, which the
+/// styles do not have applied yet. `env` is the environment lookup, used for
+/// color detection and `$COLUMNS`.
 ///
 /// Under Antigravity CLI, auto-detected truecolor is lowered to 256 colors.
 /// Antigravity re-quantizes truecolor onto the 6x6x6 cube alone, so very dark
@@ -64,12 +133,12 @@ pub fn render(state: &HudState, config: &Config, cli_width: Option<u16>) -> Stri
 /// `color = "always"` keeps truecolor.
 ///
 /// [`rgb_to_ansi256`]: crate::theme::rgb_to_ansi256
-fn render_in_env(
+fn lay_out_in_env(
     state: &HudState,
     config: &Config,
     cli_width: Option<u16>,
     env: impl Fn(&str) -> Option<OsString>,
-) -> String {
+) -> (Vec<Vec<StyledRun>>, ResolvedColorMode) {
     let mut color_mode = resolve_color_mode_with(config.color, &env);
     if config.color == ColorMode::Auto
         && state.harness == HarnessKind::Antigravity
@@ -92,7 +161,8 @@ fn render_in_env(
         config.layout.fallback_width_cols,
         config.layout.padding_cols,
     );
-    render_with(state, config, color_mode, avail_width)
+    let lines = build_lines(state, config, color_mode, avail_width);
+    (lines, color_mode)
 }
 
 /// Pure testable rendering entry point with explicit color depth and width.
@@ -102,6 +172,17 @@ pub fn render_with(
     color_mode: ResolvedColorMode,
     avail_width: Option<usize>,
 ) -> String {
+    let lines = build_lines(state, config, color_mode, avail_width);
+    serialize_ansi(&lines, color_mode)
+}
+
+/// The laid-out lines of the bar, at least one, for [`serialize_ansi`].
+fn build_lines(
+    state: &HudState,
+    config: &Config,
+    color_mode: ResolvedColorMode,
+    avail_width: Option<usize>,
+) -> Vec<Vec<StyledRun>> {
     // One `[palette]` color that does not resolve drops all of `[palette]`. Why
     // it is not reported, and which configs can hold one: see `resolve_color`.
     let palette = config
@@ -156,8 +237,7 @@ pub fn render_with(
             lines.push(Vec::new());
         }
     }
-
-    serialize_ansi(&lines, color_mode)
+    lines
 }
 
 /// Resolve the available terminal column budget from CLI flag, harness JSON,
@@ -231,7 +311,10 @@ mod tests {
         IngestOptions,
         ingest_bytes,
     };
-    use crate::theme::ThemePreset;
+    use crate::theme::{
+        Color,
+        ThemePreset,
+    };
 
     #[test]
     fn truncate_narrows_quota_to_its_tightest_window_before_dropping_it() {
@@ -1000,5 +1083,209 @@ mod tests {
             "{lines:?}"
         );
         assert!(lines[1].ends_with("q:gem 5h 89% 53m"), "{lines:?}");
+    }
+
+    /// A payload with something for most segments.
+    const FULL_PAYLOAD: &[u8] = br#"{
+        "product": "antigravity",
+        "workspace": { "current_dir": "/tmp/hudr" },
+        "branch": "main",
+        "model": { "display_name": "Gemini 4 Neon (High)", "effort": "high" },
+        "context_window": {
+            "total_input_tokens": 12000,
+            "total_output_tokens": 3400,
+            "context_window_size": 200000,
+            "used_percentage": 50.0,
+            "current_usage": { "input_tokens": 100000 }
+        },
+        "quota": {
+            "gemini-5h": { "remaining_fraction": 0.89, "reset_in_seconds": 3230 },
+            "gemini-weekly": { "remaining_fraction": 0.06, "reset_in_seconds": 428771 }
+        },
+        "subagents": [{ "status": "running" }]
+    }"#;
+
+    /// Calls `check` with a full and an empty state in each layout, theme with
+    /// its own kind of colors, color setting and width, and with a name for the
+    /// case.
+    fn for_each_bar(mut check: impl FnMut(&str, &HudState, &Config, Option<u16>)) {
+        let layouts = [
+            "mode = \"truncate\"",
+            "mode = \"wrap\"",
+            "preset = \"two-line\"",
+            "preset = \"two-line\"\nmode = \"wrap\"",
+        ];
+        // Runs without a color, and bold ones that others follow.
+        let plain_and_bold = "[palette]\nseparator_fg = \"none\"\n\
+            [segments.context]\nempty_bg = \"none\"\n\
+            [segments.dir]\nbold = true\nbg = \"#102030\"\n";
+        for payload in [FULL_PAYLOAD, b"{}"] {
+            for layout in layouts {
+                for theme in ["tokyonight", "classic"] {
+                    for color in ["always", "256", "never"] {
+                        let config = format!(
+                            "theme = \"{theme}\"\ncolor = \"{color}\"\n\
+                             [layout]\n{layout}\n{plain_and_bold}"
+                        );
+                        let cfg = Config::parse_str(&config, None).unwrap();
+                        let state = ingest_bytes(payload, &cfg.ingest_options(None)).unwrap();
+                        for width in [0, 1, 2, 12, 28, 60, 90, 200] {
+                            let case = format!(
+                                "{} bytes, {layout}, {theme}, {color}, {width}",
+                                payload.len()
+                            );
+                            check(&case, &state, &cfg, Some(width));
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn serializing_the_laid_out_lines_gives_what_render_returns() {
+        for_each_bar(|case, state, cfg, width| {
+            let (lines, color_mode) = lay_out_in_env(state, cfg, width, |_| None);
+            let ansi = render(state, cfg, width);
+            assert_eq!(serialize_ansi(&lines, color_mode), ansi, "{case}");
+            let width = width.map(usize::from);
+            assert_eq!(render_with(state, cfg, color_mode, width), ansi, "{case}");
+
+            // Without a width from anywhere, the bar is as wide as it gets.
+            let (lines, color_mode) = lay_out_in_env(state, cfg, None, |_| None);
+            assert_eq!(
+                serialize_ansi(&lines, color_mode),
+                render_with(state, cfg, color_mode, None),
+                "{case}, unbounded"
+            );
+        });
+    }
+
+    /// Every character of a bar with the style it is drawn in, line by line, as
+    /// a terminal reads them from `ansi`.
+    fn styled_chars(ansi: &str) -> Vec<Vec<(char, Style)>> {
+        let mut style = Style::default();
+        let mut lines = Vec::new();
+        for line in ansi.lines() {
+            let mut drawn = Vec::new();
+            let mut rest = line;
+            while let Some(ch) = rest.chars().next() {
+                let Some(escape) = rest.strip_prefix("\x1b[") else {
+                    drawn.push((ch, style));
+                    rest = &rest[ch.len_utf8()..];
+                    continue;
+                };
+                let (codes, after) = escape.split_once('m').unwrap();
+                rest = after;
+                let mut codes = codes.split(';').map(|code| code.parse::<u8>().unwrap());
+                while let Some(code) = codes.next() {
+                    let mut next = || codes.next().unwrap();
+                    match code {
+                        0 => style = Style::default(),
+                        1 => style.bold = true,
+                        38 | 48 => {
+                            let color = match next() {
+                                5 => Color::Ansi256(next()),
+                                2 => Color::Rgb(next(), next(), next()),
+                                kind => panic!("color kind {kind} in {line:?}"),
+                            };
+                            if code == 38 {
+                                style.fg = Some(color);
+                            } else {
+                                style.bg = Some(color);
+                            }
+                        }
+                        _ => panic!("code {code} in {line:?}"),
+                    }
+                }
+            }
+            lines.push(drawn);
+        }
+        lines
+    }
+
+    // Compared by what is drawn, not by bytes: two colors that become the same
+    // 256-color index need one escape sequence once reduced, and two before.
+    #[test]
+    fn rendered_lines_hold_every_character_and_style_that_render_draws() {
+        let mut seen = Vec::new();
+        for_each_bar(|case, state, cfg, width| {
+            // The second bar has no width from anywhere.
+            let bars = [
+                (render_lines(state, cfg, width), render(state, cfg, width)),
+                (
+                    render_lines_in_env(state, cfg, None, |_| None),
+                    render_in_env(state, cfg, None, |_| None),
+                ),
+            ];
+            for (lines, ansi) in bars {
+                assert_eq!(lines.len(), ansi.matches('\n').count(), "{case}");
+                let from_runs: Vec<Vec<_>> = lines
+                    .iter()
+                    .map(|runs| {
+                        runs.iter()
+                            .flat_map(|run| run.text.chars().map(|ch| (ch, run.style)))
+                            .collect()
+                    })
+                    .collect();
+                assert_eq!(from_runs, styled_chars(&ansi), "{case}");
+                seen.extend(from_runs.into_iter().flatten().map(|(_, style)| style));
+            }
+        });
+        // The cases drew each thing a style can hold, and its absence.
+        assert!(seen.iter().any(|s| s.bold && s.bg.is_some()));
+        assert!(seen.contains(&Style::default()));
+        assert!(seen.iter().any(|s| matches!(s.fg, Some(Color::Rgb(..)))));
+        assert!(seen.iter().any(|s| matches!(s.fg, Some(Color::Ansi256(_)))));
+    }
+
+    #[test]
+    fn the_number_of_rendered_lines_is_the_height_of_the_bar() {
+        let full = ingest_bytes(FULL_PAYLOAD, &IngestOptions::default()).unwrap();
+        let empty = ingest_bytes(b"{}", &IngestOptions::default()).unwrap();
+        let lines = |state: &HudState, config: &str, width| {
+            let cfg = Config::parse_str(config, None).unwrap();
+            render_lines(state, &cfg, Some(width))
+        };
+        let two_line = "[layout]\npreset = \"two-line\"\n";
+
+        assert_eq!(lines(&full, "", 80).len(), 1);
+        assert_eq!(lines(&full, two_line, 80).len(), 2);
+        assert!(lines(&full, "[layout]\nmode = \"wrap\"\n", 28).len() > 2);
+        // A blank bar is one line without runs, not no line.
+        assert_eq!(lines(&empty, two_line, 80), [[]]);
+        assert_eq!(lines(&full, two_line, 0), [[]]);
+    }
+
+    #[test]
+    fn rendered_lines_have_the_colors_of_the_detected_depth() {
+        let state = ingest_bytes(FULL_PAYLOAD, &IngestOptions::default()).unwrap();
+        let styles = |state: &HudState, name: &str, value: &str| -> Vec<Style> {
+            let env = |k: &str| (k == name).then(|| OsString::from(value));
+            render_lines_in_env(state, &Config::default(), Some(200), env)
+                .into_iter()
+                .flatten()
+                .map(|run| run.style)
+                .collect()
+        };
+        let is_rgb = |s: &Style| matches!(s.fg, Some(Color::Rgb(..)));
+
+        let plain = styles(&state, "NO_COLOR", "1");
+        assert!(!plain.is_empty());
+        assert!(plain.iter().all(|s| *s == Style::default()), "{plain:?}");
+
+        // Truecolor is lowered under Antigravity CLI only.
+        let lowered = styles(&state, "COLORTERM", "truecolor");
+        assert!(lowered.iter().any(|s| s.fg.is_some()));
+        assert!(!lowered.iter().any(is_rgb), "{lowered:?}");
+        let generic = HudState {
+            harness: HarnessKind::Generic,
+            ..state
+        };
+        assert!(
+            styles(&generic, "COLORTERM", "truecolor")
+                .iter()
+                .any(is_rgb)
+        );
     }
 }

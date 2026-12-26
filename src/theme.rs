@@ -31,6 +31,18 @@ impl Color {
     pub const fn ansi256(idx: u8) -> Self {
         Self::Ansi256(idx)
     }
+
+    /// The color that is drawn for this one under `mode`; `None` is the
+    /// terminal's default.
+    pub(crate) fn in_color_mode(self, mode: ResolvedColorMode) -> Option<Self> {
+        match (self, mode) {
+            (Self::Reset, _) | (_, ResolvedColorMode::None) => None,
+            (Self::Rgb(r, g, b), ResolvedColorMode::Ansi256) => {
+                Some(Self::Ansi256(rgb_to_ansi256(r, g, b)))
+            }
+            (Self::Rgb(..), ResolvedColorMode::TrueColor) | (Self::Ansi256(_), _) => Some(self),
+        }
+    }
 }
 
 /// Foreground, background, and text modifiers for a rendered run.
@@ -68,6 +80,17 @@ impl Style {
                 other => Some(other),
             },
             bold,
+        }
+    }
+
+    /// This style as it is drawn under `mode`: each color reduced to that depth,
+    /// never [`Color::Reset`], and nothing at all, bold included, under
+    /// [`ResolvedColorMode::None`].
+    pub(crate) fn in_color_mode(self, mode: ResolvedColorMode) -> Self {
+        Self {
+            fg: self.fg.and_then(|color| color.in_color_mode(mode)),
+            bg: self.bg.and_then(|color| color.in_color_mode(mode)),
+            bold: self.bold && mode != ResolvedColorMode::None,
         }
     }
 }
@@ -881,5 +904,21 @@ mod tests {
         assert_eq!(rgb_to_ansi256(0, 0, 255), 57);
         // Blue with a little green raises green rather than red.
         assert_eq!(rgb_to_ansi256(0, 40, 255), 27);
+    }
+
+    #[test]
+    fn a_reset_color_is_drawn_as_the_default_in_every_color_mode() {
+        let reset = Style {
+            fg: Some(Color::Reset),
+            bg: Some(Color::Reset),
+            bold: false,
+        };
+        for mode in [
+            ResolvedColorMode::TrueColor,
+            ResolvedColorMode::Ansi256,
+            ResolvedColorMode::None,
+        ] {
+            assert_eq!(reset.in_color_mode(mode), Style::default(), "{mode:?}");
+        }
     }
 }

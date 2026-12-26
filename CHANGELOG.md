@@ -14,6 +14,13 @@ and this project adheres to
   (see below). It never fails, and returns the config with a one-line message
   for each file that has a problem. `Config::load_from` still refuses such a
   file.
+- Library: `render::render_lines` returns the status bar as data, for a program
+  that draws it itself and would otherwise parse the escape sequences that
+  `render` writes. It takes the arguments of `render` and returns the lines,
+  each a list of `segments::StyledRun`, with their colors already reduced to
+  what the terminal can show. The number of lines is the height of the bar, at
+  least 1, unless a `separator`, `icon` or context `format` in the config holds
+  a line break: that stays inside its run.
 
 ### Changed
 

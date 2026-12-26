@@ -7,7 +7,6 @@ use crate::theme::{
     Color,
     ResolvedColorMode,
     Style,
-    rgb_to_ansi256,
 };
 
 /// Serialize laid-out lines into minimal ANSI SGR escape sequences terminated
@@ -91,14 +90,9 @@ fn write_style_transition(out: &mut String, from: Style, to: Style, color_mode: 
 
 fn color_sgr(color: Color, is_bg: bool, mode: ResolvedColorMode) -> Option<String> {
     let prefix = if is_bg { 48 } else { 38 };
-    match (color, mode) {
-        (Color::Reset, _) | (_, ResolvedColorMode::None) => None,
-        (Color::Ansi256(idx), _) => Some(format!("{prefix};5;{idx}")),
-        (Color::Rgb(r, g, b), ResolvedColorMode::TrueColor) => {
-            Some(format!("{prefix};2;{r};{g};{b}"))
-        }
-        (Color::Rgb(r, g, b), ResolvedColorMode::Ansi256) => {
-            Some(format!("{prefix};5;{}", rgb_to_ansi256(r, g, b)))
-        }
+    match color.in_color_mode(mode) {
+        None | Some(Color::Reset) => None,
+        Some(Color::Ansi256(idx)) => Some(format!("{prefix};5;{idx}")),
+        Some(Color::Rgb(r, g, b)) => Some(format!("{prefix};2;{r};{g};{b}")),
     }
 }
