@@ -52,6 +52,16 @@ assets = [
   { source = "pkgext/man/*.1", dest = "/usr/share/man/man1/", mode = "644", doc = true },
 ]
 
+# Dev and test builds keep line tables only, for less disk and link I/O.
+# Backtraces still name our files and lines; for our variables in a debugger,
+# build with `CARGO_PROFILE_DEV_DEBUG=full`.
+[profile.dev]
+debug = "line-tables-only"
+
+# Dependencies need no debug info: backtraces still name their functions.
+[profile.dev.package."*"]
+debug = false
+
 [profile.release]
 lto = "thin"
 codegen-units = 1

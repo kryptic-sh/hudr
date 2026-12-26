@@ -6,7 +6,6 @@ deletes its file and its line.
 
 ## Work queue
 
-- [Write less debug info in dev builds](dev-profile-debuginfo.md)
 - [The `.deb` declares the wrong glibc](deb-glibc-depends.md)
 - [`hudr preview`'s Codex sample shows no tokens or context gauge](preview-codex-payload.md)
 
