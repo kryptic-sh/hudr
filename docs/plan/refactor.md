@@ -200,7 +200,12 @@ unit.
      too.
 4. Done. **`lib.rs`**: the render from stdin, with `RenderError`, into `run`.
    - The `cli` gate is on the `mod` line and on the `pub use`, not on the items.
-5. **`render.rs`** into `layout`, `ansi`.
+5. Done. **`render.rs`** into `layout`, `ansi`.
+   - The parent keeps the entry points and the width resolution. `render_with`
+     builds the lines with `layout` and passes them to `serialize_ansi`.
+   - `truncate_text_to_width` and `truncate_runs_to_width` are in `layout`, and
+     `segments.rs` uses them through `crate::render`.
+   - A test that renders a whole bar stays in the parent.
 6. **`segments.rs`**: the quota code to `segments/quota.rs`, with its three
    tests.
 7. **`codex.rs`** into `status_line`, `atomic_write`. Update the file name for
