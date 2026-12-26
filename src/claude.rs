@@ -71,6 +71,8 @@ fn auto_compact_window_with(
     ]
     .into_iter()
     .flatten()
+    // A file that cannot be read or is not JSON sets nothing, like a missing
+    // one: the window is only a hint.
     .filter_map(|path| read_small_file(&path))
     .filter_map(|bytes| serde_json::from_slice(&bytes).ok())
     .collect();

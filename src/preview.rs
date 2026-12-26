@@ -159,9 +159,8 @@ pub fn run_preview(
             continue;
         }
         let opts = config.ingest_options(Some(case.harness));
-        let Ok(state) = ingest_bytes(case.payload.as_bytes(), &opts) else {
-            continue;
-        };
+        let state = ingest_bytes(case.payload.as_bytes(), &opts)
+            .expect("the built-in payloads are valid JSON objects");
         let effective_width = match (width, case.width_override) {
             (Some(w), Some(narrow)) => Some(w.min(narrow)),
             (Some(w), None) => Some(w),

@@ -112,6 +112,7 @@ fn format_with_icon(icon: &str, text: &str) -> String {
 
 fn resolve_style(cfg: &CommonSegmentConfig, default_fg: Color, palette: &Palette) -> Style {
     let fg = resolve_color(&cfg.fg, default_fg, palette);
+    // A background that does not resolve counts as unset, as in `resolve_color`.
     let bg = cfg
         .bg
         .as_ref()

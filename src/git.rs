@@ -100,6 +100,8 @@ struct GitDirs {
 
 /// Resolve Git metadata starting from `cwd` and walking up ancestor
 /// directories without spawning any subprocess.
+///
+/// Nothing that cannot be read is reported: the status bar shows what it can.
 pub fn resolve(cwd: &Path, options: GitOptions) -> Option<GitInfo> {
     let dirs = locate_git_dirs(cwd)?;
     let head_raw = read_small_text(&dirs.gitdir.join("HEAD"), META_FILE_MAX_BYTES)?;
@@ -344,6 +346,7 @@ fn find_loose_tag(root: &Path, dir: &Path, target_oid: &str, depth: usize) -> Op
     None
 }
 
+/// A tag whose name is not UTF-8 is skipped.
 fn find_packed_tag(packed_refs: &Path, target_oid: &str) -> Option<String> {
     let file = File::open(packed_refs).ok()?;
     let target_bytes = target_oid.as_bytes();

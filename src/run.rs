@@ -150,6 +150,7 @@ pub fn run_render_best_effort(
         ));
         state::ingest_bytes_reporting(b"", &ingest_opts)
     })
+    // The default is never used: an empty payload always parses.
     .unwrap_or_default();
     if !dropped.is_empty() {
         problems.push(dropped_fields_warning(&dropped));

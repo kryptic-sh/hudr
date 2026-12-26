@@ -101,6 +101,7 @@ pub fn resolve_color_mode_with(
             if env("NO_COLOR").is_some_and(|v| !v.is_empty()) {
                 return ResolvedColorMode::None;
             }
+            // A `TERM` or `COLORTERM` that is not UTF-8 counts as unset.
             let term = env("TERM")
                 .and_then(|v| v.into_string().ok())
                 .unwrap_or_default();

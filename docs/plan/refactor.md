@@ -72,11 +72,6 @@ harness settings keys and the Codex item names are fixed from outside and stay.
 No new dependency is needed for any item here. Errors are written by hand, as
 today.
 
-7. **Discarded failures:**
-   - `run_preview` skips a built-in payload that does not parse: `expect` it.
-   - `render_with`, `resolve_color` and `resolve_style` drop a colour or palette
-     error and fall back. The fallback stays, since a render has nowhere to
-     report it; say so. Only a `Config` changed after loading can reach it.
 8. **Public API docs.** 21 public types and functions have no `///` (fields and
    variants not counted), in `config.rs` and its modules, `theme.rs` and
    `git.rs`. 17 public functions returning `Result` have no `# Errors`. Counts
@@ -195,7 +190,7 @@ Each comes with a test where behaviour can change. None adds a dependency.
       no serde (for slice 30). A segment draws the counts as they are: a list
       never has more running than its total, but counts given as input can.
 22. Done. `simple_segment` takes `&str`.
-23. Item 7.
+23. Done. Discarded failures say why.
 24. Item 8: the missing docs.
 25. Set `exclude` in `Cargo.toml` to `/AGENTS.md`, `/docs/`, `/.github/`,
     `/scripts/` and `/pkg/`, beside the `.cargo/` and `.git-blame-ignore-revs`

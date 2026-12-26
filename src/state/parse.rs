@@ -28,6 +28,8 @@ pub(super) fn parse_payload(bytes: &[u8]) -> Result<(HudInput, Vec<String>), ser
     if bytes.is_empty() {
         return Ok((HudInput::default(), Vec::new()));
     }
+    // Returned for any failure below: it is about the payload as sent, which a
+    // later error may not be.
     let strict_err = match serde_json::from_slice(bytes) {
         Ok(raw) => return Ok((raw, Vec::new())),
         Err(err) => err,

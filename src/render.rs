@@ -101,6 +101,8 @@ pub fn render_with(
     color_mode: ResolvedColorMode,
     avail_width: Option<usize>,
 ) -> String {
+    // One `[palette]` color that does not resolve drops all of `[palette]`. Why
+    // it is not reported, and which configs can hold one: see `resolve_color`.
     let palette = config
         .resolve_palette()
         .unwrap_or_else(|_| Palette::for_preset(config.theme));
@@ -200,6 +202,7 @@ fn resolve_width_inset(
     let raw = cli_width
         .or_else(|| json_width.filter(|&w| w > 0))
         .or_else(|| {
+            // A value that is not a width (`u16`) counts as unset.
             env("COLUMNS")
                 .and_then(|v| v.into_string().ok())
                 .and_then(|s| s.trim().parse::<u16>().ok())

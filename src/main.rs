@@ -102,12 +102,15 @@ fn log(message: &str) {
     let Some(path) = paths::hudr_log_path() else {
         return;
     };
+    // A clock set before 1970 is logged as 1970.
     let now = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |d| d.as_secs());
     let _ = logfile::append(&path, message, now);
 }
 
+/// The config for a subcommand. This prints an error itself, so the caller only
+/// has to exit with a failure.
 fn load_config(args: &RenderArgs) -> Result<Config, ExitCode> {
     let cfg_path = paths::hudr_config_path(args.config.as_deref());
     match Config::load_from(cfg_path.as_deref()) {
@@ -184,6 +187,8 @@ fn run_codex_sync(
     };
     match codex::sync_codex_config(cfg, &target, mode, stdout) {
         Ok(SyncOutcome::DryRun) => ExitCode::SUCCESS,
+        // `Updated` and `UpToDate`: the config is already as asked, so a message
+        // that cannot be printed is not a failure.
         Ok(SyncOutcome::Updated(p)) => {
             let _ = writeln!(stdout, "synced Codex status_line -> {}", p.display());
             ExitCode::SUCCESS
