@@ -362,8 +362,8 @@ cargo machete && cargo deny --all-features check && cargo audit
 - A render with piped stdin writes nothing to stderr and exits successfully. A
   payload field of the wrong type is dropped, not fatal.
 - Names fixed from outside: `HudInput` and the nested `Raw*` types in
-  `src/state.rs`, the settings keys in `src/claude.rs`, the `status_line` item
-  names in `src/codex.rs`. `tests/fixtures/` holds captured payloads.
+  `src/state/wire.rs`, the settings keys in `src/claude.rs`, the `status_line`
+  item names in `src/codex.rs`. `tests/fixtures/` holds captured payloads.
 - Startup budget: under 2 ms. CI does not check it. The benchmarks assert limits
   of their own: `bench_inproc` the in-process p50 and p99; `bench_spawn` the 2
   ms cold-process p50 on Unix, and the difference from `noop` on Windows. Run

@@ -14,6 +14,8 @@
 //!   input itself: fill the struct's fields — the JSON wire shape, `None` for
 //!   an absent one — and pass it in, with no JSON anywhere.
 
+mod wire;
+
 use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -22,10 +24,7 @@ use std::time::{
     UNIX_EPOCH,
 };
 
-use serde::{
-    Deserialize,
-    Serialize,
-};
+use serde::Deserialize;
 use serde_json::value::RawValue;
 use serde_json::{
     Map,
@@ -42,6 +41,25 @@ use crate::git::{
     GitHead,
     GitInfo,
     GitOptions,
+};
+
+pub use wire::{
+    HudInput,
+    RawCodexTokenUsage,
+    RawCodexUsageBucket,
+    RawCompaction,
+    RawContextWindow,
+    RawCost,
+    RawCurrentUsage,
+    RawEffort,
+    RawModel,
+    RawQuotaEntry,
+    RawRateLimitBucket,
+    RawRateLimits,
+    RawSandbox,
+    RawSubagent,
+    RawVim,
+    RawWorkspace,
 };
 
 /// Detected or forced LLM CLI harness.
@@ -912,108 +930,6 @@ fn trim_ascii_bytes(bytes: &[u8]) -> &[u8] {
     &bytes[start..end]
 }
 
-// ── Wire deserialization structs ─────────────────────────────────────────────
-
-/// A harness payload as typed structs.
-///
-/// [`ingest_bytes`] parses harness JSON into this; a consumer that builds the
-/// input itself fills the same fields and calls [`HudState::from_input`]
-/// instead. The field names and `serde` renames are the JSON wire shape, so
-/// both paths derive the same [`HudState`] from the same values, and a field
-/// left `None` reads as absent — `output_style` included, where a hand-built
-/// `Some(Value::Null)` means what JSON's `null` does. Serializing emits every
-/// field, an unset one as `null`, which parses back to the same `HudInput`.
-///
-/// The struct is `#[non_exhaustive]`, so a field added later is not a breaking
-/// change. Outside this crate a struct literal is closed, so start from
-/// [`HudInput::default`] and set the fields you have.
-#[derive(Debug, Default, PartialEq, Deserialize, Serialize)]
-#[non_exhaustive]
-pub struct HudInput {
-    pub product: Option<String>,
-    pub cwd: Option<String>,
-    pub dir: Option<String>,
-    pub branch: Option<String>,
-    pub workspace: Option<RawWorkspace>,
-    pub model: Option<RawModel>,
-    pub provider: Option<String>,
-    pub model_provider: Option<String>,
-    pub effort: Option<RawEffort>,
-    #[serde(rename = "effortLevel")]
-    pub effort_level: Option<String>,
-    pub model_reasoning_effort: Option<String>,
-    pub reasoning_effort: Option<String>,
-    pub context_window: Option<RawContextWindow>,
-    pub token_usage: Option<RawCodexTokenUsage>,
-    pub tokens_in: Option<u64>,
-    pub tokens_out: Option<u64>,
-    pub ctx_used: Option<u64>,
-    pub used_tokens: Option<u64>,
-    pub auto_compact_enabled: Option<bool>,
-    pub compaction_reserved: Option<u64>,
-    pub auto_compact_at: Option<u64>,
-    pub compaction: Option<RawCompaction>,
-    pub quota: Option<BTreeMap<String, RawQuotaEntry>>,
-    pub rate_limits: Option<RawRateLimits>,
-    pub subagents: Option<Vec<RawSubagent>>,
-    /// Background commands still running; the flat `background_running` name is
-    /// the one the `hrdr` payload already sends.
-    pub background_running: Option<u64>,
-    pub task_count: Option<usize>,
-    pub agent_state: Option<String>,
-    pub cycle_mode: Option<String>,
-    pub sandbox: Option<RawSandbox>,
-    pub sandbox_policy: Option<String>,
-    pub vim: Option<RawVim>,
-    pub conversation_title: Option<String>,
-    pub session: Option<String>,
-    pub session_name: Option<String>,
-    pub session_id: Option<String>,
-    pub transcript_path: Option<String>,
-    pub output_style: Option<serde_json::Value>,
-    pub thread_id: Option<String>,
-    pub thread_name: Option<String>,
-    pub thread_title: Option<String>,
-    pub codex_version: Option<String>,
-    pub cost: Option<RawCost>,
-    pub ttft: Option<f64>,
-    pub ttft_secs: Option<f64>,
-    pub terminal_width: Option<u16>,
-}
-
-impl HudInput {
-    /// Whether the payload carries an `output_style` a harness actually sent.
-    ///
-    /// A [`HudInput`] built by hand can hold `Some(Value::Null)` where JSON can
-    /// only produce an absent field; both have to read as absent, or the
-    /// harness detection counts a null style as Claude Code's.
-    fn has_output_style(&self) -> bool {
-        self.output_style.as_ref().is_some_and(|v| !v.is_null())
-    }
-}
-
-/// Directories a harness reports in `workspace`.
-#[derive(Debug, Default, PartialEq, Deserialize, Serialize)]
-pub struct RawWorkspace {
-    pub current_dir: Option<String>,
-    pub project_dir: Option<String>,
-    pub git_worktree: Option<String>,
-}
-
-/// Model as a bare name (`"gem"`) or as the object Antigravity and Claude Code
-/// send.
-#[derive(Debug, PartialEq, Deserialize, Serialize)]
-#[serde(untagged)]
-pub enum RawModel {
-    Name(String),
-    Object {
-        id: Option<String>,
-        display_name: Option<String>,
-        effort: Option<RawEffort>,
-        provider: Option<String>,
-    },
-}
-
 impl RawModel {
     fn clean_display_name(&self) -> Option<String> {
         match self {
@@ -1023,200 +939,6 @@ impl RawModel {
             } => first_non_empty([display_name.as_deref(), id.as_deref()]),
         }
     }
-
-    fn effort(&self) -> Option<&str> {
-        match self {
-            Self::Name(_) => None,
-            Self::Object { effort, .. } => effort.as_ref().and_then(RawEffort::level),
-        }
-    }
-
-    fn provider(&self) -> Option<&str> {
-        match self {
-            Self::Name(_) => None,
-            Self::Object { provider, .. } => provider.as_deref(),
-        }
-    }
-}
-
-/// Effort as a bare string (`"high"`) or as the object Claude Code sends
-/// (`{"level": "high"}`).
-#[derive(Debug, PartialEq, Deserialize, Serialize)]
-#[serde(untagged)]
-pub enum RawEffort {
-    Level(String),
-    Object { level: Option<String> },
-}
-
-impl RawEffort {
-    fn level(&self) -> Option<&str> {
-        match self {
-            Self::Level(level) => Some(level),
-            Self::Object { level } => level.as_deref(),
-        }
-    }
-}
-
-/// The context window: a size alone (`1000000`), or as the object Claude Code
-/// and Antigravity send.
-#[derive(Debug, PartialEq, Deserialize, Serialize)]
-#[serde(untagged)]
-pub enum RawContextWindow {
-    SizeOnly(u64),
-    Object {
-        total_input_tokens: Option<u64>,
-        total_output_tokens: Option<u64>,
-        context_window_size: Option<u64>,
-        used_percentage: Option<f64>,
-        current_usage: Option<RawCurrentUsage>,
-    },
-}
-
-impl RawContextWindow {
-    fn total_input_tokens(&self) -> Option<u64> {
-        match self {
-            Self::SizeOnly(_) => None,
-            Self::Object {
-                total_input_tokens, ..
-            } => *total_input_tokens,
-        }
-    }
-
-    fn total_output_tokens(&self) -> Option<u64> {
-        match self {
-            Self::SizeOnly(_) => None,
-            Self::Object {
-                total_output_tokens,
-                ..
-            } => *total_output_tokens,
-        }
-    }
-
-    fn window_size(&self) -> Option<u64> {
-        match self {
-            Self::SizeOnly(n) => Some(*n),
-            Self::Object {
-                context_window_size,
-                ..
-            } => *context_window_size,
-        }
-    }
-
-    fn used_percentage(&self) -> Option<f64> {
-        match self {
-            Self::SizeOnly(_) => None,
-            Self::Object {
-                used_percentage, ..
-            } => *used_percentage,
-        }
-    }
-
-    fn current_usage_sum(&self) -> Option<u64> {
-        match self {
-            Self::SizeOnly(_) => None,
-            Self::Object { current_usage, .. } => current_usage.as_ref().map(|u| {
-                u.input_tokens
-                    .unwrap_or(0)
-                    .saturating_add(u.cache_read_input_tokens.unwrap_or(0))
-                    .saturating_add(u.cache_creation_input_tokens.unwrap_or(0))
-            }),
-        }
-    }
-}
-
-/// The current context usage Claude Code reports inside `context_window`.
-#[derive(Debug, Default, PartialEq, Deserialize, Serialize)]
-pub struct RawCurrentUsage {
-    pub input_tokens: Option<u64>,
-    pub cache_creation_input_tokens: Option<u64>,
-    pub cache_read_input_tokens: Option<u64>,
-}
-
-/// Codex CLI's `TokenUsageInfo`, which hudr reads under its own name,
-/// `token_usage`.
-#[derive(Debug, Default, PartialEq, Deserialize, Serialize)]
-pub struct RawCodexTokenUsage {
-    pub total_token_usage: Option<RawCodexUsageBucket>,
-    pub last_token_usage: Option<RawCodexUsageBucket>,
-    pub model_context_window: Option<u64>,
-}
-
-/// One set of token counts in [`RawCodexTokenUsage`]: the session's total or
-/// the last response's.
-#[derive(Debug, Default, PartialEq, Deserialize, Serialize)]
-pub struct RawCodexUsageBucket {
-    /// Includes `cached_input_tokens`.
-    pub input_tokens: Option<u64>,
-    pub cached_input_tokens: Option<u64>,
-    pub output_tokens: Option<u64>,
-}
-
-/// The auto-compaction threshold a harness publishes in `compaction`.
-#[derive(Debug, Default, PartialEq, Deserialize, Serialize)]
-pub struct RawCompaction {
-    pub enabled: Option<bool>,
-    pub reserved: Option<u64>,
-    pub trigger_at: Option<u64>,
-}
-
-/// One bucket of Antigravity's `quota` map.
-#[derive(Debug, Default, PartialEq, Deserialize, Serialize)]
-pub struct RawQuotaEntry {
-    pub remaining_fraction: Option<f64>,
-    pub reset_in_seconds: Option<u64>,
-    pub disabled: Option<bool>,
-}
-
-/// Claude Code's `rate_limits`.
-#[derive(Debug, Default, PartialEq, Deserialize, Serialize)]
-pub struct RawRateLimits {
-    pub five_hour: Option<RawRateLimitBucket>,
-    pub seven_day: Option<RawRateLimitBucket>,
-    pub primary: Option<RawRateLimitBucket>,
-    pub secondary: Option<RawRateLimitBucket>,
-}
-
-/// One `rate_limits` window.
-#[derive(Debug, Default, PartialEq, Deserialize, Serialize)]
-pub struct RawRateLimitBucket {
-    pub used_percentage: Option<f64>,
-    pub used_percent: Option<f64>,
-    pub remaining_fraction: Option<f64>,
-    pub reset_in_seconds: Option<u64>,
-    /// Absolute reset time in Unix seconds (Claude Code). Kept as raw JSON so
-    /// a value of another shape drops only the reset time, not the payload.
-    pub resets_at: Option<serde_json::Value>,
-}
-
-/// One entry of `subagents`.
-#[derive(Debug, Default, PartialEq, Deserialize, Serialize)]
-pub struct RawSubagent {
-    pub status: Option<String>,
-}
-
-/// `sandbox`: a name alone (`"Write"`), or the object with `enabled` and
-/// `mode`.
-#[derive(Debug, PartialEq, Deserialize, Serialize)]
-#[serde(untagged)]
-pub enum RawSandbox {
-    String(String),
-    Object {
-        enabled: Option<bool>,
-        mode: Option<String>,
-    },
-}
-
-/// The editor mode a harness reports in `vim`.
-#[derive(Debug, Default, PartialEq, Deserialize, Serialize)]
-pub struct RawVim {
-    pub mode: Option<String>,
-}
-
-/// The session's spend in `cost`.
-#[derive(Debug, Default, PartialEq, Deserialize, Serialize)]
-pub struct RawCost {
-    pub total_usd: Option<f64>,
-    pub total_cost_usd: Option<f64>,
 }
 
 #[cfg(test)]
@@ -1541,15 +1263,6 @@ mod tests {
     }
 
     #[test]
-    fn object_effort_without_level_yields_no_effort() {
-        for effort in ["{}", r#"{"level": null}"#] {
-            let json = format!(r#"{{"session_id": "abc-123", "effort": {effort}}}"#);
-            let state = ingest_bytes(json.as_bytes(), &IngestOptions::default()).unwrap();
-            assert_eq!(state.effort, None, "effort = {effort}");
-        }
-    }
-
-    #[test]
     fn ingests_each_stdin_effort_spelling() {
         for (key, harness) in [
             ("effortLevel", HarnessKind::Claude),
@@ -1561,17 +1274,6 @@ mod tests {
             assert_eq!(state.harness, harness, "key = {key}");
             assert_eq!(state.effort.as_deref(), Some("high"), "key = {key}");
         }
-    }
-
-    #[test]
-    fn ingests_object_effort_nested_in_model() {
-        let json = br#"{
-            "product": "antigravity",
-            "model": { "display_name": "Gemini 4 Neon", "effort": { "level": "medium" } }
-        }"#;
-
-        let state = ingest_bytes(json, &IngestOptions::default()).unwrap();
-        assert_eq!(state.effort.as_deref(), Some("medium"));
     }
 
     #[test]
@@ -2151,146 +1853,6 @@ mod tests {
     }
 
     #[test]
-    fn a_null_output_style_reads_as_absent() {
-        // A struct built by hand can hold `Some(Value::Null)` where JSON can
-        // only produce an absent field, and Claude Code is detected by an
-        // output style being present at all.
-        let absent = HudInput {
-            output_style: Some(Value::Null),
-            ..HudInput::default()
-        };
-        assert_eq!(
-            HudState::from_input(&absent, &IngestOptions::default()).harness,
-            HarnessKind::Generic
-        );
-        assert_eq!(
-            HudState::from_input(&absent, &IngestOptions::default()),
-            ingest_bytes(b"{}", &IngestOptions::default()).unwrap()
-        );
-
-        // A style the harness really sent still says Claude Code.
-        let present = HudInput {
-            output_style: Some(Value::String("default".to_string())),
-            ..HudInput::default()
-        };
-        assert_eq!(
-            HudState::from_input(&present, &IngestOptions::default()).harness,
-            HarnessKind::Claude
-        );
-    }
-
-    /// The doc's claim: serializing a [`HudInput`] and parsing it back gives the
-    /// same input, every field included. Set every field, since a field left
-    /// `None` round-trips as `null` whether or not its wire name is right.
-    #[test]
-    fn every_typed_input_field_survives_the_json_round_trip() {
-        let input = HudInput {
-            product: Some("claude".to_string()),
-            cwd: Some("/tmp/hudr".to_string()),
-            dir: Some("/tmp".to_string()),
-            branch: Some("main".to_string()),
-            workspace: Some(RawWorkspace {
-                current_dir: Some("/tmp/hudr".to_string()),
-                project_dir: Some("/tmp".to_string()),
-                git_worktree: Some("/tmp/worktree".to_string()),
-            }),
-            model: Some(RawModel::Name("model-name".to_string())),
-            provider: Some("anthropic".to_string()),
-            model_provider: Some("anthropic".to_string()),
-            effort: Some(RawEffort::Level("high".to_string())),
-            effort_level: Some("medium".to_string()),
-            model_reasoning_effort: Some("low".to_string()),
-            reasoning_effort: Some("xhigh".to_string()),
-            context_window: Some(RawContextWindow::SizeOnly(1_000_000)),
-            token_usage: Some(RawCodexTokenUsage {
-                total_token_usage: Some(RawCodexUsageBucket {
-                    input_tokens: Some(1),
-                    cached_input_tokens: Some(2),
-                    output_tokens: Some(3),
-                }),
-                last_token_usage: Some(RawCodexUsageBucket {
-                    input_tokens: Some(4),
-                    cached_input_tokens: Some(5),
-                    output_tokens: Some(6),
-                }),
-                model_context_window: Some(200_000),
-            }),
-            tokens_in: Some(7),
-            tokens_out: Some(8),
-            ctx_used: Some(9),
-            used_tokens: Some(10),
-            auto_compact_enabled: Some(true),
-            compaction_reserved: Some(11),
-            auto_compact_at: Some(12),
-            compaction: Some(RawCompaction {
-                enabled: Some(true),
-                reserved: Some(13),
-                trigger_at: Some(14),
-            }),
-            quota: Some(BTreeMap::from([(
-                "five-hour".to_string(),
-                RawQuotaEntry {
-                    remaining_fraction: Some(0.5),
-                    reset_in_seconds: Some(15),
-                    disabled: Some(false),
-                },
-            )])),
-            rate_limits: Some(RawRateLimits {
-                five_hour: Some(RawRateLimitBucket {
-                    used_percentage: Some(16.5),
-                    used_percent: Some(17.5),
-                    remaining_fraction: Some(0.25),
-                    reset_in_seconds: Some(18),
-                    resets_at: Some(serde_json::json!(19)),
-                }),
-                seven_day: None,
-                primary: Some(RawRateLimitBucket {
-                    used_percentage: None,
-                    used_percent: None,
-                    remaining_fraction: None,
-                    reset_in_seconds: None,
-                    resets_at: Some(serde_json::json!(20)),
-                }),
-                secondary: None,
-            }),
-            subagents: Some(vec![RawSubagent {
-                status: Some("running".to_string()),
-            }]),
-            background_running: Some(22),
-            task_count: Some(21),
-            agent_state: Some("working".to_string()),
-            cycle_mode: Some("plan".to_string()),
-            sandbox: Some(RawSandbox::String("Write".to_string())),
-            sandbox_policy: Some("strict".to_string()),
-            vim: Some(RawVim {
-                mode: Some("normal".to_string()),
-            }),
-            conversation_title: Some("title".to_string()),
-            session: Some("session".to_string()),
-            session_name: Some("name".to_string()),
-            session_id: Some("id".to_string()),
-            transcript_path: Some("/tmp/t.jsonl".to_string()),
-            output_style: Some(serde_json::json!({ "name": "default" })),
-            thread_id: Some("thread".to_string()),
-            thread_name: Some("thread-name".to_string()),
-            thread_title: Some("thread-title".to_string()),
-            codex_version: Some("1.2.3".to_string()),
-            cost: Some(RawCost {
-                total_usd: Some(0.42),
-                total_cost_usd: Some(0.43),
-            }),
-            ttft: Some(0.5),
-            ttft_secs: Some(0.25),
-            terminal_width: Some(120),
-        };
-
-        let json = serde_json::to_string(&input).unwrap();
-        let back: HudInput = serde_json::from_str(&json).unwrap();
-
-        assert_eq!(back, input);
-    }
-
-    #[test]
     fn a_reported_empty_subagent_list_is_a_known_zero() {
         let empty = ingest_bytes(br#"{"subagents": []}"#, &IngestOptions::default()).unwrap();
         assert!(empty.subagents_reported);
@@ -2360,25 +1922,6 @@ mod tests {
         }"#;
         assert_eq!(
             ingest_bytes(json, &IngestOptions::default()).unwrap(),
-            state
-        );
-    }
-
-    #[test]
-    fn a_json_only_alias_still_parses_and_means_the_typed_field() {
-        // `effortLevel` is the only spelling serde accepts for `effort_level`.
-        let (state, dropped) =
-            ingest_bytes_reporting(br#"{"effortLevel": "high"}"#, &IngestOptions::default())
-                .unwrap();
-        assert!(dropped.is_empty());
-        assert_eq!(state.effort.as_deref(), Some("high"));
-
-        let input = HudInput {
-            effort_level: Some("high".to_string()),
-            ..HudInput::default()
-        };
-        assert_eq!(
-            HudState::from_input(&input, &IngestOptions::default()),
             state
         );
     }
