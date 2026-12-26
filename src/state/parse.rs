@@ -44,9 +44,24 @@ pub(super) fn parse_payload(bytes: &[u8]) -> Result<(HudInput, Vec<String>), ser
     let Ok(root) = serde_json::from_slice::<BTreeMap<String, Box<RawValue>>>(bytes) else {
         return Err(strict_err);
     };
+    let (kept, dropped) = keep_readable_fields(&root)?;
+    // Nothing to drop means the strict pass failed on something the repair
+    // cannot see, such as a repeated field (the map keeps only the last).
+    if dropped.is_empty() {
+        return Err(strict_err);
+    }
+    let raw = serde_json::from_str(&kept).map_err(|_| strict_err)?;
+    Ok((raw, dropped))
+}
+
+/// The JSON object of what can be read of `root`, and the dotted paths of the
+/// fields dropped from it.
+fn keep_readable_fields(
+    root: &BTreeMap<String, Box<RawValue>>,
+) -> Result<(String, Vec<String>), serde_json::Error> {
     let mut dropped = Vec::new();
     let mut kept = String::from("{");
-    for (key, raw) in &root {
+    for (key, raw) in root {
         let key_json = serde_json::to_string(key)?;
         let alone = |text: &str| format!("{{{key_json}:{text}}}");
         let readable = |text: &str| serde_json::from_str::<HudInput>(&alone(text)).is_ok();
@@ -76,13 +91,7 @@ pub(super) fn parse_payload(bytes: &[u8]) -> Result<(HudInput, Vec<String>), ser
         kept.push_str(&text);
     }
     kept.push('}');
-    // Nothing to drop means the strict pass failed on something the repair
-    // cannot see, such as a repeated field (the map keeps only the last).
-    if dropped.is_empty() {
-        return Err(strict_err);
-    }
-    let raw = serde_json::from_str(&kept).map_err(|_| strict_err)?;
-    Ok((raw, dropped))
+    Ok((kept, dropped))
 }
 
 /// `bytes` with text serde_json refuses to decode replaced by U+FFFD, or
