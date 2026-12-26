@@ -17,3 +17,10 @@ Each was seen in a run, found while reviewing which errors hudr drops:
 - `exists()` in `src/doctor.rs` hides a refused permission: the hrdr config is
   then `(not found)`, and the `claude-work` line in `report_harnesses` is
   missing.
+- `hudr --completions <shell>` panics (exit 101) when it cannot write, since
+  `clap_complete::generate` does, so `write_completions` never returns the error
+  that `main.rs` handles. `Generator::try_generate`, or a buffer written with
+  `write_all`, returns it. The docs of `write_completions` change with it.
+- A config over the size limit is reported as not UTF-8 instead of too large if
+  the limit falls inside a character: `read_bounded_file` and
+  `load_codex_document` cut the file before decoding it. Compare the size first.
