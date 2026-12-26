@@ -21,11 +21,11 @@ use crate::format::sanitize_text;
 /// Size at which the log is moved aside to [`rotated_path`] and a new one
 /// started, which keeps it bounded as long as the move succeeds (see
 /// [`append`]).
-pub const MAX_LOG_BYTES: u64 = 1024 * 1024;
+pub const LOG_MAX_BYTES: u64 = 1024 * 1024;
 
 /// Append `message` to the log at `path` as one line, prefixed with
 /// `now_unix` as an RFC 3339 UTC timestamp. Creates the log's directory when
-/// missing, and first moves a log of [`MAX_LOG_BYTES`] or more to
+/// missing, and first moves a log of [`LOG_MAX_BYTES`] or more to
 /// [`rotated_path`], replacing the previous one; a lock beside the log stops
 /// renders logging at once from moving it twice. A move that fails is
 /// ignored: the line is still appended, to whichever log is current, so
@@ -50,7 +50,7 @@ pub fn append(path: &Path, message: &str, now_unix: u64) -> io::Result<()> {
 }
 
 fn is_full(path: &Path) -> bool {
-    fs::metadata(path).is_ok_and(|m| m.len() >= MAX_LOG_BYTES)
+    fs::metadata(path).is_ok_and(|m| m.len() >= LOG_MAX_BYTES)
 }
 
 /// Move the log at `path` to [`rotated_path`] if it is still full, holding an
@@ -161,7 +161,7 @@ mod tests {
     fn append_moves_a_full_log_aside_before_writing() {
         let tmp = tempfile::tempdir().unwrap();
         let path = tmp.path().join("hudr.log");
-        let full = vec![b'x'; usize::try_from(MAX_LOG_BYTES).unwrap()];
+        let full = vec![b'x'; usize::try_from(LOG_MAX_BYTES).unwrap()];
         fs::write(&path, &full).unwrap();
         fs::write(rotated_path(&path), "older").unwrap();
 
@@ -174,7 +174,7 @@ mod tests {
         );
 
         // Just under the limit, the log keeps growing in place.
-        let almost = vec![b'x'; usize::try_from(MAX_LOG_BYTES - 1).unwrap()];
+        let almost = vec![b'x'; usize::try_from(LOG_MAX_BYTES - 1).unwrap()];
         fs::write(&path, &almost).unwrap();
         append(&path, "more", 0).unwrap();
         assert!(fs::read(&path).unwrap().starts_with(&almost));
@@ -185,7 +185,7 @@ mod tests {
     fn a_render_that_finds_the_rotation_lock_held_leaves_the_move_to_its_holder() {
         let tmp = tempfile::tempdir().unwrap();
         let path = tmp.path().join("hudr.log");
-        let full = vec![b'x'; usize::try_from(MAX_LOG_BYTES).unwrap()];
+        let full = vec![b'x'; usize::try_from(LOG_MAX_BYTES).unwrap()];
         fs::write(&path, &full).unwrap();
         fs::write(rotated_path(&path), "older").unwrap();
 
@@ -215,7 +215,7 @@ mod tests {
     fn a_render_that_takes_the_lock_after_a_rotation_does_not_rotate_again() {
         let tmp = tempfile::tempdir().unwrap();
         let path = tmp.path().join("hudr.log");
-        let full = vec![b'x'; usize::try_from(MAX_LOG_BYTES).unwrap()];
+        let full = vec![b'x'; usize::try_from(LOG_MAX_BYTES).unwrap()];
         fs::write(rotated_path(&path), &full).unwrap();
         // The log another render just started, which this one saw full.
         fs::write(&path, "fresh\n").unwrap();
@@ -230,7 +230,7 @@ mod tests {
     fn a_lock_file_that_cannot_be_opened_still_lets_a_full_log_rotate() {
         let tmp = tempfile::tempdir().unwrap();
         let path = tmp.path().join("hudr.log");
-        let full = vec![b'x'; usize::try_from(MAX_LOG_BYTES).unwrap()];
+        let full = vec![b'x'; usize::try_from(LOG_MAX_BYTES).unwrap()];
         fs::write(&path, &full).unwrap();
         // A directory cannot be opened for writing on any OS. (A filesystem
         // without locks, the other unlocked case, has no portable test.)
@@ -249,7 +249,7 @@ mod tests {
     fn append_still_writes_when_the_log_cannot_be_moved_aside() {
         let tmp = tempfile::tempdir().unwrap();
         let path = tmp.path().join("hudr.log");
-        let full = vec![b'x'; usize::try_from(MAX_LOG_BYTES).unwrap()];
+        let full = vec![b'x'; usize::try_from(LOG_MAX_BYTES).unwrap()];
         fs::write(&path, &full).unwrap();
         // A non-empty directory in the way makes the move fail on every OS.
         fs::create_dir(rotated_path(&path)).unwrap();

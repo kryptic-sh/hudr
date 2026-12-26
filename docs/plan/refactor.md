@@ -45,11 +45,6 @@ Before 1.0 a rename keeps no alias. No flag or environment variable is renamed.
 
 | Old                                                            | New                                                                                        | Kind     | Users see it             |
 | -------------------------------------------------------------- | ------------------------------------------------------------------------------------------ | -------- | ------------------------ |
-| `style_cfg` on each `*SegmentConfig`                           | `common`                                                                                   | field    | library                  |
-| `HudState::branch` (holds a `GitInfo`)                         | `HudState::git`                                                                            | field    | library                  |
-| `ColorSpec::Hex` (also holds names and `ansi256:N`)            | `ColorSpec::Text`                                                                          | variant  | library                  |
-| `MAX_STDIN_BYTES`                                              | `STDIN_MAX_BYTES`                                                                          | constant | library                  |
-| `logfile::MAX_LOG_BYTES`                                       | `LOG_MAX_BYTES`                                                                            | constant | library                  |
 | `MAX_CONFIG_BYTES`                                             | `CONFIG_MAX_BYTES`                                                                         | constant | no                       |
 | `MAX_META_FILE_BYTES`, `MAX_PACKED_REFS_BYTES`                 | `META_FILE_MAX_BYTES`, `PACKED_REFS_MAX_BYTES`                                             | constant | no                       |
 | `MIN_WINDOW`                                                   | `MIN_WINDOW_TOKENS`                                                                        | constant | no                       |
@@ -74,7 +69,7 @@ What a user has to change: an embedder fails to compile until it uses the new
 library name, and a config using one of the three keys above has to be edited.
 Other TOML spellings and all JSON spellings do not change. hrdr
 (`crates/hrdr-tui`) embeds hudr and pins 0.5. Its tests read `HudState::branch`
-(slice 15) and the three subagent count fields (slice 21).
+(now `git`, slice 15) and the three subagent count fields (slice 21).
 
 Checked and fine: the remaining config keys, `HUDR_CONFIG` and `HUDR_LOG`, the
 CLI flags, module names. `HUDR` in `scripts/screenshots.*` is the project's
@@ -221,12 +216,12 @@ bytes.
 ### Renames
 
 Proof: the build and tests, plus `git grep -w` for each old qualified or unique
-name (`HudState::branch`, `ColorSpec::Hex`, `MAX_LOG_BYTES`) finds only this
-plan and the changelog. A bare field name proves nothing: `branch` is also a
-wire field. Each user-visible one gets a `Breaking` entry with both names.
+name finds only this plan and the changelog. A bare field name proves nothing:
+`ctx_used` is also a wire field. Each user-visible one gets a `Breaking` entry
+with both names.
 
-15. The library names: `common`, `HudState::git`, `ColorSpec::Text`, the two
-    public byte limits. Must not break: the JSON and TOML spellings.
+15. Done. The library names: `common`, `HudState::git`, `ColorSpec::Text`, the
+    two public byte limits.
 16. The private constants, the patch types and the four tests.
 
 ### Idiom

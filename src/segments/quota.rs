@@ -155,7 +155,7 @@ pub(super) fn build_quota(
     color_mode: ResolvedColorMode,
 ) -> Option<BuiltSegment> {
     let cfg = &config.segments.quota;
-    if !cfg.style_cfg.enabled {
+    if !cfg.common.enabled {
         return None;
     }
     let shown = shown_quotas(quotas, config);
@@ -176,7 +176,7 @@ pub(super) fn build_quota(
         windows.push((text, state_color, fill_text, remaining_pct / 100.0));
     }
     let first = windows.first_mut()?;
-    let icon = cfg.style_cfg.icon.as_deref().unwrap_or(icons.quota);
+    let icon = cfg.common.icon.as_deref().unwrap_or(icons.quota);
     first.0 = format_with_icon(icon, &first.0);
 
     let mut runs: Vec<StyledRun> = Vec::new();
@@ -190,7 +190,7 @@ pub(super) fn build_quota(
         if color_mode == ResolvedColorMode::None {
             runs.push(StyledRun {
                 text,
-                style: resolve_style(&cfg.style_cfg, state_color, palette),
+                style: resolve_style(&cfg.common, state_color, palette),
             });
             continue;
         }
@@ -203,7 +203,7 @@ pub(super) fn build_quota(
             palette,
         ));
     }
-    if let Some(limit) = cfg.style_cfg.max_width {
+    if let Some(limit) = cfg.common.max_width {
         runs = truncate_runs_to_width(&runs, limit);
     }
     if runs.is_empty() {
@@ -211,7 +211,7 @@ pub(super) fn build_quota(
     }
     Some(BuiltSegment {
         id: SegmentId::Quota,
-        priority: cfg.style_cfg.priority,
+        priority: cfg.common.priority,
         runs,
     })
 }
@@ -245,11 +245,11 @@ fn window_gauge(
     cfg: &QuotaSegmentConfig,
     palette: &Palette,
 ) -> Vec<StyledRun> {
-    let fill_bg = match resolve_color(&cfg.style_cfg.fg, state_color, palette) {
+    let fill_bg = match resolve_color(&cfg.common.fg, state_color, palette) {
         Color::Reset => state_color,
         color => color,
     };
-    let empty_bg = resolve_color(&cfg.style_cfg.bg, palette.context_empty_bg, palette);
+    let empty_bg = resolve_color(&cfg.common.bg, palette.context_empty_bg, palette);
     let label = format!(" {text} ");
     // Keep one filled cell while the filled share is above zero, so a
     // nearly spent window still shows its warn/critical color and a tiny
@@ -267,7 +267,7 @@ fn window_gauge(
     gauge_runs(
         &label,
         fill_frac,
-        Style::fg_bg(fill_text, fill_bg, cfg.style_cfg.bold),
+        Style::fg_bg(fill_text, fill_bg, cfg.common.bold),
         Style::fg_bg(palette.context_empty_fg, empty_bg, false),
     )
 }

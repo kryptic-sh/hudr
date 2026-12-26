@@ -22,10 +22,9 @@ pub struct CodexStatusLine {
 pub fn build_codex_status_line(config: &Config) -> CodexStatusLine {
     let ordered: Vec<SegmentId> = config.layout.all_segments().collect();
 
-    let model_enabled =
-        config.segments.model.style_cfg.enabled && ordered.contains(&SegmentId::Model);
+    let model_enabled = config.segments.model.common.enabled && ordered.contains(&SegmentId::Model);
     let effort_enabled =
-        config.segments.effort.style_cfg.enabled && ordered.contains(&SegmentId::Effort);
+        config.segments.effort.common.enabled && ordered.contains(&SegmentId::Effort);
     let combine_model_reasoning =
         config.codex.combine_model_reasoning && model_enabled && effort_enabled;
 
@@ -62,22 +61,20 @@ fn push_segment_items(
     push_item: &mut impl FnMut(&str),
 ) {
     match seg {
-        SegmentId::Dir if config.segments.dir.style_cfg.enabled => {
-            match config.segments.dir.style {
-                DirStyle::ProjectRel => push_item("project-name"),
-                DirStyle::Basename | DirStyle::Tilde => push_item("current-dir"),
-            }
-        }
-        SegmentId::Git if config.segments.git.style_cfg.enabled => {
+        SegmentId::Dir if config.segments.dir.common.enabled => match config.segments.dir.style {
+            DirStyle::ProjectRel => push_item("project-name"),
+            DirStyle::Basename | DirStyle::Tilde => push_item("current-dir"),
+        },
+        SegmentId::Git if config.segments.git.common.enabled => {
             push_item("git-branch");
             if config.codex.show_branch_changes {
                 push_item("branch-changes");
             }
         }
-        SegmentId::TokensIn if config.segments.tokens_in.style_cfg.enabled => {
+        SegmentId::TokensIn if config.segments.tokens_in.common.enabled => {
             push_item("total-input-tokens");
         }
-        SegmentId::TokensOut if config.segments.tokens_out.style_cfg.enabled => {
+        SegmentId::TokensOut if config.segments.tokens_out.common.enabled => {
             push_item("total-output-tokens");
         }
         SegmentId::Context if config.segments.context.enabled => {
@@ -85,7 +82,7 @@ fn push_segment_items(
                 push_item(item);
             }
         }
-        SegmentId::Model if config.segments.model.style_cfg.enabled => {
+        SegmentId::Model if config.segments.model.common.enabled => {
             if combine_model_reasoning {
                 push_item("model-with-reasoning");
             } else {
@@ -95,33 +92,33 @@ fn push_segment_items(
                 push_item("model");
             }
         }
-        SegmentId::Effort if config.segments.effort.style_cfg.enabled => {
+        SegmentId::Effort if config.segments.effort.common.enabled => {
             if !combine_model_reasoning {
                 push_item("reasoning");
             }
         }
-        SegmentId::Quota if config.segments.quota.style_cfg.enabled => {
+        SegmentId::Quota if config.segments.quota.common.enabled => {
             if config.codex.include_quota {
                 for item in &config.codex.quota_items {
                     push_item(item);
                 }
             }
         }
-        SegmentId::Tasks if config.segments.tasks.style_cfg.enabled => {
+        SegmentId::Tasks if config.segments.tasks.common.enabled => {
             if config.codex.include_tasks {
                 push_item("task-progress");
             }
         }
-        SegmentId::Cost if config.segments.cost.style_cfg.enabled => {
+        SegmentId::Cost if config.segments.cost.common.enabled => {
             push_item("estimated-thread-cost");
         }
-        SegmentId::Session if config.segments.session.style_cfg.enabled => {
+        SegmentId::Session if config.segments.session.common.enabled => {
             push_item("thread-name");
         }
-        SegmentId::Sandbox if config.segments.sandbox.style_cfg.enabled => {
+        SegmentId::Sandbox if config.segments.sandbox.common.enabled => {
             push_item("permissions");
         }
-        SegmentId::Mode if config.segments.mode.style_cfg.enabled => {
+        SegmentId::Mode if config.segments.mode.common.enabled => {
             push_item("run-state");
         }
         _ => {}
@@ -134,25 +131,24 @@ fn omitted_segments(config: &Config, ordered: &[SegmentId]) -> Vec<SegmentId> {
     for &seg in ordered {
         match seg {
             SegmentId::Subagents
-                if config.segments.subagents.style_cfg.enabled
+                if config.segments.subagents.common.enabled
                     && !omitted.contains(&SegmentId::Subagents) =>
             {
                 omitted.push(SegmentId::Subagents);
             }
             SegmentId::Background
-                if config.segments.background.style_cfg.enabled
+                if config.segments.background.common.enabled
                     && !omitted.contains(&SegmentId::Background) =>
             {
                 omitted.push(SegmentId::Background);
             }
             SegmentId::Vim
-                if config.segments.vim.style_cfg.enabled && !omitted.contains(&SegmentId::Vim) =>
+                if config.segments.vim.common.enabled && !omitted.contains(&SegmentId::Vim) =>
             {
                 omitted.push(SegmentId::Vim);
             }
             SegmentId::Ttft
-                if config.segments.ttft.style_cfg.enabled
-                    && !omitted.contains(&SegmentId::Ttft) =>
+                if config.segments.ttft.common.enabled && !omitted.contains(&SegmentId::Ttft) =>
             {
                 omitted.push(SegmentId::Ttft);
             }

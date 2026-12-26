@@ -162,7 +162,7 @@ fn build_dir(
     icons: &IconSet,
 ) -> Option<BuiltSegment> {
     let cfg = &config.segments.dir;
-    if !cfg.style_cfg.enabled {
+    if !cfg.common.enabled {
         return None;
     }
     let cwd = state.cwd.as_deref()?;
@@ -185,7 +185,7 @@ fn build_dir(
     };
     simple_segment(
         SegmentId::Dir,
-        &cfg.style_cfg,
+        &cfg.common,
         palette.dir,
         icons.dir,
         label,
@@ -235,10 +235,10 @@ fn build_git(
     icons: &IconSet,
 ) -> Option<BuiltSegment> {
     let cfg = &config.segments.git;
-    if !cfg.style_cfg.enabled {
+    if !cfg.common.enabled {
         return None;
     }
-    let info = state.branch.as_ref()?;
+    let info = state.git.as_ref()?;
     let mut label = match &info.head {
         GitHead::Branch(name) => name.clone(),
         GitHead::Ref(name) => name.clone(),
@@ -264,7 +264,7 @@ fn build_git(
     }
     simple_segment(
         SegmentId::Git,
-        &cfg.style_cfg,
+        &cfg.common,
         palette.git,
         icons.git,
         label,
@@ -281,7 +281,7 @@ fn build_tokens_in(
     let n = state.tokens_in?;
     simple_segment(
         SegmentId::TokensIn,
-        &config.segments.tokens_in.style_cfg,
+        &config.segments.tokens_in.common,
         palette.tokens_in,
         icons.tokens_in,
         fmt_tokens(n),
@@ -298,7 +298,7 @@ fn build_tokens_out(
     let n = state.tokens_out?;
     simple_segment(
         SegmentId::TokensOut,
-        &config.segments.tokens_out.style_cfg,
+        &config.segments.tokens_out.common,
         palette.tokens_out,
         icons.tokens_out,
         fmt_tokens(n),
@@ -446,12 +446,12 @@ fn build_model(
     icons: &IconSet,
 ) -> Option<BuiltSegment> {
     let cfg = &config.segments.model;
-    if !cfg.style_cfg.enabled {
+    if !cfg.common.enabled {
         return None;
     }
     let model = state.model_name.as_deref()?;
-    let icon = cfg.style_cfg.icon.as_deref().unwrap_or(icons.model);
-    let model_style = resolve_style(&cfg.style_cfg, palette.model, palette);
+    let icon = cfg.common.icon.as_deref().unwrap_or(icons.model);
+    let model_style = resolve_style(&cfg.common, palette.model, palette);
 
     if cfg.show_provider
         && let Some(provider) = state.provider.as_deref()
@@ -471,7 +471,7 @@ fn build_model(
                 style: model_style,
             },
         ];
-        if let Some(limit) = cfg.style_cfg.max_width {
+        if let Some(limit) = cfg.common.max_width {
             runs = truncate_runs_to_width(&runs, limit);
         }
         if runs.is_empty() {
@@ -479,14 +479,14 @@ fn build_model(
         }
         return Some(BuiltSegment {
             id: SegmentId::Model,
-            priority: cfg.style_cfg.priority,
+            priority: cfg.common.priority,
             runs,
         });
     }
 
     simple_segment(
         SegmentId::Model,
-        &cfg.style_cfg,
+        &cfg.common,
         palette.model,
         icons.model,
         model.to_string(),
@@ -503,7 +503,7 @@ fn build_effort(
     let effort = state.effort.as_deref()?;
     simple_segment(
         SegmentId::Effort,
-        &config.segments.effort.style_cfg,
+        &config.segments.effort.common,
         palette.effort,
         icons.effort,
         effort.to_string(),
@@ -520,7 +520,7 @@ fn build_subagents(
     let cfg = &config.segments.subagents;
     // A missing list means "not reported"; a reported one is shown even when it
     // is empty, so the orchestrator's pane always carries the count.
-    if !cfg.style_cfg.enabled || !state.subagents_reported {
+    if !cfg.common.enabled || !state.subagents_reported {
         return None;
     }
     let label = if cfg.active_only {
@@ -530,7 +530,7 @@ fn build_subagents(
     };
     simple_segment(
         SegmentId::Subagents,
-        &cfg.style_cfg,
+        &cfg.common,
         palette.subagents,
         icons.subagents,
         label,
@@ -549,7 +549,7 @@ fn build_background(
     }
     simple_segment(
         SegmentId::Background,
-        &config.segments.background.style_cfg,
+        &config.segments.background.common,
         palette.background,
         icons.background,
         state.background_running.to_string(),
@@ -568,7 +568,7 @@ fn build_tasks(
     }
     simple_segment(
         SegmentId::Tasks,
-        &config.segments.tasks.style_cfg,
+        &config.segments.tasks.common,
         palette.tasks,
         icons.tasks,
         state.task_count.to_string(),
@@ -583,7 +583,7 @@ fn build_cost(
     icons: &IconSet,
 ) -> Option<BuiltSegment> {
     let usd = state.cost_usd?;
-    let cfg = &config.segments.cost.style_cfg;
+    let cfg = &config.segments.cost.common;
     if !cfg.enabled {
         return None;
     }
@@ -618,7 +618,7 @@ fn build_session(
     let session = state.session_name.as_deref()?;
     simple_segment(
         SegmentId::Session,
-        &config.segments.session.style_cfg,
+        &config.segments.session.common,
         palette.session,
         icons.session,
         session.to_string(),
@@ -635,7 +635,7 @@ fn build_sandbox(
     let sb = state.sandbox.as_deref()?;
     simple_segment(
         SegmentId::Sandbox,
-        &config.segments.sandbox.style_cfg,
+        &config.segments.sandbox.common,
         palette.sandbox,
         icons.sandbox,
         sb.to_string(),
@@ -652,7 +652,7 @@ fn build_vim(
     let vim = state.vim_mode.as_deref()?;
     simple_segment(
         SegmentId::Vim,
-        &config.segments.vim.style_cfg,
+        &config.segments.vim.common,
         palette.vim,
         icons.vim,
         vim.to_string(),
@@ -672,7 +672,7 @@ fn build_mode(
         .or(state.agent_state.as_deref())?;
     simple_segment(
         SegmentId::Mode,
-        &config.segments.mode.style_cfg,
+        &config.segments.mode.common,
         palette.mode,
         icons.mode,
         label.to_string(),
@@ -687,7 +687,7 @@ fn build_ttft(
     icons: &IconSet,
 ) -> Option<BuiltSegment> {
     let secs = state.ttft_secs?;
-    let cfg = &config.segments.ttft.style_cfg;
+    let cfg = &config.segments.ttft.common;
     let icon = cfg.icon.as_deref().unwrap_or(icons.ttft);
     let value = if icon.is_empty() {
         format!("ttft {secs:.2}s")

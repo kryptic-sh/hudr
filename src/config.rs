@@ -315,22 +315,22 @@ impl Config {
         };
 
         for (name, common) in [
-            ("dir", &self.segments.dir.style_cfg),
-            ("git", &self.segments.git.style_cfg),
-            ("tokens_in", &self.segments.tokens_in.style_cfg),
-            ("tokens_out", &self.segments.tokens_out.style_cfg),
-            ("model", &self.segments.model.style_cfg),
-            ("effort", &self.segments.effort.style_cfg),
-            ("subagents", &self.segments.subagents.style_cfg),
-            ("background", &self.segments.background.style_cfg),
-            ("tasks", &self.segments.tasks.style_cfg),
-            ("quota", &self.segments.quota.style_cfg),
-            ("cost", &self.segments.cost.style_cfg),
-            ("session", &self.segments.session.style_cfg),
-            ("sandbox", &self.segments.sandbox.style_cfg),
-            ("vim", &self.segments.vim.style_cfg),
-            ("mode", &self.segments.mode.style_cfg),
-            ("ttft", &self.segments.ttft.style_cfg),
+            ("dir", &self.segments.dir.common),
+            ("git", &self.segments.git.common),
+            ("tokens_in", &self.segments.tokens_in.common),
+            ("tokens_out", &self.segments.tokens_out.common),
+            ("model", &self.segments.model.common),
+            ("effort", &self.segments.effort.common),
+            ("subagents", &self.segments.subagents.common),
+            ("background", &self.segments.background.common),
+            ("tasks", &self.segments.tasks.common),
+            ("quota", &self.segments.quota.common),
+            ("cost", &self.segments.cost.common),
+            ("session", &self.segments.session.common),
+            ("sandbox", &self.segments.sandbox.common),
+            ("vim", &self.segments.vim.common),
+            ("mode", &self.segments.mode.common),
+            ("ttft", &self.segments.ttft.common),
         ] {
             check(&format!("segments.{name}.fg"), &common.fg)?;
             check(&format!("segments.{name}.bg"), &common.bg)?;
@@ -355,7 +355,7 @@ impl Config {
     /// Build [`IngestOptions`] derived from this configuration and an optional
     /// explicit CLI harness override.
     pub fn ingest_options(&self, harness_override: Option<HarnessKind>) -> IngestOptions {
-        let effort_active = self.segments.effort.style_cfg.enabled
+        let effort_active = self.segments.effort.common.enabled
             && self.layout.all_segments().any(|s| s == SegmentId::Effort);
         IngestOptions {
             harness_override,

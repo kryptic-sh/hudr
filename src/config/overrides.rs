@@ -169,7 +169,7 @@ mod tests {
             priority,
             icon: Some(format!("#{priority}")),
             fg: Some(ColorSpec::Index(priority)),
-            bg: Some(ColorSpec::Hex(format!("#0b{priority:02x}0c"))),
+            bg: Some(ColorSpec::Text(format!("#0b{priority:02x}0c"))),
             bold: true,
             max_width: Some(usize::from(priority) + 8),
         }
@@ -199,23 +199,23 @@ mod tests {
 
         // Both colour forms, a hex string and an ANSI-256 index.
         cfg.palette.separator_fg = Some(ColorSpec::Index(200));
-        cfg.palette.provider_fg = Some(ColorSpec::Hex("#c0ffee".to_string()));
-        cfg.palette.dir_fg = Some(ColorSpec::Hex("#010203".to_string()));
+        cfg.palette.provider_fg = Some(ColorSpec::Text("#c0ffee".to_string()));
+        cfg.palette.dir_fg = Some(ColorSpec::Text("#010203".to_string()));
         cfg.palette.git_fg = Some(ColorSpec::Index(201));
-        cfg.palette.tokens_in_fg = Some(ColorSpec::Hex("#0a0b0c".to_string()));
+        cfg.palette.tokens_in_fg = Some(ColorSpec::Text("#0a0b0c".to_string()));
         cfg.palette.tokens_out_fg = Some(ColorSpec::Index(202));
-        cfg.palette.model_fg = Some(ColorSpec::Hex("#0d0e0f".to_string()));
+        cfg.palette.model_fg = Some(ColorSpec::Text("#0d0e0f".to_string()));
         cfg.palette.effort_fg = Some(ColorSpec::Index(203));
-        cfg.palette.subagents_fg = Some(ColorSpec::Hex("#101112".to_string()));
+        cfg.palette.subagents_fg = Some(ColorSpec::Text("#101112".to_string()));
         cfg.palette.background_fg = Some(ColorSpec::Index(208));
         cfg.palette.tasks_fg = Some(ColorSpec::Index(204));
-        cfg.palette.quota_fg = Some(ColorSpec::Hex("#131415".to_string()));
+        cfg.palette.quota_fg = Some(ColorSpec::Text("#131415".to_string()));
         cfg.palette.cost_fg = Some(ColorSpec::Index(205));
-        cfg.palette.session_fg = Some(ColorSpec::Hex("#161718".to_string()));
+        cfg.palette.session_fg = Some(ColorSpec::Text("#161718".to_string()));
         cfg.palette.sandbox_fg = Some(ColorSpec::Index(206));
-        cfg.palette.vim_fg = Some(ColorSpec::Hex("#191a1b".to_string()));
+        cfg.palette.vim_fg = Some(ColorSpec::Text("#191a1b".to_string()));
         cfg.palette.mode_fg = Some(ColorSpec::Index(207));
-        cfg.palette.ttft_fg = Some(ColorSpec::Hex("#1c1d1e".to_string()));
+        cfg.palette.ttft_fg = Some(ColorSpec::Text("#1c1d1e".to_string()));
 
         cfg.codex.use_colors = Some(false);
         cfg.codex.combine_model_reasoning = false;
@@ -225,14 +225,14 @@ mod tests {
         cfg.codex.context_items = vec!["ctx".to_string()];
         cfg.codex.quota_items = vec!["bucket".to_string()];
 
-        cfg.segments.dir.style_cfg = non_default_style(false, 42);
+        cfg.segments.dir.common = non_default_style(false, 42);
         cfg.segments.dir.style = DirStyle::Tilde;
-        cfg.segments.git.style_cfg = non_default_style(false, 100);
+        cfg.segments.git.common = non_default_style(false, 100);
         cfg.segments.git.detached = DetachedStyle::Hide;
         cfg.segments.git.show_worktree = true;
         cfg.segments.git.show_state = true;
-        cfg.segments.tokens_in.style_cfg = non_default_style(false, 101);
-        cfg.segments.tokens_out.style_cfg = non_default_style(false, 102);
+        cfg.segments.tokens_in.common = non_default_style(false, 101);
+        cfg.segments.tokens_out.common = non_default_style(false, 102);
         cfg.segments.context = ContextSegmentConfig {
             enabled: false,
             priority: 90,
@@ -241,34 +241,34 @@ mod tests {
             warn_percent: 60.0,
             critical_percent: 80.0,
             filled_bg: Some(ColorSpec::Index(220)),
-            filled_fg: Some(ColorSpec::Hex("#0a0b0c".to_string())),
+            filled_fg: Some(ColorSpec::Text("#0a0b0c".to_string())),
             warn_bg: Some(ColorSpec::Index(221)),
-            warn_fg: Some(ColorSpec::Hex("#0d0e0f".to_string())),
+            warn_fg: Some(ColorSpec::Text("#0d0e0f".to_string())),
             critical_bg: Some(ColorSpec::Index(222)),
-            critical_fg: Some(ColorSpec::Hex("#101112".to_string())),
+            critical_fg: Some(ColorSpec::Text("#101112".to_string())),
             empty_bg: Some(ColorSpec::Index(223)),
-            empty_fg: Some(ColorSpec::Hex("#131415".to_string())),
+            empty_fg: Some(ColorSpec::Text("#131415".to_string())),
             bold_filled: true,
         };
-        cfg.segments.model.style_cfg = non_default_style(false, 103);
+        cfg.segments.model.common = non_default_style(false, 103);
         cfg.segments.model.show_provider = false;
         cfg.segments.model.strip_effort_suffix = false;
-        cfg.segments.effort.style_cfg = non_default_style(false, 104);
-        cfg.segments.subagents.style_cfg = non_default_style(false, 105);
+        cfg.segments.effort.common = non_default_style(false, 104);
+        cfg.segments.subagents.common = non_default_style(false, 105);
         cfg.segments.subagents.active_only = false;
-        cfg.segments.background.style_cfg = non_default_style(false, 114);
-        cfg.segments.tasks.style_cfg = non_default_style(false, 106);
-        cfg.segments.quota.style_cfg = non_default_style(false, 107);
+        cfg.segments.background.common = non_default_style(false, 114);
+        cfg.segments.tasks.common = non_default_style(false, 106);
+        cfg.segments.quota.common = non_default_style(false, 107);
         cfg.segments.quota.show_below_percent = 90.0;
         cfg.segments.quota.warn_remaining_percent = 40.0;
         cfg.segments.quota.critical_remaining_percent = 20.0;
         cfg.segments.quota.gauge = QuotaGauge::Used;
-        cfg.segments.cost.style_cfg = non_default_style(true, 108);
-        cfg.segments.session.style_cfg = non_default_style(true, 109);
-        cfg.segments.sandbox.style_cfg = non_default_style(true, 110);
-        cfg.segments.vim.style_cfg = non_default_style(true, 111);
-        cfg.segments.mode.style_cfg = non_default_style(true, 112);
-        cfg.segments.ttft.style_cfg = non_default_style(true, 113);
+        cfg.segments.cost.common = non_default_style(true, 108);
+        cfg.segments.session.common = non_default_style(true, 109);
+        cfg.segments.sandbox.common = non_default_style(true, 110);
+        cfg.segments.vim.common = non_default_style(true, 111);
+        cfg.segments.mode.common = non_default_style(true, 112);
+        cfg.segments.ttft.common = non_default_style(true, 113);
         cfg
     }
 
@@ -304,15 +304,15 @@ mod tests {
         assert_eq!(cfg.layout.right, vec![SegmentId::Cost]);
         assert_eq!(
             cfg.palette.dir_fg,
-            Some(ColorSpec::Hex("#010203".to_string()))
+            Some(ColorSpec::Text("#010203".to_string()))
         );
-        assert_eq!(cfg.segments.dir.style_cfg.priority, 42);
-        assert_eq!(cfg.segments.dir.style_cfg.max_width, Some(50));
+        assert_eq!(cfg.segments.dir.common.priority, 42);
+        assert_eq!(cfg.segments.dir.common.max_width, Some(50));
         assert_eq!(cfg.segments.git.detached, DetachedStyle::Hide);
         assert_eq!(cfg.segments.context.warn_percent, 60.0);
         assert_eq!(cfg.segments.quota.warn_remaining_percent, 40.0);
         assert_eq!(cfg.segments.quota.gauge, QuotaGauge::Used);
-        assert!(cfg.segments.session.style_cfg.enabled);
+        assert!(cfg.segments.session.common.enabled);
         assert!(!cfg.codex.combine_model_reasoning);
         assert_eq!(cfg.codex.context_items, vec!["ctx".to_string()]);
 
@@ -343,13 +343,13 @@ mod tests {
         .unwrap();
 
         assert_eq!(cfg.segments.dir.style, DirStyle::Tilde);
-        assert_eq!(cfg.segments.dir.style_cfg.fg, Some(ColorSpec::Index(75)));
-        assert_eq!(cfg.segments.dir.style_cfg.priority, 42);
-        assert_eq!(cfg.segments.dir.style_cfg.max_width, Some(50));
+        assert_eq!(cfg.segments.dir.common.fg, Some(ColorSpec::Index(75)));
+        assert_eq!(cfg.segments.dir.common.priority, 42);
+        assert_eq!(cfg.segments.dir.common.max_width, Some(50));
 
         let mut expected = non_default_config();
         expected.segments.dir.style = DirStyle::Tilde;
-        expected.segments.dir.style_cfg.fg = Some(ColorSpec::Index(75));
+        expected.segments.dir.common.fg = Some(ColorSpec::Index(75));
         assert_eq!(cfg, expected);
     }
 
@@ -403,7 +403,7 @@ mod tests {
         once.apply_value(&over).unwrap();
         assert_eq!(once.layout.fallback_width, Some(40));
         assert_eq!(once.layout.left, vec![SegmentId::Dir, SegmentId::Git]);
-        assert_eq!(once.segments.dir.style_cfg.priority, 3);
+        assert_eq!(once.segments.dir.common.priority, 3);
 
         let mut twice = non_default_config();
         twice.apply_value(&over).unwrap();
@@ -412,7 +412,7 @@ mod tests {
         // An array replaces what the config had, so a second application does
         // not append to it.
         assert_eq!(twice.layout.left, vec![SegmentId::Dir, SegmentId::Git]);
-        assert_eq!(twice.segments.dir.style_cfg.priority, 3);
+        assert_eq!(twice.segments.dir.common.priority, 3);
 
         assert_eq!(once, twice);
     }
@@ -442,16 +442,16 @@ mod tests {
         // the merge has to insert them rather than overwrite them.
         assert_eq!(
             cfg.palette.dir_fg,
-            Some(ColorSpec::Hex("#ff0000".to_string()))
+            Some(ColorSpec::Text("#ff0000".to_string()))
         );
-        assert_eq!(cfg.segments.dir.style_cfg.icon.as_deref(), Some("x"));
+        assert_eq!(cfg.segments.dir.common.icon.as_deref(), Some("x"));
         assert_eq!(
-            cfg.segments.dir.style_cfg.fg,
-            Some(ColorSpec::Hex("#00ff00".to_string()))
+            cfg.segments.dir.common.fg,
+            Some(ColorSpec::Text("#00ff00".to_string()))
         );
         // The keys the table did not name keep their defaults.
         assert_eq!(cfg.palette.git_fg, None);
-        assert_eq!(cfg.segments.dir.style_cfg.priority, 0);
+        assert_eq!(cfg.segments.dir.common.priority, 0);
     }
 
     #[test]

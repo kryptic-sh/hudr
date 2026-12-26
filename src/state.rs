@@ -119,7 +119,7 @@ pub struct HudState {
     pub cwd: Option<String>,
     pub project_dir: Option<String>,
     pub git_worktree: Option<String>,
-    pub branch: Option<GitInfo>,
+    pub git: Option<GitInfo>,
     pub tokens_in: Option<u64>,
     pub tokens_out: Option<u64>,
     pub ctx_used: Option<u64>,
@@ -251,7 +251,7 @@ fn derive_state(
         project_dir,
         git_worktree,
     } = extract_directories(raw);
-    let branch = resolve_branch(raw, options, raw_cwd, git_worktree.as_deref());
+    let git = resolve_git(raw, options, raw_cwd, git_worktree.as_deref());
 
     // Claude Code reads project settings from the directory it was started
     // in, which it reports as the project directory; without one, the
@@ -302,7 +302,7 @@ fn derive_state(
         cwd,
         project_dir,
         git_worktree,
-        branch,
+        git,
         tokens_in: usage.tokens_in,
         tokens_out: usage.tokens_out,
         ctx_used: usage.ctx_used,
@@ -370,29 +370,29 @@ fn extract_directories(raw: &HudInput) -> Directories<'_> {
     }
 }
 
-/// The branch Git reports for `raw_cwd`, else the one the payload names.
-fn resolve_branch(
+/// What Git reports for `raw_cwd`, else the branch the payload names.
+fn resolve_git(
     raw: &HudInput,
     options: &IngestOptions,
     raw_cwd: Option<&str>,
     git_worktree: Option<&str>,
 ) -> Option<GitInfo> {
-    let mut branch = raw_cwd.and_then(|dir| git::resolve(Path::new(dir), options.git));
-    if branch.is_none()
+    let mut git = raw_cwd.and_then(|dir| git::resolve(Path::new(dir), options.git));
+    if git.is_none()
         && let Some(explicit) = clean_opt(raw.branch.as_deref())
     {
-        branch = Some(GitInfo {
+        git = Some(GitInfo {
             head: GitHead::Branch(explicit),
             worktree: git_worktree.map(str::to_string),
             state: None,
         });
-    } else if let Some(ref mut info) = branch
+    } else if let Some(ref mut info) = git
         && info.worktree.is_none()
     {
         info.worktree = git_worktree.map(str::to_string);
     }
 
-    branch
+    git
 }
 
 fn extract_model_and_effort(
@@ -1003,7 +1003,7 @@ mod tests {
         assert_eq!(from_struct.ttft_secs, Some(0.8));
         assert_eq!(from_struct.terminal_width, Some(100));
         assert_eq!(
-            from_struct.branch,
+            from_struct.git,
             Some(GitInfo {
                 head: GitHead::Branch("feature/typed".to_string()),
                 worktree: Some("/nonexistent/hudr-test".to_string()),
@@ -1068,7 +1068,7 @@ mod tests {
         let json = serde_json::json!({ "workspace": { "current_dir": repo } }).to_string();
 
         let state = ingest_bytes(json.as_bytes(), &IngestOptions::default()).unwrap();
-        let head = state.branch.map(|info| info.head);
+        let head = state.git.map(|info| info.head);
         assert_eq!(head, Some(GitHead::Branch("main".to_string())));
     }
 
@@ -1086,7 +1086,7 @@ mod tests {
 
             let state = ingest_bytes(json.as_bytes(), &IngestOptions::default()).unwrap();
             assert_eq!(dir_name(state.cwd.as_deref()), Some("repo"), "{blank:?}");
-            let head = state.branch.map(|info| info.head);
+            let head = state.git.map(|info| info.head);
             assert_eq!(head, Some(GitHead::Branch("main".to_string())), "{blank:?}");
         }
     }

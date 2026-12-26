@@ -100,15 +100,15 @@ fn malformed_non_utf8_deeply_nested_and_oversized_stdin_never_panics() {
         "expected JSON error for NaN literal, got {malformed_res:?}"
     );
 
-    // Oversized > 1 MiB stdin stream is truncated at MAX_STDIN_BYTES (appending
+    // Oversized > 1 MiB stdin stream is truncated at STDIN_MAX_BYTES (appending
     // invalid JSON past the 1 MiB boundary proves the take() cap actually fired).
-    let mut huge = vec![b' '; hudr::MAX_STDIN_BYTES as usize];
+    let mut huge = vec![b' '; hudr::STDIN_MAX_BYTES as usize];
     huge.extend_from_slice(b"{{{INVALID_JSON_PAST_CAP");
     let mut out = Vec::new();
     let res = hudr::run_render_from_reader(Cursor::new(&huge), &mut out, &args);
     assert!(
         res.is_ok(),
-        "stdin past MAX_STDIN_BYTES should be ignored by take() cap"
+        "stdin past STDIN_MAX_BYTES should be ignored by take() cap"
     );
 }
 
@@ -125,7 +125,7 @@ fn a_deep_wide_value_in_a_field_of_the_wrong_type_is_dropped_quickly() {
     payload.push('}');
     payload.push_str(&"}".repeat(depth));
     payload.push('}');
-    assert!(payload.len() < hudr::MAX_STDIN_BYTES as usize);
+    assert!(payload.len() < hudr::STDIN_MAX_BYTES as usize);
 
     let start = std::time::Instant::now();
     let (state, dropped) =

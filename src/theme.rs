@@ -210,7 +210,7 @@ pub enum ThemePreset {
 /// `"none"`, or named palette tokens).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ColorSpec {
-    Hex(String),
+    Text(String),
     Index(u8),
 }
 
@@ -241,7 +241,7 @@ impl<'de> Deserialize<'de> for ColorSpec {
             }
 
             fn visit_str<E: serde::de::Error>(self, s: &str) -> Result<Self::Value, E> {
-                Ok(ColorSpec::Hex(s.to_string()))
+                Ok(ColorSpec::Text(s.to_string()))
             }
         }
 
@@ -257,7 +257,7 @@ impl Serialize for ColorSpec {
         S: serde::Serializer,
     {
         match self {
-            Self::Hex(raw) => serializer.serialize_str(raw),
+            Self::Text(raw) => serializer.serialize_str(raw),
             Self::Index(idx) => serializer.serialize_u8(*idx),
         }
     }
@@ -268,7 +268,7 @@ impl ColorSpec {
     pub fn resolve(&self, base: &Palette) -> Result<Color, String> {
         match self {
             Self::Index(n) => Ok(Color::Ansi256(*n)),
-            Self::Hex(raw) => parse_color_str(raw, base),
+            Self::Text(raw) => parse_color_str(raw, base),
         }
     }
 }
@@ -632,7 +632,7 @@ mod tests {
     fn color_spec_parses_hex_ansi256_and_names() {
         let base = Palette::for_preset(ThemePreset::Tokyonight);
         assert_eq!(
-            ColorSpec::Hex("#7aa2f7".into()).resolve(&base).unwrap(),
+            ColorSpec::Text("#7aa2f7".into()).resolve(&base).unwrap(),
             Color::rgb(0x7a, 0xa2, 0xf7)
         );
         assert_eq!(
@@ -640,14 +640,16 @@ mod tests {
             Color::ansi256(75)
         );
         assert_eq!(
-            ColorSpec::Hex("ansi256:204".into()).resolve(&base).unwrap(),
+            ColorSpec::Text("ansi256:204".into())
+                .resolve(&base)
+                .unwrap(),
             Color::ansi256(204)
         );
         assert_eq!(
-            ColorSpec::Hex("blue".into()).resolve(&base).unwrap(),
+            ColorSpec::Text("blue".into()).resolve(&base).unwrap(),
             base.dir
         );
-        assert!(ColorSpec::Hex("#zzzzzz".into()).resolve(&base).is_err());
+        assert!(ColorSpec::Text("#zzzzzz".into()).resolve(&base).is_err());
     }
 
     const PRESETS: [ThemePreset; 5] = [

@@ -15,6 +15,17 @@ and this project adheres to
   exactly as the payload sent it, no longer trimmed or sanitized. The signature
   is the same. Use the path for lookups only: a closure that prints it must
   sanitize it first.
+- **Breaking (library API):** these public names changed, with no alias for the
+  old ones. Config keys and payload fields keep their spelling.
+  - `state::HudState::branch` is now `git`: it holds a `GitInfo`, not only the
+    branch.
+  - The `style_cfg` field of `config::SimpleSegmentConfig`, `DirSegmentConfig`,
+    `GitSegmentConfig`, `ModelSegmentConfig`, `EffortSegmentConfig`,
+    `SubagentsSegmentConfig` and `QuotaSegmentConfig` is now `common`.
+  - `theme::ColorSpec::Hex` is now `ColorSpec::Text`: it also holds color names
+    and `ansi256:N`.
+  - `MAX_STDIN_BYTES` is now `STDIN_MAX_BYTES`, and `logfile::MAX_LOG_BYTES` is
+    now `logfile::LOG_MAX_BYTES`.
 
 ### Fixed
 

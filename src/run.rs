@@ -10,7 +10,7 @@ use std::io::{
 use std::path::Path;
 
 use crate::{
-    MAX_STDIN_BYTES,
+    STDIN_MAX_BYTES,
     claude,
     cli,
     config,
@@ -165,10 +165,10 @@ fn load_render_config(
     Ok(cfg)
 }
 
-/// Harness JSON from `stdin`, at most [`MAX_STDIN_BYTES`] of it.
+/// Harness JSON from `stdin`, at most [`STDIN_MAX_BYTES`] of it.
 fn read_stdin(stdin: impl Read) -> io::Result<Vec<u8>> {
     let mut buf = Vec::with_capacity(2048);
-    stdin.take(MAX_STDIN_BYTES).read_to_end(&mut buf)?;
+    stdin.take(STDIN_MAX_BYTES).read_to_end(&mut buf)?;
     Ok(buf)
 }
 

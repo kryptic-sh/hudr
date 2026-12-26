@@ -36,7 +36,7 @@ pub use run::{
 };
 
 /// Maximum bytes read from `stdin` on a render invocation (1 MiB).
-pub const MAX_STDIN_BYTES: u64 = 1024 * 1024;
+pub const STDIN_MAX_BYTES: u64 = 1024 * 1024;
 
 /// Dropped payload fields named in [`dropped_fields_warning`]; the rest are
 /// counted.

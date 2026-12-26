@@ -238,13 +238,13 @@ impl From<RawSegmentsConfig> for SegmentsConfig {
     fn from(raw: RawSegmentsConfig) -> Self {
         let mut cfg = Self::default();
         if let Some(patch) = raw.dir {
-            cfg.dir.style_cfg = patch.common.apply(cfg.dir.style_cfg);
+            cfg.dir.common = patch.common.apply(cfg.dir.common);
             if let Some(v) = patch.style {
                 cfg.dir.style = v;
             }
         }
         if let Some(patch) = raw.git {
-            cfg.git.style_cfg = patch.common.apply(cfg.git.style_cfg);
+            cfg.git.common = patch.common.apply(cfg.git.common);
             if let Some(v) = patch.detached {
                 cfg.git.detached = v;
             }
@@ -256,16 +256,16 @@ impl From<RawSegmentsConfig> for SegmentsConfig {
             }
         }
         if let Some(patch) = raw.tokens_in {
-            cfg.tokens_in.style_cfg = patch.apply(cfg.tokens_in.style_cfg);
+            cfg.tokens_in.common = patch.apply(cfg.tokens_in.common);
         }
         if let Some(patch) = raw.tokens_out {
-            cfg.tokens_out.style_cfg = patch.apply(cfg.tokens_out.style_cfg);
+            cfg.tokens_out.common = patch.apply(cfg.tokens_out.common);
         }
         if let Some(ctx) = raw.context {
             cfg.context = ctx;
         }
         if let Some(patch) = raw.model {
-            cfg.model.style_cfg = patch.common.apply(cfg.model.style_cfg);
+            cfg.model.common = patch.common.apply(cfg.model.common);
             if let Some(v) = patch.show_provider {
                 cfg.model.show_provider = v;
             }
@@ -274,22 +274,22 @@ impl From<RawSegmentsConfig> for SegmentsConfig {
             }
         }
         if let Some(patch) = raw.effort {
-            cfg.effort.style_cfg = patch.common.apply(cfg.effort.style_cfg);
+            cfg.effort.common = patch.common.apply(cfg.effort.common);
         }
         if let Some(patch) = raw.subagents {
-            cfg.subagents.style_cfg = patch.common.apply(cfg.subagents.style_cfg);
+            cfg.subagents.common = patch.common.apply(cfg.subagents.common);
             if let Some(v) = patch.active_only {
                 cfg.subagents.active_only = v;
             }
         }
         if let Some(patch) = raw.background {
-            cfg.background.style_cfg = patch.apply(cfg.background.style_cfg);
+            cfg.background.common = patch.apply(cfg.background.common);
         }
         if let Some(patch) = raw.tasks {
-            cfg.tasks.style_cfg = patch.apply(cfg.tasks.style_cfg);
+            cfg.tasks.common = patch.apply(cfg.tasks.common);
         }
         if let Some(patch) = raw.quota {
-            cfg.quota.style_cfg = patch.common.apply(cfg.quota.style_cfg);
+            cfg.quota.common = patch.common.apply(cfg.quota.common);
             if let Some(v) = patch.show_below_percent {
                 cfg.quota.show_below_percent = v;
             }
@@ -304,22 +304,22 @@ impl From<RawSegmentsConfig> for SegmentsConfig {
             }
         }
         if let Some(patch) = raw.cost {
-            cfg.cost.style_cfg = patch.apply(cfg.cost.style_cfg);
+            cfg.cost.common = patch.apply(cfg.cost.common);
         }
         if let Some(patch) = raw.session {
-            cfg.session.style_cfg = patch.apply(cfg.session.style_cfg);
+            cfg.session.common = patch.apply(cfg.session.common);
         }
         if let Some(patch) = raw.sandbox {
-            cfg.sandbox.style_cfg = patch.apply(cfg.sandbox.style_cfg);
+            cfg.sandbox.common = patch.apply(cfg.sandbox.common);
         }
         if let Some(patch) = raw.vim {
-            cfg.vim.style_cfg = patch.apply(cfg.vim.style_cfg);
+            cfg.vim.common = patch.apply(cfg.vim.common);
         }
         if let Some(patch) = raw.mode {
-            cfg.mode.style_cfg = patch.apply(cfg.mode.style_cfg);
+            cfg.mode.common = patch.apply(cfg.mode.common);
         }
         if let Some(patch) = raw.ttft {
-            cfg.ttft.style_cfg = patch.apply(cfg.ttft.style_cfg);
+            cfg.ttft.common = patch.apply(cfg.ttft.common);
         }
         cfg
     }
@@ -331,45 +331,45 @@ impl From<SegmentsConfig> for RawSegmentsConfig {
     fn from(cfg: SegmentsConfig) -> Self {
         Self {
             dir: Some(RawDirSegmentConfig {
-                common: cfg.dir.style_cfg.into_patch(),
+                common: cfg.dir.common.into_patch(),
                 style: Some(cfg.dir.style),
             }),
             git: Some(RawGitSegmentConfig {
-                common: cfg.git.style_cfg.into_patch(),
+                common: cfg.git.common.into_patch(),
                 detached: Some(cfg.git.detached),
                 show_worktree: Some(cfg.git.show_worktree),
                 show_state: Some(cfg.git.show_state),
             }),
-            tokens_in: Some(cfg.tokens_in.style_cfg.into_patch()),
-            tokens_out: Some(cfg.tokens_out.style_cfg.into_patch()),
+            tokens_in: Some(cfg.tokens_in.common.into_patch()),
+            tokens_out: Some(cfg.tokens_out.common.into_patch()),
             context: Some(cfg.context),
             model: Some(RawModelSegmentConfig {
-                common: cfg.model.style_cfg.into_patch(),
+                common: cfg.model.common.into_patch(),
                 show_provider: Some(cfg.model.show_provider),
                 strip_effort_suffix: Some(cfg.model.strip_effort_suffix),
             }),
             effort: Some(RawEffortSegmentConfig {
-                common: cfg.effort.style_cfg.into_patch(),
+                common: cfg.effort.common.into_patch(),
             }),
             subagents: Some(RawSubagentsSegmentConfig {
-                common: cfg.subagents.style_cfg.into_patch(),
+                common: cfg.subagents.common.into_patch(),
                 active_only: Some(cfg.subagents.active_only),
             }),
-            background: Some(cfg.background.style_cfg.into_patch()),
-            tasks: Some(cfg.tasks.style_cfg.into_patch()),
+            background: Some(cfg.background.common.into_patch()),
+            tasks: Some(cfg.tasks.common.into_patch()),
             quota: Some(RawQuotaSegmentConfig {
-                common: cfg.quota.style_cfg.into_patch(),
+                common: cfg.quota.common.into_patch(),
                 show_below_percent: Some(cfg.quota.show_below_percent),
                 warn_remaining_percent: Some(cfg.quota.warn_remaining_percent),
                 critical_remaining_percent: Some(cfg.quota.critical_remaining_percent),
                 gauge: Some(cfg.quota.gauge),
             }),
-            cost: Some(cfg.cost.style_cfg.into_patch()),
-            session: Some(cfg.session.style_cfg.into_patch()),
-            sandbox: Some(cfg.sandbox.style_cfg.into_patch()),
-            vim: Some(cfg.vim.style_cfg.into_patch()),
-            mode: Some(cfg.mode.style_cfg.into_patch()),
-            ttft: Some(cfg.ttft.style_cfg.into_patch()),
+            cost: Some(cfg.cost.common.into_patch()),
+            session: Some(cfg.session.common.into_patch()),
+            sandbox: Some(cfg.sandbox.common.into_patch()),
+            vim: Some(cfg.vim.common.into_patch()),
+            mode: Some(cfg.mode.common.into_patch()),
+            ttft: Some(cfg.ttft.common.into_patch()),
         }
     }
 }
@@ -400,7 +400,7 @@ impl Default for SegmentsConfig {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SimpleSegmentConfig {
-    pub style_cfg: CommonSegmentConfig,
+    pub common: CommonSegmentConfig,
 }
 
 impl Default for SimpleSegmentConfig {
@@ -412,21 +412,21 @@ impl Default for SimpleSegmentConfig {
 impl SimpleSegmentConfig {
     fn new(enabled: bool, priority: u8, max_width: Option<usize>) -> Self {
         Self {
-            style_cfg: CommonSegmentConfig::new(enabled, priority, max_width),
+            common: CommonSegmentConfig::new(enabled, priority, max_width),
         }
     }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DirSegmentConfig {
-    pub style_cfg: CommonSegmentConfig,
+    pub common: CommonSegmentConfig,
     pub style: DirStyle,
 }
 
 impl Default for DirSegmentConfig {
     fn default() -> Self {
         Self {
-            style_cfg: CommonSegmentConfig::new(true, 0, Some(32)),
+            common: CommonSegmentConfig::new(true, 0, Some(32)),
             style: DirStyle::Basename,
         }
     }
@@ -434,7 +434,7 @@ impl Default for DirSegmentConfig {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GitSegmentConfig {
-    pub style_cfg: CommonSegmentConfig,
+    pub common: CommonSegmentConfig,
     pub detached: DetachedStyle,
     pub show_worktree: bool,
     pub show_state: bool,
@@ -443,7 +443,7 @@ pub struct GitSegmentConfig {
 impl Default for GitSegmentConfig {
     fn default() -> Self {
         Self {
-            style_cfg: CommonSegmentConfig::new(true, 2, Some(36)),
+            common: CommonSegmentConfig::new(true, 2, Some(36)),
             detached: DetachedStyle::Sha,
             show_worktree: false,
             show_state: false,
@@ -495,7 +495,7 @@ impl Default for ContextSegmentConfig {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ModelSegmentConfig {
-    pub style_cfg: CommonSegmentConfig,
+    pub common: CommonSegmentConfig,
     pub show_provider: bool,
     pub strip_effort_suffix: bool,
 }
@@ -503,7 +503,7 @@ pub struct ModelSegmentConfig {
 impl Default for ModelSegmentConfig {
     fn default() -> Self {
         Self {
-            style_cfg: CommonSegmentConfig::new(true, 3, Some(40)),
+            common: CommonSegmentConfig::new(true, 3, Some(40)),
             show_provider: true,
             strip_effort_suffix: true,
         }
@@ -512,27 +512,27 @@ impl Default for ModelSegmentConfig {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct EffortSegmentConfig {
-    pub style_cfg: CommonSegmentConfig,
+    pub common: CommonSegmentConfig,
 }
 
 impl Default for EffortSegmentConfig {
     fn default() -> Self {
         Self {
-            style_cfg: CommonSegmentConfig::new(true, 4, None),
+            common: CommonSegmentConfig::new(true, 4, None),
         }
     }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SubagentsSegmentConfig {
-    pub style_cfg: CommonSegmentConfig,
+    pub common: CommonSegmentConfig,
     pub active_only: bool,
 }
 
 impl Default for SubagentsSegmentConfig {
     fn default() -> Self {
         Self {
-            style_cfg: CommonSegmentConfig::new(true, 7, None),
+            common: CommonSegmentConfig::new(true, 7, None),
             active_only: true,
         }
     }
@@ -540,7 +540,7 @@ impl Default for SubagentsSegmentConfig {
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct QuotaSegmentConfig {
-    pub style_cfg: CommonSegmentConfig,
+    pub common: CommonSegmentConfig,
     pub show_below_percent: f64,
     pub warn_remaining_percent: f64,
     pub critical_remaining_percent: f64,
@@ -550,7 +550,7 @@ pub struct QuotaSegmentConfig {
 impl Default for QuotaSegmentConfig {
     fn default() -> Self {
         Self {
-            style_cfg: CommonSegmentConfig::new(true, 9, None),
+            common: CommonSegmentConfig::new(true, 9, None),
             show_below_percent: 100.0,
             warn_remaining_percent: 25.0,
             critical_remaining_percent: 10.0,
@@ -585,17 +585,17 @@ fg = 244
         let cfg = Config::parse_str(toml, None).unwrap();
         assert_eq!(cfg.theme, ThemePreset::Classic);
         assert_eq!(cfg.layout.right, vec![SegmentId::Session]);
-        assert_eq!(cfg.segments.dir.style_cfg.fg, Some(ColorSpec::Index(75)));
+        assert_eq!(cfg.segments.dir.common.fg, Some(ColorSpec::Index(75)));
         // Partial override must preserve per-segment defaults!
-        assert!(cfg.segments.dir.style_cfg.enabled);
-        assert_eq!(cfg.segments.dir.style_cfg.priority, 0);
-        assert_eq!(cfg.segments.dir.style_cfg.max_width, Some(32));
-        assert!(!cfg.segments.cost.style_cfg.enabled);
-        assert_eq!(cfg.segments.cost.style_cfg.priority, 10);
-        assert!(!cfg.segments.session.style_cfg.enabled);
-        assert_eq!(cfg.segments.session.style_cfg.priority, 11);
-        assert_eq!(cfg.segments.session.style_cfg.max_width, Some(28));
-        assert_eq!(cfg.segments.model.style_cfg.priority, 3);
+        assert!(cfg.segments.dir.common.enabled);
+        assert_eq!(cfg.segments.dir.common.priority, 0);
+        assert_eq!(cfg.segments.dir.common.max_width, Some(32));
+        assert!(!cfg.segments.cost.common.enabled);
+        assert_eq!(cfg.segments.cost.common.priority, 10);
+        assert!(!cfg.segments.session.common.enabled);
+        assert_eq!(cfg.segments.session.common.priority, 11);
+        assert_eq!(cfg.segments.session.common.max_width, Some(28));
+        assert_eq!(cfg.segments.model.common.priority, 3);
     }
 
     #[test]

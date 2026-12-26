@@ -162,7 +162,7 @@ fn check_scenarios(fixtures: &Fixtures) {
     )
     .unwrap();
     assert_eq!(
-        st1.branch.as_ref().map(|b| &b.head),
+        st1.git.as_ref().map(|b| &b.head),
         Some(&hudr::git::GitHead::Branch("main".to_string()))
     );
     assert!(!render::render_with(&st1, &cfg1, ResolvedColorMode::TrueColor, Some(140)).is_empty());
@@ -174,7 +174,7 @@ fn check_scenarios(fixtures: &Fixtures) {
     )
     .unwrap();
     assert_eq!(st2.effort.as_deref(), Some("high"));
-    let b2 = st2.branch.as_ref().expect("worktree branch resolved");
+    let b2 = st2.git.as_ref().expect("worktree branch resolved");
     assert_eq!(
         b2.head,
         hudr::git::GitHead::Branch("feat/worktree-bench".to_string())
@@ -188,7 +188,7 @@ fn check_scenarios(fixtures: &Fixtures) {
     )
     .unwrap();
     assert!(matches!(
-        st3.branch.as_ref().map(|b| &b.head),
+        st3.git.as_ref().map(|b| &b.head),
         Some(hudr::git::GitHead::Detached {
             tag: Some(t),
             ..
