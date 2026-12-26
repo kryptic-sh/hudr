@@ -1,4 +1,4 @@
-# Payload and sync paths without a test
+# Payload paths without a test
 
 2026-12-27
 
@@ -9,6 +9,4 @@ Found while reviewing the refactor. Nothing is known to be wrong in them:
   `extract_quotas`;
 - `strip_effort_suffix: false` in the ingest options;
 - the payload's `git_worktree` filling in where the Git lookup finds a
-  repository but no linked worktree;
-- in `src/codex/atomic_write.rs`: a temporary name that is taken, all names
-  taken, and the temporary file's removal after a failed rename.
+  repository but no linked worktree.

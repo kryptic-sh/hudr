@@ -256,7 +256,8 @@ fn preserve_value_decor(existing: Option<&Item>, new_val: &mut Value) {
     }
 }
 
-/// Load, inspect, or atomically update a Codex `config.toml` file on disk.
+/// Load, inspect, or atomically update a Codex `config.toml` file on disk. On
+/// Unix a file it writes gets mode 600, whatever mode the replaced one had.
 ///
 /// # Errors
 ///
@@ -301,7 +302,7 @@ pub fn sync_codex_config(
         return Ok(SyncOutcome::UpToDate(target.to_path_buf()));
     }
 
-    atomic_write_file(target, doc.to_string().as_bytes(), existed)?;
+    atomic_write_file(target, doc.to_string().as_bytes())?;
     Ok(SyncOutcome::Updated(target.to_path_buf()))
 }
 
@@ -498,7 +499,7 @@ args = ["blender-mcp"]
 
     #[cfg(unix)]
     #[test]
-    fn sync_keeps_the_mode_of_an_existing_config() {
+    fn sync_makes_a_config_it_changes_private_to_its_owner() {
         use std::os::unix::fs::PermissionsExt;
 
         let tmp = tempfile::tempdir().unwrap();
@@ -516,8 +517,36 @@ args = ["blender-mcp"]
             .unwrap();
 
             assert_eq!(outcome, SyncOutcome::Updated(target.clone()));
-            let synced = fs::metadata(&target).unwrap().permissions().mode() & 0o777;
-            assert_eq!(synced, mode, "{synced:o} instead of {mode:o}");
+            let synced = fs::metadata(&target).unwrap().permissions().mode() & 0o7777;
+            assert_eq!(synced, 0o600, "{mode:o} became {synced:o}");
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_config_that_is_not_written_keeps_its_mode() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let tmp = tempfile::tempdir().unwrap();
+        let target = tmp.path().join("config.toml");
+        let drifted = "model = \"gpt\"\n";
+        for (content, sync_mode) in [
+            (DOTFILES_CODEX_FIXTURE, SyncMode::Write),
+            (drifted, SyncMode::DryRun),
+            (drifted, SyncMode::Check),
+        ] {
+            fs::write(&target, content).unwrap();
+            fs::set_permissions(&target, fs::Permissions::from_mode(0o644)).unwrap();
+
+            sync_codex_config(&Config::default(), &target, sync_mode, &mut Vec::new()).unwrap();
+
+            let mode = fs::metadata(&target).unwrap().permissions().mode() & 0o7777;
+            assert_eq!(mode, 0o644, "{mode:o} with {sync_mode:?}");
+            assert_eq!(
+                fs::read_to_string(&target).unwrap(),
+                content,
+                "{sync_mode:?}"
+            );
         }
     }
 
@@ -535,19 +564,19 @@ args = ["blender-mcp"]
             &mut Vec::new(),
         )
         .unwrap();
-        let mode = fs::metadata(&target).unwrap().permissions().mode();
-        assert_eq!(mode & 0o077, 0, "open to others: {mode:o}");
+        let mode = fs::metadata(&target).unwrap().permissions().mode() & 0o7777;
+        assert_eq!(mode, 0o600, "created with {mode:o}");
     }
 
     #[cfg(unix)]
     #[test]
-    fn sync_updates_a_read_only_config_and_keeps_it_read_only() {
+    fn sync_updates_a_read_only_config_and_makes_it_writable_for_its_owner() {
+        use std::os::unix::fs::PermissionsExt;
+
         let tmp = tempfile::tempdir().unwrap();
         let target = tmp.path().join("config.toml");
         fs::write(&target, "model = \"gpt\"\n").unwrap();
-        let mut perms = fs::metadata(&target).unwrap().permissions();
-        perms.set_readonly(true);
-        fs::set_permissions(&target, perms).unwrap();
+        fs::set_permissions(&target, fs::Permissions::from_mode(0o400)).unwrap();
 
         sync_codex_config(
             &Config::default(),
@@ -558,7 +587,8 @@ args = ["blender-mcp"]
         .unwrap();
 
         assert!(fs::read_to_string(&target).unwrap().contains("[tui]"));
-        assert!(fs::metadata(&target).unwrap().permissions().readonly());
+        let mode = fs::metadata(&target).unwrap().permissions().mode() & 0o7777;
+        assert_eq!(mode, 0o600, "0400 became {mode:o}");
         let left: Vec<_> = fs::read_dir(tmp.path()).unwrap().collect();
         assert_eq!(left.len(), 1, "a temporary file was left behind: {left:?}");
     }

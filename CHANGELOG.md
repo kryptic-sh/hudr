@@ -154,6 +154,14 @@ and this project adheres to
   `expected struct RawDirSegmentConfig`.
 - The crates.io package leaves out `docs/`, `scripts/`, `pkg/`, `.github/` and
   `AGENTS.md`. Building, testing and the examples need none of them.
+- On Linux and macOS, a `config.toml` that `hudr codex sync` changes always gets
+  mode `600`, as when Codex saves it, and belongs to the account that ran sync
+  and the group that new files get there. If other accounts read it, or you ran
+  sync as root for another user, they can no longer read it after such a sync,
+  even if it was `644`: set its owner, group and mode again. Sync used to keep
+  the mode and, where it could, the group. A read-only config becomes writable
+  for its owner. On Windows, the file no longer keeps attributes such as hidden.
+  A sync that finds nothing to change leaves the file alone.
 
 ### Fixed
 
