@@ -3,14 +3,14 @@
 Set Shell bash
 Set FontFamily "Hack Nerd Font Mono"
 Set FontSize 16
-Set Width 1840
-Set Height 320
+Set Width 1280
+Set Height 300
 Set Padding 24
 Set Theme "TokyoNight"
 Set WindowBar Colorful
 
 Hide
-Type `PS1=""; clear; "$HUDR" preview --config "$HUDR_CONFIG" --color always --icons nerd`
+Type `PS1=""; clear; "$HUDR" preview --width 120 --config "$HUDR_CONFIG" --color always --icons nerd`
 Enter
 Sleep 1s
 Show
