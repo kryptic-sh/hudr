@@ -29,15 +29,20 @@ env:
 # the release and must finish, and a workflow_dispatch is started by hand, so
 # each gets a group of its own (the run id) and is never cancelled: in a shared
 # group a newer run would cancel a waiting one. A manual run can thus go beside
-# a tag's own run, which is safe because only the tag push publishes.
+# a tag's own run, which is safe because only the tag push publishes. A re-run
+# of a branch push is started by hand too but keeps its event and ref, so the
+# attempt number gives it its own group. A pull request's re-run stays in the
+# pull request's group, where pr-closed.yml can cancel it, so it can still
+# cancel, or be cancelled by, a newer push's run.
 concurrency:
   group: >-
     ci-${{ github.workflow }}-${{ github.event_name == 'pull_request' &&
     github.event.pull_request.number || (github.event_name == 'push' &&
-    github.ref_type == 'branch' && github.ref) || github.run_id }}
+    github.ref_type == 'branch' && github.run_attempt == 1 && github.ref) ||
+    github.run_id }}
   cancel-in-progress: >-
     ${{ github.event_name == 'pull_request' || (github.event_name == 'push' &&
-    github.ref_type == 'branch') }}
+    github.ref_type == 'branch' && github.run_attempt == 1) }}
 
 jobs:
   changes:
