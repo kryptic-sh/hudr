@@ -36,7 +36,6 @@ split.
 
 | Function                                     | File              | Cut at                                                            | Slice |
 | -------------------------------------------- | ----------------- | ----------------------------------------------------------------- | ----- |
-| `build_codex_status_line`                    | codex mapping     | one segment's items, the omitted list                             | 11    |
 | `atomic_write_file`                          | codex write       | creating the temporary file                                       | 11    |
 | `main`                                       | both benchmarks   | fixtures, sanity checks, measurement, gate                        | 14    |
 | `codex_preview_and_doctor_subcommands_run_…` | `tests/cli_smoke` | one test each for codex, preview and doctor, with a shared set-up | 14    |
@@ -119,9 +118,9 @@ today.
    not an error: it becomes `Option<String>`. `validate_segment_colors` also
    formats 40 key strings on every load of a config file: build the key only on
    error.
-4. **A `_` arm on our own enum.** `build_codex_status_line` ends its `SegmentId`
-   match with `_ => {}`, so a new segment is silently neither mapped nor listed
-   as omitted. Name the arms.
+4. **A `_` arm on our own enum.** `push_segment_items` and `omitted_segments`
+   (`codex/status_line.rs`) end their `SegmentId` match with `_ => {}`, so a new
+   segment is silently neither mapped nor listed as omitted. Name the arms.
 5. **Types that should carry the rule:**
    - `sync_codex_config` takes `dry_run` and `check`, and `check` wins: a
      `SyncMode` enum.
@@ -248,7 +247,7 @@ Each comes with a test where behaviour can change. None adds a dependency.
     the key built only on error. `Breaking`. Test: `source()` is `Some` for each
     wrapped error. Messages stay as they are.
 19. **All Codex API changes:** `CodexError`'s `source`, the `apply_to_document`
-    error, `check_document`, `SyncMode`, `load_codex_document` and the `_` arm
+    error, `check_document`, `SyncMode`, `load_codex_document` and the `_` arms
     (items 2 to 5). `Breaking`.
 20. **`DetachedMode`.** `Breaking` for `DetachedStyle`. The TOML spellings
     `sha`, `tag_or_sha` and `hide` must not change.
