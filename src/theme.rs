@@ -3,7 +3,10 @@
 use std::ffi::OsString;
 use std::fmt;
 
-use serde::{Deserialize, Serialize};
+use serde::{
+    Deserialize,
+    Serialize,
+};
 
 /// A concrete terminal color.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

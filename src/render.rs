@@ -3,13 +3,33 @@
 use std::ffi::OsString;
 use std::fmt::Write as _;
 
-use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
+use unicode_width::{
+    UnicodeWidthChar,
+    UnicodeWidthStr,
+};
 
-use crate::config::{Config, LayoutMode};
-use crate::segments::{BuiltSegment, StyledRun, build_narrow, build_segments};
-use crate::state::{HarnessKind, HudState};
+use crate::config::{
+    Config,
+    LayoutMode,
+};
+use crate::segments::{
+    BuiltSegment,
+    StyledRun,
+    build_narrow,
+    build_segments,
+};
+use crate::state::{
+    HarnessKind,
+    HudState,
+};
 use crate::theme::{
-    Color, ColorMode, Palette, ResolvedColorMode, Style, resolve_color_mode_with, rgb_to_ansi256,
+    Color,
+    ColorMode,
+    Palette,
+    ResolvedColorMode,
+    Style,
+    resolve_color_mode_with,
+    rgb_to_ansi256,
 };
 
 /// Columns of `$COLUMNS` that Claude Code keeps for itself: it indents the status
@@ -590,7 +610,10 @@ fn color_sgr(color: Color, is_bg: bool, mode: ResolvedColorMode) -> Option<Strin
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::state::{IngestOptions, ingest_bytes};
+    use crate::state::{
+        IngestOptions,
+        ingest_bytes,
+    };
     use crate::theme::ThemePreset;
 
     #[test]

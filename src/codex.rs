@@ -3,14 +3,40 @@
 
 use std::collections::HashSet;
 use std::fmt;
-use std::fs::{self, File, OpenOptions};
-use std::io::{self, Read, Write};
-use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::fs::{
+    self,
+    File,
+    OpenOptions,
+};
+use std::io::{
+    self,
+    Read,
+    Write,
+};
+use std::path::{
+    Path,
+    PathBuf,
+};
+use std::sync::atomic::{
+    AtomicU64,
+    Ordering,
+};
 
-use toml_edit::{Array, DocumentMut, Formatted, Item, Table, Value};
+use toml_edit::{
+    Array,
+    DocumentMut,
+    Formatted,
+    Item,
+    Table,
+    Value,
+};
 
-use crate::config::{Config, DirStyle, MAX_CONFIG_BYTES, SegmentId};
+use crate::config::{
+    Config,
+    DirStyle,
+    MAX_CONFIG_BYTES,
+    SegmentId,
+};
 use crate::theme::ColorMode;
 
 static TMP_COUNTER: AtomicU64 = AtomicU64::new(0);

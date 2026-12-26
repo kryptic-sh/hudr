@@ -5,7 +5,10 @@
 //! XDG-first `~/.config/hudr` layout across Linux, macOS, and Windows.
 
 use std::ffi::OsString;
-use std::path::{Path, PathBuf};
+use std::path::{
+    Path,
+    PathBuf,
+};
 
 fn non_empty_path(raw: Option<OsString>) -> Option<PathBuf> {
     raw.filter(|v| !v.is_empty()).map(PathBuf::from)

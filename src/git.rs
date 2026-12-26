@@ -4,9 +4,20 @@
 //! and optional repository operation state directly from `.git` files on disk
 //! without spawning `git`.
 
-use std::fs::{self, File};
-use std::io::{BufRead, BufReader, Read};
-use std::path::{Component, Path, PathBuf};
+use std::fs::{
+    self,
+    File,
+};
+use std::io::{
+    BufRead,
+    BufReader,
+    Read,
+};
+use std::path::{
+    Component,
+    Path,
+    PathBuf,
+};
 
 use crate::format::sanitize_text;
 

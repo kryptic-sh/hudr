@@ -3,13 +3,32 @@
 use std::fmt;
 use std::fs::File;
 use std::io::Read;
-use std::path::{Path, PathBuf};
+use std::path::{
+    Path,
+    PathBuf,
+};
 
-use serde::{Deserialize, Serialize};
+use serde::{
+    Deserialize,
+    Serialize,
+};
 
-use crate::git::{DetachedMode, GitOptions};
-use crate::state::{HarnessKind, IngestOptions};
-use crate::theme::{Color, ColorMode, ColorSpec, IconMode, Palette, ThemePreset};
+use crate::git::{
+    DetachedMode,
+    GitOptions,
+};
+use crate::state::{
+    HarnessKind,
+    IngestOptions,
+};
+use crate::theme::{
+    Color,
+    ColorMode,
+    ColorSpec,
+    IconMode,
+    Palette,
+    ThemePreset,
+};
 
 pub(crate) const MAX_CONFIG_BYTES: u64 = 256 * 1024;
 

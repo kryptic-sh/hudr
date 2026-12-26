@@ -2,7 +2,10 @@
 
 use std::collections::BTreeSet;
 use std::io::Write;
-use std::process::{Command, Stdio};
+use std::process::{
+    Command,
+    Stdio,
+};
 
 use clap::CommandFactory;
 use hudr::cli::Cli;

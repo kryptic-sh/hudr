@@ -1,14 +1,29 @@
 //! Command-line argument definitions, shell completion generation, and man page
 //! rendering for `hudr`.
 
-use std::io::{self, Write};
-use std::path::{Path, PathBuf};
+use std::io::{
+    self,
+    Write,
+};
+use std::path::{
+    Path,
+    PathBuf,
+};
 
-use clap::{Args, CommandFactory, Parser, Subcommand, ValueEnum};
+use clap::{
+    Args,
+    CommandFactory,
+    Parser,
+    Subcommand,
+    ValueEnum,
+};
 
 use crate::config::ConfigOverrides;
 use crate::state::HarnessKind;
-use crate::theme::{ColorMode, IconMode};
+use crate::theme::{
+    ColorMode,
+    IconMode,
+};
 
 /// `hudr`'s command line. Its `--help` summary is the package `description` in
 /// `Cargo.toml` (`about` with no value), not this comment.

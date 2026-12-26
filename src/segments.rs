@@ -2,13 +2,38 @@
 
 use std::path::Path;
 
-use crate::config::{CommonSegmentConfig, Config, DirStyle, QuotaGauge, SegmentId, resolve_color};
-use crate::format::{clamp_percent, dir_basename, fmt_cost, fmt_duration, fmt_tokens};
+use crate::config::{
+    CommonSegmentConfig,
+    Config,
+    DirStyle,
+    QuotaGauge,
+    SegmentId,
+    resolve_color,
+};
+use crate::format::{
+    clamp_percent,
+    dir_basename,
+    fmt_cost,
+    fmt_duration,
+    fmt_tokens,
+};
 use crate::git::GitHead;
 use crate::paths;
-use crate::render::{truncate_runs_to_width, truncate_text_to_width};
-use crate::state::{HudState, QuotaStatus};
-use crate::theme::{Color, IconSet, Palette, ResolvedColorMode, Style};
+use crate::render::{
+    truncate_runs_to_width,
+    truncate_text_to_width,
+};
+use crate::state::{
+    HudState,
+    QuotaStatus,
+};
+use crate::theme::{
+    Color,
+    IconSet,
+    Palette,
+    ResolvedColorMode,
+    Style,
+};
 
 /// One styled text run within a segment.
 #[derive(Debug, Clone, PartialEq, Eq)]

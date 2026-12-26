@@ -4,11 +4,23 @@
 use std::fs;
 use std::io::Cursor;
 
-use hudr::cli::{ColorArg, IconsArg, RenderArgs};
+use hudr::cli::{
+    ColorArg,
+    IconsArg,
+    RenderArgs,
+};
 use hudr::config::Config;
-use hudr::git::{self, DetachedMode, GitOptions};
+use hudr::git::{
+    self,
+    DetachedMode,
+    GitOptions,
+};
 use hudr::render;
-use hudr::state::{IngestOptions, ingest_bytes, ingest_bytes_reporting};
+use hudr::state::{
+    IngestOptions,
+    ingest_bytes,
+    ingest_bytes_reporting,
+};
 use hudr::theme::ResolvedColorMode;
 use unicode_width::UnicodeWidthStr;
 

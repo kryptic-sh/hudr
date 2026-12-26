@@ -7,7 +7,10 @@ use std::fmt;
 #[cfg(feature = "cli")]
 use std::io;
 #[cfg(feature = "cli")]
-use std::io::{Read, Write};
+use std::io::{
+    Read,
+    Write,
+};
 #[cfg(feature = "cli")]
 use std::path::Path;
 
@@ -350,8 +353,14 @@ mod tests {
 #[cfg(test)]
 mod library_api_tests {
     use crate::config::Config;
-    use crate::theme::{ColorMode, IconMode};
-    use crate::{render, state};
+    use crate::theme::{
+        ColorMode,
+        IconMode,
+    };
+    use crate::{
+        render,
+        state,
+    };
 
     #[test]
     fn load_ingest_and_render_a_payload_without_the_cli() {

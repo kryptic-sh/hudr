@@ -17,14 +17,32 @@
 use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::path::Path;
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{
+    SystemTime,
+    UNIX_EPOCH,
+};
 
-use serde::{Deserialize, Serialize};
+use serde::{
+    Deserialize,
+    Serialize,
+};
 use serde_json::value::RawValue;
-use serde_json::{Map, Value};
+use serde_json::{
+    Map,
+    Value,
+};
 
-use crate::format::{clamp_percent, sanitize_text, strip_effort_suffix};
-use crate::git::{self, GitHead, GitInfo, GitOptions};
+use crate::format::{
+    clamp_percent,
+    sanitize_text,
+    strip_effort_suffix,
+};
+use crate::git::{
+    self,
+    GitHead,
+    GitInfo,
+    GitOptions,
+};
 
 /// Detected or forced LLM CLI harness.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]

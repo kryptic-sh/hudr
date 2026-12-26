@@ -1,16 +1,40 @@
 #![forbid(unsafe_code)]
 
-use std::io::{self, IsTerminal, Write};
-use std::process::ExitCode;
-use std::time::{SystemTime, UNIX_EPOCH};
-
-use clap::{CommandFactory, Parser};
-use hudr::cli::{
-    Cli, CodexCommand, Command, RenderArgs, write_completions, write_man, write_man_dir,
+use std::io::{
+    self,
+    IsTerminal,
+    Write,
 };
-use hudr::codex::{self, SyncOutcome};
+use std::process::ExitCode;
+use std::time::{
+    SystemTime,
+    UNIX_EPOCH,
+};
+
+use clap::{
+    CommandFactory,
+    Parser,
+};
+use hudr::cli::{
+    Cli,
+    CodexCommand,
+    Command,
+    RenderArgs,
+    write_completions,
+    write_man,
+    write_man_dir,
+};
+use hudr::codex::{
+    self,
+    SyncOutcome,
+};
 use hudr::config::Config;
-use hudr::{doctor, logfile, paths, preview};
+use hudr::{
+    doctor,
+    logfile,
+    paths,
+    preview,
+};
 
 fn run_render(args: &RenderArgs) -> ExitCode {
     let stdin = io::stdin();
@@ -37,7 +61,10 @@ fn run_render(args: &RenderArgs) -> ExitCode {
 /// subcommand. clap reports any stray word as an unknown subcommand, so only
 /// one close to a real subcommand name (clap suggests it) counts as a typo.
 fn is_misuse(err: &clap::Error) -> bool {
-    use clap::error::{ContextKind, ErrorKind};
+    use clap::error::{
+        ContextKind,
+        ErrorKind,
+    };
     match err.kind() {
         ErrorKind::DisplayHelp
         | ErrorKind::DisplayVersion

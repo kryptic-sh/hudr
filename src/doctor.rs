@@ -2,13 +2,29 @@
 //! discovery, and read-only harness integrations.
 
 use std::fs::File;
-use std::io::{self, Read, Write};
-use std::path::{Path, PathBuf};
+use std::io::{
+    self,
+    Read,
+    Write,
+};
+use std::path::{
+    Path,
+    PathBuf,
+};
 use std::time::Instant;
 
 use crate::codex;
-use crate::config::{Config, ConfigSource, MAX_CONFIG_BYTES};
-use crate::git::{self, DetachedMode, GitHead, GitOptions};
+use crate::config::{
+    Config,
+    ConfigSource,
+    MAX_CONFIG_BYTES,
+};
+use crate::git::{
+    self,
+    DetachedMode,
+    GitHead,
+    GitOptions,
+};
 use crate::paths;
 use crate::theme::ColorMode;
 

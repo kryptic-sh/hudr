@@ -1,12 +1,18 @@
 //! Built-in sample payload previews (`hudr preview`) using the user's live
 //! configuration.
 
-use std::io::{self, Write};
+use std::io::{
+    self,
+    Write,
+};
 
 use crate::cli::HarnessArg;
 use crate::config::Config;
 use crate::render;
-use crate::state::{HarnessKind, ingest_bytes};
+use crate::state::{
+    HarnessKind,
+    ingest_bytes,
+};
 
 struct PreviewCase {
     title: &'static str,
@@ -174,7 +180,12 @@ mod tests {
     use crate::config::SegmentId;
     use crate::segments::build_segments;
     use crate::state::HudInput;
-    use crate::theme::{ColorMode, IconMode, Palette, ResolvedColorMode};
+    use crate::theme::{
+        ColorMode,
+        IconMode,
+        Palette,
+        ResolvedColorMode,
+    };
     use serde_json::Value;
 
     #[test]

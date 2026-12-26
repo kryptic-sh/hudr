@@ -5,7 +5,10 @@
 use hudr::config::Config;
 use hudr::render::render;
 use hudr::state::{
-    HarnessKind, HudState, IngestOptions, ingest_bytes_reporting,
+    HarnessKind,
+    HudState,
+    IngestOptions,
+    ingest_bytes_reporting,
     ingest_bytes_reporting_with_compact_window,
 };
 

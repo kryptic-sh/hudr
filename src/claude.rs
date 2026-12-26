@@ -7,7 +7,10 @@
 //! that the payload must confirm.
 
 use std::ffi::OsString;
-use std::fs::{self, File};
+use std::fs::{
+    self,
+    File,
+};
 use std::io::Read;
 use std::path::Path;
 

@@ -2,9 +2,19 @@
 //! a harness treats a statusline command's stderr. Its path comes from
 //! [`crate::paths::hudr_log_path`].
 
-use std::fs::{self, OpenOptions, TryLockError};
-use std::io::{self, Write};
-use std::path::{Path, PathBuf};
+use std::fs::{
+    self,
+    OpenOptions,
+    TryLockError,
+};
+use std::io::{
+    self,
+    Write,
+};
+use std::path::{
+    Path,
+    PathBuf,
+};
 
 use crate::format::sanitize_text;
 

@@ -14,7 +14,10 @@ use std::time::Instant;
 
 use hudr::config::Config;
 use hudr::render;
-use hudr::state::{HarnessKind, ingest_bytes};
+use hudr::state::{
+    HarnessKind,
+    ingest_bytes,
+};
 use hudr::theme::ResolvedColorMode;
 
 const ITERS: usize = 10_000;
