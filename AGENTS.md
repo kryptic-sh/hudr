@@ -5,8 +5,8 @@ stdin and writes an ANSI status bar to stdout ([README.md](README.md)). Plans
 are listed in [docs/plan/README.md](docs/plan/README.md), and
 [docs/backlog/README.md](docs/backlog/README.md) lists open work.
 [docs/design.md](docs/design.md): read before proposing a feature or changing a
-default or how a payload is read; it holds what was declined and what the
-payload handling was checked against.
+default, how a payload is read or the text of an error; it holds what was
+declined and what the payload handling was checked against.
 
 <!-- org-rules:start -->
 <!-- This block comes from kryptic-sh/template: edit it there, not here. -->
@@ -485,6 +485,14 @@ cargo machete && cargo deny --all-features check && cargo audit
   ms cold-process p50 on Unix, and the difference from `noop` on Windows. Run
   `cargo run --release --example bench_inproc`, and `bench_spawn` the same way
   after `cargo build --release --bin hudr --example noop`, from the root.
+  [Comparing speed](docs/design.md#comparing-speed): read before changing code
+  that a render runs.
+- CI runs no `cargo doc`. After moving or renaming an item, run
+  `RUSTDOCFLAGS='-D warnings' cargo doc --no-deps --locked`, with and without
+  `--no-default-features`.
+- In `src/cli.rs`, a `///` on a field or variant of a clap type is `--help`
+  text: add one only for the user to read, and use `//` for a note on the code.
+  Elsewhere, a public field or variant whose name says it all needs no docs.
 - Own environment variables start `HUDR_` (the one exception: `HUDR` in
   `scripts/screenshots.*`); config keys are `snake_case` in TOML tables.
 - After a change to the default look, run `scripts/screenshots.sh`.

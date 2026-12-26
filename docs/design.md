@@ -141,6 +141,13 @@ public, and `build_narrow` read `config.icons` themselves.
 - The `…` of a text that is cut to fit is left to the host (decided 2026-12-27):
   no config key holds it, and it is the same in every icon mode.
 
+## The text of an error
+
+The text of `RenderError`, `ConfigError`, `ConfigColorError` and `CodexError`
+holds the text of the error they wrap, which `source` returns too. The commands
+and the log print only the text and never follow the chain, so taking the cause
+out of the text would hide it from the user.
+
 ## Defaults
 
 - **`classic` theme:** an opt-in preset that keeps the 256-color indices of the
@@ -157,6 +164,23 @@ public, and `build_narrow` read `config.icons` themselves.
   `hjkl-xdg` for now. Adding an env-first `home_dir()` to it and extracting it
   from `hjkl` into a crate of its own is tracked in `kryptic-sh/hjkl`'s backlog,
   for later reuse.
+
+## Comparing speed
+
+Passing the benchmarks' own limits does not show that a change made no render
+slower. So a change to the code that a render runs is compared with a baseline,
+with `bench_inproc` and `bench_spawn`:
+
+- Build the baseline in a checkout of its own and run each build from its own
+  root, since `bench_spawn` takes the binaries from `target/release` there. Work
+  in several steps keeps one baseline, from before the first step, so that small
+  losses cannot add up. The benchmark itself must be the same on both sides.
+- On a quiet machine, run at least 10 pairs, the baseline and the change in
+  turn. First run the baseline against itself the same way: if that alone
+  differs by more than a limit below, the machine is too noisy to tell.
+- The median p50 may be at most 5% over the baseline's in each `bench_inproc`
+  scenario, and at most 0.1 ms over it for a cold start, where the figure is the
+  `hudr - noop` that `bench_spawn` prints.
 
 ## Publish secrets
 
@@ -217,3 +241,14 @@ macOS to the job if such a build ever breaks on `rust-version`.
   `subagents_total`), 2026-12-26. `HudInput` reads the nested `cost`, `vim` and
   `subagents`; a second spelling of each has to be kept working, to save hrdr a
   few lines.
+- **A `PathBuf` as sent in `HudState`** for `cwd`, `project_dir` and
+  `git_worktree`, 2026-12-26. It would hand embedders text that is not
+  sanitised.
+- **`#[non_exhaustive]` on the public enums,** errors included, 2026-12-27.
+  Before 1.0 a new variant is a `Breaking` entry in the changelog, and an
+  embedder's exhaustive `match` then fails to compile, which shows it.
+- **Splitting `ci.yml`,** 2026-12-26. It would change how the release jobs wait
+  for the checks and get their secrets, and only a real tag proves that in full.
+- **Renaming `segments.context.bold_filled` to `filled_bold`,** to match the
+  `filled_*` keys, 2026-12-23. Those hold the colors of the normal state, while
+  this one also applies to the warn and critical states.
