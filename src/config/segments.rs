@@ -13,9 +13,13 @@ use crate::theme::ColorSpec;
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum DirStyle {
+    /// The last component of the path.
     #[default]
     Basename,
+    /// The whole path, with the home directory as `~`.
     Tilde,
+    /// The path from the project directory on, starting with that directory's
+    /// name. Outside it, or without one, as [`Self::Basename`].
     ProjectRel,
 }
 
@@ -30,14 +34,25 @@ pub enum QuotaGauge {
     Used,
 }
 
+/// The settings every segment but `context` has.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CommonSegmentConfig {
+    /// A segment also has to be named in the layout to show.
     pub enabled: bool,
+    /// Under [`LayoutMode::Truncate`] the segment with the highest number is
+    /// shortened or left out first.
+    ///
+    /// [`LayoutMode::Truncate`]: super::LayoutMode::Truncate
     pub priority: u8,
+    /// `None` uses the icon set's; an empty string shows none.
     pub icon: Option<String>,
+    /// `None` uses the palette's color for the segment.
     pub fg: Option<ColorSpec>,
+    /// `None` leaves the terminal's background.
     pub bg: Option<ColorSpec>,
     pub bold: bool,
+    /// Columns the segment may take, its icon included, before it is cut with a
+    /// `…`. `None` sets no limit.
     pub max_width: Option<usize>,
 }
 
@@ -48,6 +63,7 @@ impl Default for CommonSegmentConfig {
 }
 
 impl CommonSegmentConfig {
+    /// Settings with the default icon and colors, not bold.
     pub fn new(enabled: bool, priority: u8, max_width: Option<usize>) -> Self {
         Self {
             enabled,
@@ -192,6 +208,10 @@ struct SegmentsPatch {
     ttft: Option<CommonSegmentPatch>,
 }
 
+/// The settings of each segment (`[segments]`).
+///
+/// Each segment has defaults of its own, those of this type's [`Default`]; a
+/// key left out of a segment's table keeps that segment's.
 #[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
 #[serde(from = "SegmentsPatch", into = "SegmentsPatch")]
 pub struct SegmentsConfig {
@@ -378,6 +398,7 @@ impl Default for SegmentsConfig {
     }
 }
 
+/// A segment with no settings of its own.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SimpleSegmentConfig {
     pub common: CommonSegmentConfig,
@@ -397,6 +418,7 @@ impl SimpleSegmentConfig {
     }
 }
 
+/// The working directory (`[segments.dir]`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DirSegmentConfig {
     pub common: CommonSegmentConfig,
@@ -412,11 +434,14 @@ impl Default for DirSegmentConfig {
     }
 }
 
+/// The branch or detached commit (`[segments.git]`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GitSegmentConfig {
     pub common: CommonSegmentConfig,
     pub detached: DetachedMode,
+    /// Add the linked worktree's name in parentheses.
     pub show_worktree: bool,
+    /// Add the operation in progress, such as `REBASE`.
     pub show_state: bool,
 }
 
@@ -431,14 +456,33 @@ impl Default for GitSegmentConfig {
     }
 }
 
+/// The context window gauge (`[segments.context]`).
+///
+/// The `filled_*`, `warn_*` and `critical_*` colors are for the used share of
+/// the gauge, by how full it is, and the `empty_*` ones for the rest. `None`
+/// uses the [`Palette`] color of the same name, such as
+/// [`Palette::context_filled_bg`].
+///
+/// [`Palette`]: crate::theme::Palette
+/// [`Palette::context_filled_bg`]: crate::theme::Palette::context_filled_bg
 #[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct ContextSegmentConfig {
+    /// As [`CommonSegmentConfig::enabled`].
     pub enabled: bool,
+    /// As [`CommonSegmentConfig::priority`].
     pub priority: u8,
+    /// The gauge's text, where `{used}` and `{max}` stand for the token counts
+    /// and `{pct}` for the percentage used, without its sign. Not used without
+    /// color or where the window's size is unknown: the text is then fixed.
     pub format: String,
+    /// Show the segment while no context is used. It still needs a window or a
+    /// usage from the payload.
     pub show_when_empty: bool,
+    /// Percentage used from which the `warn_*` colors apply.
     pub warn_percent: f64,
+    /// Percentage used from which the `critical_*` colors apply. They also do
+    /// once the harness is due to compact the context.
     pub critical_percent: f64,
     pub filled_bg: Option<ColorSpec>,
     pub filled_fg: Option<ColorSpec>,
@@ -448,6 +492,7 @@ pub struct ContextSegmentConfig {
     pub critical_fg: Option<ColorSpec>,
     pub empty_bg: Option<ColorSpec>,
     pub empty_fg: Option<ColorSpec>,
+    /// Bold text on the used share, whichever colors it has.
     pub bold_filled: bool,
 }
 
@@ -473,10 +518,16 @@ impl Default for ContextSegmentConfig {
     }
 }
 
+/// The model's name (`[segments.model]`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ModelSegmentConfig {
     pub common: CommonSegmentConfig,
+    /// Put the provider in front, as `provider://model`, where the payload
+    /// names one.
     pub show_provider: bool,
+    /// Take an effort such as `(high)` off the end of the name while the
+    /// `effort` segment is enabled and in the layout, and the payload reports
+    /// one.
     pub strip_effort_suffix: bool,
 }
 
@@ -490,6 +541,7 @@ impl Default for ModelSegmentConfig {
     }
 }
 
+/// The reasoning effort (`[segments.effort]`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct EffortSegmentConfig {
     pub common: CommonSegmentConfig,
@@ -503,9 +555,11 @@ impl Default for EffortSegmentConfig {
     }
 }
 
+/// The sub-agent counts (`[segments.subagents]`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SubagentsSegmentConfig {
     pub common: CommonSegmentConfig,
+    /// Show how many are running, rather than `running/total`.
     pub active_only: bool,
 }
 
@@ -518,11 +572,18 @@ impl Default for SubagentsSegmentConfig {
     }
 }
 
+/// The rate-limit gauges (`[segments.quota]`), one for each window.
+///
+/// In `common`, `fg` colors the filled share of every gauge, in place of the
+/// ok, warn and critical colors, and `bg` the rest of it.
 #[derive(Debug, Clone, PartialEq)]
 pub struct QuotaSegmentConfig {
     pub common: CommonSegmentConfig,
+    /// Hide a window with more than this percentage left.
     pub show_below_percent: f64,
+    /// Percentage left at or below which a window takes the warn color.
     pub warn_remaining_percent: f64,
+    /// Percentage left at or below which a window takes the critical color.
     pub critical_remaining_percent: f64,
     pub gauge: QuotaGauge,
 }

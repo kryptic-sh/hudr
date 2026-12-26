@@ -30,14 +30,21 @@ use serde::{
 #[derive(Debug, Default, PartialEq, Deserialize, Serialize)]
 #[non_exhaustive]
 pub struct HudInput {
+    /// `antigravity`, `claude`, `hrdr` or `codex`, in any case. With anything
+    /// else the harness is guessed from the fields that are set.
     pub product: Option<String>,
+    /// Read after `workspace.current_dir` and before `dir`.
     pub cwd: Option<String>,
     pub dir: Option<String>,
+    /// Used only where Git itself gives nothing for the directory.
     pub branch: Option<String>,
     pub workspace: Option<RawWorkspace>,
     pub model: Option<RawModel>,
+    /// Read after `model_provider` and before the model's own.
     pub provider: Option<String>,
     pub model_provider: Option<String>,
+    /// Read after the model's own, then `effort_level`,
+    /// `model_reasoning_effort` and `reasoning_effort`.
     pub effort: Option<RawEffort>,
     #[serde(rename = "effortLevel")]
     pub effort_level: Option<String>,
@@ -45,16 +52,28 @@ pub struct HudInput {
     pub reasoning_effort: Option<String>,
     pub context_window: Option<RawContextWindow>,
     pub token_usage: Option<RawCodexTokenUsage>,
+    /// Read, like `tokens_out`, where `context_window` has no total, and before
+    /// `token_usage`.
     pub tokens_in: Option<u64>,
     pub tokens_out: Option<u64>,
+    /// Tokens in the context. Read after `context_window.current_usage` and
+    /// before `used_tokens`, which means the same.
     pub ctx_used: Option<u64>,
     pub used_tokens: Option<u64>,
+    /// As [`RawCompaction::enabled`].
     pub auto_compact_enabled: Option<bool>,
+    /// As [`RawCompaction::reserved`].
     pub compaction_reserved: Option<u64>,
+    /// As [`RawCompaction::trigger_at`].
     pub auto_compact_at: Option<u64>,
+    /// Each of its fields is read before the flat one that means the same:
+    /// `auto_compact_enabled`, `compaction_reserved` and `auto_compact_at`.
     pub compaction: Option<RawCompaction>,
+    /// By bucket name. `rate_limits` is read only where no bucket here can be
+    /// shown.
     pub quota: Option<BTreeMap<String, RawQuotaEntry>>,
     pub rate_limits: Option<RawRateLimits>,
+    /// An empty list is a known zero, which is shown; `None` is not.
     pub subagents: Option<Vec<RawSubagent>>,
     /// Background commands still running; the flat `background_running` name is
     /// the one the `hrdr` payload already sends.
@@ -63,11 +82,16 @@ pub struct HudInput {
     pub agent_state: Option<String>,
     pub cycle_mode: Option<String>,
     pub sandbox: Option<RawSandbox>,
+    /// Read where `sandbox` gives nothing to show.
     pub sandbox_policy: Option<String>,
     pub vim: Option<RawVim>,
+    /// The session's name is the first of this, `session`, `session_name`,
+    /// `thread_name` and `thread_title` that is not blank.
     pub conversation_title: Option<String>,
     pub session: Option<String>,
     pub session_name: Option<String>,
+    /// Only tells the harness, like `transcript_path`, `output_style`,
+    /// `thread_id` and `codex_version`: none of them is shown.
     pub session_id: Option<String>,
     pub transcript_path: Option<String>,
     pub output_style: Option<serde_json::Value>,
@@ -76,8 +100,11 @@ pub struct HudInput {
     pub thread_title: Option<String>,
     pub codex_version: Option<String>,
     pub cost: Option<RawCost>,
+    /// Time to first token in seconds. Read before `ttft_secs`, which means the
+    /// same.
     pub ttft: Option<f64>,
     pub ttft_secs: Option<f64>,
+    /// In columns; zero is unknown.
     pub terminal_width: Option<u16>,
 }
 
@@ -96,7 +123,10 @@ impl HudInput {
 #[derive(Debug, Default, PartialEq, Deserialize, Serialize)]
 pub struct RawWorkspace {
     pub current_dir: Option<String>,
+    /// Where the session was started. Also read as the current directory where
+    /// the payload has no other.
     pub project_dir: Option<String>,
+    /// Name of the linked worktree, used where Git itself names none.
     pub git_worktree: Option<String>,
 }
 
@@ -107,6 +137,7 @@ pub struct RawWorkspace {
 pub enum RawModel {
     Name(String),
     Object {
+        /// Shown where there is no `display_name`.
         id: Option<String>,
         display_name: Option<String>,
         effort: Option<RawEffort>,
@@ -153,11 +184,15 @@ impl RawEffort {
 #[derive(Debug, PartialEq, Deserialize, Serialize)]
 #[serde(untagged)]
 pub enum RawContextWindow {
+    /// In tokens.
     SizeOnly(u64),
     Object {
         total_input_tokens: Option<u64>,
         total_output_tokens: Option<u64>,
+        /// The model's whole window, in tokens.
         context_window_size: Option<u64>,
+        /// Percentage used, as sent: over 100 where the context is past the
+        /// auto-compact threshold, which the gauge's window is worked out from.
         used_percentage: Option<f64>,
         current_usage: Option<RawCurrentUsage>,
     },
@@ -227,7 +262,10 @@ pub struct RawCurrentUsage {
 /// `token_usage`.
 #[derive(Debug, Default, PartialEq, Deserialize, Serialize)]
 pub struct RawCodexTokenUsage {
+    /// Of the whole session.
     pub total_token_usage: Option<RawCodexUsageBucket>,
+    /// Of the last response, which is the context in use. Zero input and output
+    /// tokens read as unknown.
     pub last_token_usage: Option<RawCodexUsageBucket>,
     pub model_context_window: Option<u64>,
 }
@@ -245,16 +283,23 @@ pub struct RawCodexUsageBucket {
 /// The auto-compaction threshold a harness publishes in `compaction`.
 #[derive(Debug, Default, PartialEq, Deserialize, Serialize)]
 pub struct RawCompaction {
+    /// `None` counts as on where there is a threshold.
     pub enabled: Option<bool>,
+    /// Tokens kept free at the end of the model's window. Read where there is
+    /// no `trigger_at`.
     pub reserved: Option<u64>,
+    /// Tokens in the context at which the harness compacts it.
     pub trigger_at: Option<u64>,
 }
 
 /// One bucket of Antigravity's `quota` map.
 #[derive(Debug, Default, PartialEq, Deserialize, Serialize)]
 pub struct RawQuotaEntry {
+    /// Clamped to between 0 and 1; a bucket without it is not shown.
     pub remaining_fraction: Option<f64>,
+    /// Zero is a window that has not started, so it has no reset to show.
     pub reset_in_seconds: Option<u64>,
+    /// `true` hides the bucket.
     pub disabled: Option<bool>,
 }
 
@@ -270,9 +315,13 @@ pub struct RawRateLimits {
 /// One `rate_limits` window.
 #[derive(Debug, Default, PartialEq, Deserialize, Serialize)]
 pub struct RawRateLimitBucket {
+    /// Clamped to between 0 and 100. Read after `remaining_fraction` and before
+    /// `used_percent`, which means the same.
     pub used_percentage: Option<f64>,
     pub used_percent: Option<f64>,
+    /// Clamped to between 0 and 1.
     pub remaining_fraction: Option<f64>,
+    /// Read before `resets_at`.
     pub reset_in_seconds: Option<u64>,
     /// Absolute reset time in Unix seconds (Claude Code). Kept as raw JSON so
     /// a value of another shape drops only the reset time, not the payload.
@@ -282,6 +331,7 @@ pub struct RawRateLimitBucket {
 /// One entry of `subagents`.
 #[derive(Debug, Default, PartialEq, Deserialize, Serialize)]
 pub struct RawSubagent {
+    /// `running`, in any case, counts as running.
     pub status: Option<String>,
 }
 
@@ -292,6 +342,7 @@ pub struct RawSubagent {
 pub enum RawSandbox {
     String(String),
     Object {
+        /// Shown as `sandbox` where it is `true` and there is no `mode`.
         enabled: Option<bool>,
         mode: Option<String>,
     },
@@ -306,6 +357,7 @@ pub struct RawVim {
 /// The session's spend in `cost`.
 #[derive(Debug, Default, PartialEq, Deserialize, Serialize)]
 pub struct RawCost {
+    /// Read before `total_cost_usd`, which means the same.
     pub total_usd: Option<f64>,
     pub total_cost_usd: Option<f64>,
 }

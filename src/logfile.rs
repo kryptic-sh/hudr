@@ -30,6 +30,11 @@ pub const LOG_MAX_BYTES: u64 = 1024 * 1024;
 /// renders logging at once from moving it twice. A move that fails is
 /// ignored: the line is still appended, to whichever log is current, so
 /// logging never stops over it.
+///
+/// # Errors
+///
+/// If the log's directory cannot be created, or the log cannot be opened or
+/// written.
 pub fn append(path: &Path, message: &str, now_unix: u64) -> io::Result<()> {
     if let Some(dir) = path.parent().filter(|d| !d.as_os_str().is_empty()) {
         fs::create_dir_all(dir)?;

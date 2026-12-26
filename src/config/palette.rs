@@ -101,6 +101,9 @@ pub fn resolve_color(spec: &Option<ColorSpec>, default: Color, palette: &Palette
         .unwrap_or(default)
 }
 
+/// Colors that replace the theme's (`[palette]`); `None` keeps the theme's. A
+/// named color such as `blue` stands for the theme's own, not for an override
+/// here.
 #[derive(Debug, Default, Clone, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct PaletteOverrides {
@@ -115,6 +118,8 @@ pub struct PaletteOverrides {
     pub subagents_fg: Option<ColorSpec>,
     pub background_fg: Option<ColorSpec>,
     pub tasks_fg: Option<ColorSpec>,
+    /// Replaces [`Palette::quota_ok`] alone: the warn and critical colors stay
+    /// the theme's.
     pub quota_fg: Option<ColorSpec>,
     pub cost_fg: Option<ColorSpec>,
     pub session_fg: Option<ColorSpec>,

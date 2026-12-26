@@ -49,6 +49,7 @@ pub struct StyledRun {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BuiltSegment {
     pub id: SegmentId,
+    /// The segment with the highest number is shortened or left out first.
     pub priority: u8,
     pub runs: Vec<StyledRun>,
 }

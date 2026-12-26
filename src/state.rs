@@ -69,6 +69,8 @@ pub enum HarnessKind {
     Claude,
     Hrdr,
     Codex,
+    /// None of the others: the payload neither names one nor holds a field that
+    /// tells.
     #[default]
     Generic,
 }
@@ -76,7 +78,10 @@ pub enum HarnessKind {
 /// Options controlling state ingestion and Git resolution.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct IngestOptions {
+    /// `None` detects the harness from the payload.
     pub harness_override: Option<HarnessKind>,
+    /// Take an effort such as `(high)` off the end of the model's name where
+    /// the payload also reports one.
     pub strip_effort_suffix: bool,
     pub git: GitOptions,
 }
@@ -94,7 +99,9 @@ impl Default for IngestOptions {
 /// Auto-compaction threshold published by harnesses such as `hrdr`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct CompactionThreshold {
+    /// `true` where the payload does not say.
     pub enabled: bool,
+    /// Tokens in the context at which the harness compacts it.
     pub trigger_tokens: u64,
 }
 
@@ -106,7 +113,9 @@ pub struct QuotaStatus {
     /// Short display label (`5h`, `gem 7d`); `None` for a `quota` map bucket
     /// without a known short name, which is then shown by its `bucket` name.
     pub label: Option<&'static str>,
+    /// What is left, from 0 to 1.
     pub remaining_fraction: f64,
+    /// `None` where the payload gives no reset, or the window has not started.
     pub reset_in_seconds: Option<u64>,
 }
 
@@ -127,17 +136,26 @@ pub struct HudState {
     pub cwd: Option<String>,
     pub project_dir: Option<String>,
     pub git_worktree: Option<String>,
+    /// Read from disk for the payload's directory, else the branch the payload
+    /// names.
     pub git: Option<GitInfo>,
+    /// The harness's own total, like `tokens_out`; the context gauge reads
+    /// `ctx_used`.
     pub tokens_in: Option<u64>,
     pub tokens_out: Option<u64>,
+    /// Tokens in the context, worked out from the percentage and the window
+    /// where the payload has no count.
     pub ctx_used: Option<u64>,
     /// The window `used_pct` is measured against: for Claude Code, the
     /// auto-compact window its percentage implies; else the model's full
     /// context window.
     pub ctx_window: Option<u64>,
+    /// The payload's own, else worked out from `ctx_used` and `ctx_window`;
+    /// clamped to between 0 and 100 either way.
     pub used_pct: Option<f64>,
     pub compaction: Option<CompactionThreshold>,
     pub provider: Option<String>,
+    /// The display name, else the id.
     pub model_name: Option<String>,
     pub effort: Option<String>,
     /// Every rate-limit window or `quota` map bucket the harness reports.
@@ -147,14 +165,20 @@ pub struct HudState {
     pub subagents: Option<SubagentCounts>,
     /// Background commands the harness reports as still running.
     pub background_running: u64,
+    /// Zero also where the payload reports none.
     pub task_count: usize,
+    /// What the `mode` segment shows where there is no `cycle_mode`.
     pub agent_state: Option<String>,
     pub cycle_mode: Option<String>,
+    /// The sandbox's mode, or `sandbox` where the payload only says that it is
+    /// on.
     pub sandbox: Option<String>,
     pub vim_mode: Option<String>,
     pub session_name: Option<String>,
     pub cost_usd: Option<f64>,
+    /// Time to first token.
     pub ttft_secs: Option<f64>,
+    /// In columns; `None` also where the payload reports zero.
     pub terminal_width: Option<u16>,
 }
 
@@ -182,12 +206,16 @@ impl HudState {
 /// say) is dropped with only the segments that read it; see
 /// [`ingest_bytes_reporting`] to learn which. Text serde_json refuses to decode
 /// (invalid UTF-8, or a lone UTF-16 surrogate escape: half of a pair) reads as
-/// U+FFFD. Malformed JSON and a payload that is not a JSON object are still
-/// errors. A repeated field is an error too, unless another field is dropped,
-/// in which case its last value wins. A field that cannot be read and whose
-/// value nests past [`serde_json::Value`]'s recursion limit is dropped whole,
-/// as is a field whose type reads its whole value (`model`, say) when that
-/// value nests past the limit.
+/// U+FFFD. Where another field is dropped, the last value of a repeated one
+/// wins. A field that cannot be read and whose value nests past
+/// [`serde_json::Value`]'s recursion limit is dropped whole, as is a field
+/// whose type reads its whole value (`model`, say) when that value nests past
+/// the limit. Blank `bytes` read as a payload with no field set.
+///
+/// # Errors
+///
+/// If `bytes` are malformed JSON or not a JSON object, or repeat a field while
+/// no other field is dropped.
 pub fn ingest_bytes(bytes: &[u8], options: &IngestOptions) -> Result<HudState, serde_json::Error> {
     ingest_bytes_reporting(bytes, options).map(|(state, _)| state)
 }
@@ -195,6 +223,10 @@ pub fn ingest_bytes(bytes: &[u8], options: &IngestOptions) -> Result<HudState, s
 /// [`ingest_bytes`], also returning the path of every payload field it dropped
 /// for having the wrong type, its keys joined by `.` and stripped of terminal
 /// controls (for example `rate_limits.five_hour.reset_in_seconds`).
+///
+/// # Errors
+///
+/// As [`ingest_bytes`].
 pub fn ingest_bytes_reporting(
     bytes: &[u8],
     options: &IngestOptions,
@@ -210,6 +242,10 @@ pub fn ingest_bytes_reporting(
 ///
 /// `compact_window` is given the project directory, or the current one without
 /// it, exactly as the payload sent it: a path to look up, not text to print.
+///
+/// # Errors
+///
+/// As [`ingest_bytes`].
 pub fn ingest_bytes_reporting_with_compact_window(
     bytes: &[u8],
     options: &IngestOptions,

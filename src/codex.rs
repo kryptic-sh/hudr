@@ -64,7 +64,12 @@ pub enum SyncOutcome {
 /// Errors returned by Codex config inspection or synchronization.
 #[derive(Debug)]
 pub enum CodexError {
+    /// For a caller to which [`codex_config_path`] gave no path; nothing in
+    /// this module returns it.
+    ///
+    /// [`codex_config_path`]: crate::paths::codex_config_path
     MissingTargetPath,
+    /// `path` is the config, its directory or the temporary file beside it.
     Io {
         path: PathBuf,
         err: io::Error,
@@ -77,6 +82,8 @@ pub enum CodexError {
         path: PathBuf,
         err: toml_edit::TomlError,
     },
+    /// `tui` is something other than a `[tui]` table; an inline table is refused
+    /// too.
     InvalidTuiTable {
         path: PathBuf,
     },
@@ -250,6 +257,13 @@ fn preserve_value_decor(existing: Option<&Item>, new_val: &mut Value) {
 }
 
 /// Load, inspect, or atomically update a Codex `config.toml` file on disk.
+///
+/// # Errors
+///
+/// What [`load_codex_document`] returns, [`CodexError::InvalidTuiTable`] unless
+/// `mode` is [`SyncMode::Check`], which reports that as drift, and
+/// [`CodexError::Io`] if replacing the file or writing to `out` fails. The file
+/// is then unchanged.
 pub fn sync_codex_config(
     config: &Config,
     target: &Path,
@@ -292,6 +306,12 @@ pub fn sync_codex_config(
 }
 
 /// Load a Codex `config.toml` document, or `None` if the file does not exist.
+///
+/// # Errors
+///
+/// [`CodexError::Io`] if the file exists but cannot be read,
+/// [`CodexError::TooLarge`] if it is over the size limit and
+/// [`CodexError::Parse`] if it is not TOML.
 pub fn load_codex_document(path: &Path) -> Result<Option<DocumentMut>, CodexError> {
     let file = match File::open(path) {
         Ok(f) => f,

@@ -63,7 +63,9 @@ pub(crate) const CONFIG_MAX_BYTES: u64 = 256 * 1024;
 /// Where a loaded [`Config`] originated.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ConfigSource {
+    /// No file was found, or no path was given.
     Defaults,
+    /// `config.toml`, or `layout.toml` where only that one exists.
     File(PathBuf),
 }
 
@@ -72,14 +74,13 @@ pub enum ConfigSource {
 /// [`Config::apply_value`].
 #[derive(Debug)]
 pub enum ConfigError {
-    Io {
-        path: PathBuf,
-        err: std::io::Error,
-    },
-    Parse {
-        path: PathBuf,
-        err: toml::de::Error,
-    },
+    /// A file that exists cannot be read, or is not UTF-8.
+    Io { path: PathBuf, err: std::io::Error },
+    /// Not TOML, an unknown key, or a value its key cannot hold.
+    Parse { path: PathBuf, err: toml::de::Error },
+    /// A percentage out of range or in conflict with another, a file that is too
+    /// large, or a caller's table that does not fit the config's shape. `path`
+    /// is `None` where the config did not come from a file.
     Invalid {
         path: Option<PathBuf>,
         message: String,
@@ -90,13 +91,9 @@ pub enum ConfigError {
         err: ConfigColorError,
     },
     /// The config with a caller's table merged in does not parse.
-    Override {
-        err: toml::de::Error,
-    },
+    Override { err: toml::de::Error },
     /// The config a caller's table is merged into has no TOML form.
-    Serialize {
-        err: toml::ser::Error,
-    },
+    Serialize { err: toml::ser::Error },
 }
 
 impl ConfigError {
@@ -181,14 +178,20 @@ pub enum SegmentId {
     Model,
     Effort,
     Subagents,
+    /// Background commands still running; hidden at zero.
     Background,
+    /// The payload's `task_count`; hidden at zero.
     Tasks,
+    /// What is left of each rate limit.
     Quota,
     Cost,
+    /// The session's name or title.
     Session,
     Sandbox,
     Vim,
+    /// The payload's `cycle_mode`, else its `agent_state`.
     Mode,
+    /// Time to first token.
     Ttft,
 }
 
@@ -228,8 +231,10 @@ pub struct Config {
     pub theme: ThemePreset,
     pub icons: IconMode,
     pub color: ColorMode,
+    /// Text between two segments on the same side of a line.
     pub separator: String,
     pub layout: LayoutConfig,
+    /// Colors that replace the theme's.
     pub palette: PaletteOverrides,
     pub segments: SegmentsConfig,
     pub codex: CodexConfig,
@@ -260,6 +265,13 @@ impl Config {
     /// loaded if present and replaces [`Config::layout`] — even when `p` does
     /// not exist, in which case defaults are layered with `layout.toml` and
     /// [`ConfigSource::File`] names `layout.toml`.
+    ///
+    /// # Errors
+    ///
+    /// For either file: [`ConfigError::Io`] if it exists but cannot be read,
+    /// [`ConfigError::Parse`] if it is not a valid config and
+    /// [`ConfigError::Invalid`] if it is too large. Otherwise what
+    /// [`Config::validate`] returns.
     pub fn load_from(path: Option<&Path>) -> Result<(Self, ConfigSource), ConfigError> {
         let Some(p) = path else {
             return Ok((Self::default(), ConfigSource::Defaults));
@@ -298,7 +310,12 @@ impl Config {
         Ok((cfg, source))
     }
 
-    /// Parse and validate a TOML config string.
+    /// Parse and validate a TOML config string. `path` is only named in errors.
+    ///
+    /// # Errors
+    ///
+    /// [`ConfigError::Parse`] if `input` is not a valid config, with `<memory>`
+    /// for a `path` of `None`. Otherwise what [`Config::validate`] returns.
     pub fn parse_str(input: &str, path: Option<&Path>) -> Result<Self, ConfigError> {
         let cfg: Self = toml::from_str(input).map_err(|err| ConfigError::Parse {
             path: path.map_or_else(|| PathBuf::from("<memory>"), Path::to_path_buf),
@@ -483,15 +500,30 @@ fn check_pct(
     Ok(())
 }
 
+/// What `hudr codex` puts in Codex's own status line (`[codex]`). Codex draws
+/// that line itself, from a list of its built-in items.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct CodexConfig {
+    /// `None` follows [`Config::color`]: colors unless it is
+    /// [`ColorMode::Never`].
     pub use_colors: Option<bool>,
+    /// One item for the model with its effort, where both segments are shown,
+    /// in place of one each. The provider's item is then left out too.
     pub combine_model_reasoning: bool,
+    /// Add Codex's `branch-changes` item after the branch.
     pub show_branch_changes: bool,
+    /// Write [`Self::quota_items`] for the `quota` segment, which is otherwise
+    /// left out.
     pub include_quota: bool,
+    /// Write Codex's `task-progress` item for the `tasks` segment, which is
+    /// otherwise left out.
     pub include_tasks: bool,
+    /// The Codex items that stand for the `context` segment, in order. The
+    /// names are not checked.
     pub context_items: Vec<String>,
+    /// The Codex items that stand for the `quota` segment, in order. The names
+    /// are not checked.
     pub quota_items: Vec<String>,
 }
 

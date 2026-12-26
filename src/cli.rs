@@ -216,6 +216,12 @@ pub enum ShellArg {
 impl Cli {
     /// Reject combinations clap's `exclusive = true` does not catch on its own
     /// (`--completions`, `--man` or `--man-dir` combined with a subcommand).
+    ///
+    /// # Errors
+    ///
+    /// An [`ArgumentConflict`] naming the flag, for such a combination.
+    ///
+    /// [`ArgumentConflict`]: clap::error::ErrorKind::ArgumentConflict
     pub fn validate(&self) -> Result<(), clap::Error> {
         if self.command.is_some() {
             for (given, flag) in [
@@ -236,6 +242,14 @@ impl Cli {
 }
 
 /// Write shell completion definitions for `shell` to `out`.
+///
+/// # Errors
+///
+/// None: a failure to write panics.
+///
+/// # Panics
+///
+/// If writing to `out` fails, since `clap_complete::generate` does.
 pub fn write_completions(shell: ShellArg, out: &mut impl Write) -> io::Result<()> {
     let mut cmd = Cli::command();
     match shell {
@@ -260,6 +274,10 @@ pub fn write_completions(shell: ShellArg, out: &mut impl Write) -> io::Result<()
 }
 
 /// Write the roff man page `hudr.1`, as [`write_man_dir`] writes it, to `out`.
+///
+/// # Errors
+///
+/// If writing to `out` fails.
 pub fn write_man(out: &mut impl Write) -> io::Result<()> {
     // No `help` subcommand, as in `generate_to`: it has no page to point at.
     let man = clap_mangen::Man::new(Cli::command().disable_help_subcommand(true));
@@ -268,6 +286,11 @@ pub fn write_man(out: &mut impl Write) -> io::Result<()> {
 
 /// Write the man page of `hudr` and of each of its subcommands into `dir`,
 /// which must exist: `hudr.1`, `hudr-codex.1`, `hudr-codex-sync.1` and so on.
+///
+/// # Errors
+///
+/// If a page cannot be created or written, as in a `dir` that does not exist.
+/// The pages before it stay.
 pub fn write_man_dir(dir: &Path) -> io::Result<()> {
     clap_mangen::generate_to(Cli::command(), dir)
 }

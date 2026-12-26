@@ -11,8 +11,13 @@ use super::SegmentId;
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum LayoutMode {
+    /// Shorten or leave out segments until the line fits, the highest
+    /// [`priority`] number first.
+    ///
+    /// [`priority`]: super::CommonSegmentConfig::priority
     #[default]
     Truncate,
+    /// Continue on further lines, the right side's segments after the left's.
     Wrap,
 }
 
@@ -110,7 +115,10 @@ pub struct LayoutConfig {
     /// [`LayoutConfig::from_preset`] when constructing in Rust.
     pub preset: LayoutPreset,
     pub mode: LayoutMode,
+    /// Columns taken off the available width, wherever that comes from.
     pub padding: u16,
+    /// Width in columns when neither the caller, the payload nor `$COLUMNS`
+    /// gives one. With `None` or zero such a line is not fitted at all.
     pub fallback_width: Option<u16>,
     pub left: Vec<SegmentId>,
     pub right: Vec<SegmentId>,

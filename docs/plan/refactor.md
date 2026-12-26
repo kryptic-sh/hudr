@@ -69,15 +69,7 @@ harness settings keys and the Codex item names are fixed from outside and stay.
 
 ## Rust idiom
 
-No new dependency is needed for any item here. Errors are written by hand, as
-today.
-
-8. **Public API docs.** 21 public types and functions have no `///` (fields and
-   variants not counted), in `config.rs` and its modules, `theme.rs` and
-   `git.rs`. 17 public functions returning `Result` have no `# Errors`. Counts
-   come from a script over the source;
-   `cargo rustdoc --all-features --lib -- -W missing_docs` and
-   `cargo clippy --all-features -- -W clippy::missing_errors_doc` list them.
+Every item is done (slices 17 to 24). Errors are written by hand, as before.
 
 Nothing found: `unwrap`, `panic!` or an `expect` that is not for an invariant in
 production code, `unsafe`, `#[allow]` (the 3 `#[expect]`s carry reasons),
@@ -191,7 +183,10 @@ Each comes with a test where behaviour can change. None adds a dependency.
       never has more running than its total, but counts given as input can.
 22. Done. `simple_segment` takes `&str`.
 23. Done. Discarded failures say why.
-24. Item 8: the missing docs.
+24. Done. The missing docs.
+    - `cargo rustdoc --all-features --lib -- -W missing_docs` still lists fields
+      and variants whose name says it all. In `cli.rs` a `///` on a variant or
+      field of a clap type is `--help` text, so none was added there.
 25. Set `exclude` in `Cargo.toml` to `/AGENTS.md`, `/docs/`, `/.github/`,
     `/scripts/` and `/pkg/`, beside the `.cargo/` and `.git-blame-ignore-revs`
     already there. Of `docs/`, only `docs/images/` is excluded today. No code

@@ -24,6 +24,7 @@ use crate::{
 /// [`run_render_reporting`].
 #[derive(Debug)]
 pub enum RenderError {
+    /// Reading stdin or writing the status bar failed.
     Io(io::Error),
     Config(config::ConfigError),
     Json(serde_json::Error),
@@ -74,6 +75,13 @@ impl From<serde_json::Error> for RenderError {
 ///
 /// Payload fields of the wrong type are dropped without a word; use
 /// [`run_render_reporting`] to learn which.
+///
+/// # Errors
+///
+/// [`RenderError::Config`] if the config cannot be loaded, [`RenderError::Io`]
+/// if reading `stdin` or writing to `stdout` fails and [`RenderError::Json`] if
+/// [`state::ingest_bytes`] refuses the payload, which is cut at
+/// [`STDIN_MAX_BYTES`].
 pub fn run_render_from_reader(
     stdin: impl Read,
     stdout: &mut impl Write,
@@ -86,6 +94,10 @@ pub fn run_render_from_reader(
 /// dropped for having the wrong type (see
 /// [`state::ingest_bytes_reporting`]); the status bar still renders without
 /// them.
+///
+/// # Errors
+///
+/// As [`run_render_from_reader`].
 pub fn run_render_reporting(
     stdin: impl Read,
     stdout: &mut impl Write,

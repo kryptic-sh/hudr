@@ -17,6 +17,8 @@ use crate::theme::{
 pub struct ConfigOverrides {
     pub color: Option<ColorMode>,
     pub icons: Option<IconMode>,
+    /// Not a config setting, so [`Config::apply_overrides`] leaves it alone:
+    /// pass it to [`Config::ingest_options`]. `None` detects the harness.
     pub harness: Option<HarnessKind>,
 }
 

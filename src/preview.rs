@@ -138,6 +138,10 @@ const PREVIEW_CASES: &[PreviewCase] = &[
 ];
 
 /// Render built-in sample payloads using `config` and write them to `out`.
+///
+/// # Errors
+///
+/// If writing to `out` fails.
 pub fn run_preview(
     config: &Config,
     harness: Option<HarnessArg>,

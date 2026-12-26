@@ -31,11 +31,15 @@ use crate::theme::ColorMode;
 /// Resolved paths inspected by [`run_doctor_with`].
 #[derive(Debug, Default)]
 pub struct DoctorPaths {
+    /// The config file, which need not exist.
     pub hudr_config: Option<PathBuf>,
+    /// Where the Git discovery starts.
     pub cwd: Option<PathBuf>,
     pub agy_settings: Option<PathBuf>,
     pub agy_shared_settings: Option<PathBuf>,
     pub claude_settings: Option<PathBuf>,
+    /// Settings of a second Claude Code account, reported only where the file
+    /// exists.
     pub claude_work_settings: Option<PathBuf>,
     pub codex_config: Option<PathBuf>,
     pub hrdr_config: Option<PathBuf>,
@@ -67,6 +71,10 @@ impl DoctorPaths {
 /// Run `hudr doctor` against the live environment. Returns `Ok(true)` if no
 /// fatal configuration error was found, or `Ok(false)` if `hudr` config itself
 /// is invalid.
+///
+/// # Errors
+///
+/// If writing to `out` fails. A file that cannot be read is part of the report.
 pub fn run_doctor(config_override: Option<&Path>, out: &mut impl Write) -> io::Result<bool> {
     let resolved = DoctorPaths::from_env(config_override);
     let ok = run_doctor_with(&resolved, out)?;
@@ -75,7 +83,12 @@ pub fn run_doctor(config_override: Option<&Path>, out: &mut impl Write) -> io::R
     Ok(ok)
 }
 
-/// Pure, sandbox-testable implementation of `hudr doctor`.
+/// Pure, sandbox-testable implementation of `hudr doctor`. Returns what
+/// [`run_doctor`] does.
+///
+/// # Errors
+///
+/// If writing to `out` fails.
 pub fn run_doctor_with(paths: &DoctorPaths, out: &mut impl Write) -> io::Result<bool> {
     writeln!(out, "hudr doctor")?;
     writeln!(out)?;

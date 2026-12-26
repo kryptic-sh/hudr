@@ -12,8 +12,10 @@ use crate::theme::ColorMode;
 /// Generated Codex `[tui]` status line settings derived from `hudr` config.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CodexStatusLine {
+    /// Codex's names for the items, in order and each once.
     pub items: Vec<String>,
     pub use_colors: bool,
+    /// Enabled segments in the layout that Codex has no item for.
     pub omitted: Vec<SegmentId>,
 }
 

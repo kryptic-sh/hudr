@@ -48,6 +48,8 @@ pub enum DetachedMode {
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub struct GitOptions {
     pub detached: DetachedMode,
+    /// Look for an operation in progress; without it [`GitInfo::state`] is
+    /// `None`.
     pub show_state: bool,
 }
 
@@ -62,6 +64,7 @@ pub enum RepoState {
 }
 
 impl RepoState {
+    /// The operation as the `git` segment shows it, such as `CHERRY-PICK`.
     pub fn as_str(self) -> &'static str {
         match self {
             Self::Rebase => "REBASE",
@@ -76,10 +79,14 @@ impl RepoState {
 /// Resolved Git `HEAD` target.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum GitHead {
+    /// The branch's name, without `refs/heads/`.
     Branch(String),
+    /// A ref that is not a branch, without `refs/` or `refs/tags/`.
     Ref(String),
     Detached {
         short_sha: String,
+        /// A tag of that commit, looked for only with
+        /// [`DetachedMode::TagOrSha`].
         tag: Option<String>,
     },
 }
@@ -88,7 +95,10 @@ pub enum GitHead {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GitInfo {
     pub head: GitHead,
+    /// Name of the linked worktree; `None` in the main one.
     pub worktree: Option<String>,
+    /// `None` with no operation in progress, or where
+    /// [`GitOptions::show_state`] is off.
     pub state: Option<RepoState>,
 }
 

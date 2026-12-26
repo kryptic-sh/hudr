@@ -12,16 +12,22 @@ use serde::{
 /// A concrete terminal color.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Color {
+    /// 24-bit red, green and blue. Under [`ResolvedColorMode::Ansi256`] it is
+    /// written as the index [`rgb_to_ansi256`] gives.
     Rgb(u8, u8, u8),
+    /// An index into the xterm 256-color palette.
     Ansi256(u8),
+    /// The terminal's default color.
     Reset,
 }
 
 impl Color {
+    /// [`Color::Rgb`] from its red, green and blue.
     pub const fn rgb(r: u8, g: u8, b: u8) -> Self {
         Self::Rgb(r, g, b)
     }
 
+    /// [`Color::Ansi256`] from its index.
     pub const fn ansi256(idx: u8) -> Self {
         Self::Ansi256(idx)
     }
@@ -30,12 +36,15 @@ impl Color {
 /// Foreground, background, and text modifiers for a rendered run.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub struct Style {
+    /// `None` is the terminal's default, as for `bg`.
     pub fg: Option<Color>,
     pub bg: Option<Color>,
     pub bold: bool,
 }
 
 impl Style {
+    /// Text in `color` on the default background, not bold. [`Color::Reset`]
+    /// becomes `None`.
     pub const fn fg(color: Color) -> Self {
         Self {
             fg: match color {
@@ -47,6 +56,7 @@ impl Style {
         }
     }
 
+    /// Text in `fg` on `bg`. [`Color::Reset`] becomes `None` in either.
     pub const fn fg_bg(fg: Color, bg: Color, bold: bool) -> Self {
         Self {
             fg: match fg {
@@ -66,9 +76,16 @@ impl Style {
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum ColorMode {
+    /// What the environment says the terminal can show; see
+    /// [`ResolvedColorMode`]. Under Antigravity CLI, [`render`] lowers 24-bit
+    /// color to the 256-color palette.
+    ///
+    /// [`render`]: crate::render::render
     #[default]
     Auto,
+    /// 24-bit color whatever the environment says, `$NO_COLOR` included.
     Always,
+    /// The 256-color palette, whatever the environment says.
     #[serde(rename = "256")]
     Ansi256,
     Never,
@@ -80,6 +97,7 @@ pub enum ColorMode {
 pub enum ResolvedColorMode {
     TrueColor,
     Ansi256,
+    /// Plain text, with no escape sequence at all.
     None,
 }
 
@@ -203,6 +221,7 @@ pub enum ThemePreset {
     #[default]
     Tokyonight,
     TokyonightStorm,
+    /// The only preset made of 256-color indices alone.
     Classic,
     CatppuccinMocha,
     Nord,
@@ -212,7 +231,9 @@ pub enum ThemePreset {
 /// `"none"`, or named palette tokens).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ColorSpec {
+    /// Any form but the bare number, unchecked until [`ColorSpec::resolve`].
     Text(String),
+    /// An index into the xterm 256-color palette.
     Index(u8),
 }
 
@@ -367,20 +388,25 @@ pub struct Palette {
     pub git: Color,
     pub tokens_in: Color,
     pub tokens_out: Color,
+    /// The used share of the context gauge, until it is full enough for the
+    /// warn or critical colors.
     pub context_filled_bg: Color,
     pub context_filled_fg: Color,
     pub context_warn_bg: Color,
     pub context_warn_fg: Color,
     pub context_critical_bg: Color,
     pub context_critical_fg: Color,
+    /// The unfilled share of the context gauge and of the quota gauges.
     pub context_empty_bg: Color,
     pub context_empty_fg: Color,
     pub model: Color,
+    /// The `provider://` in front of the model.
     pub provider: Color,
     pub effort: Color,
     pub subagents: Color,
     pub background: Color,
     pub tasks: Color,
+    /// A quota window with too much left for `quota_warn` or `quota_critical`.
     pub quota_ok: Color,
     pub quota_warn: Color,
     pub quota_critical: Color,
@@ -394,6 +420,10 @@ pub struct Palette {
 }
 
 impl Palette {
+    /// The preset's own colors, before any `[palette]` override; see
+    /// [`Config::resolve_palette`].
+    ///
+    /// [`Config::resolve_palette`]: crate::config::Config::resolve_palette
     pub const fn for_preset(preset: ThemePreset) -> Self {
         match preset {
             ThemePreset::Tokyonight => Self {
@@ -529,9 +559,12 @@ impl Palette {
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum IconMode {
+    /// Glyphs that mostly need a Nerd Font in the terminal.
     #[default]
     Nerd,
+    /// Symbols that need no patched font.
     Unicode,
+    /// Short labels, such as `dir:`.
     Ascii,
     None,
 }
@@ -558,6 +591,7 @@ pub struct IconSet {
 }
 
 impl IconSet {
+    /// The icons of `mode`, all empty for [`IconMode::None`].
     pub const fn for_mode(mode: IconMode) -> Self {
         match mode {
             IconMode::Nerd => Self {
