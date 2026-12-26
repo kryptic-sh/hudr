@@ -17,8 +17,19 @@ they are, and what was declined.
   2026-12-06 and are pinned by `tests/captured_payloads.rs` (`tests/fixtures/`).
   [Some payloads have not been captured](backlog/uncaptured-payloads.md).
 
-To capture one, for instance after a harness release, hand the status line to a
-script that saves stdin, then scrub paths, ids and the account email:
+Claude Code passes the full terminal width in `$COLUMNS` and none in the
+payload, but indents the status line on both sides and clips what does not fit.
+[Its docs](https://code.claude.com/docs/en/statusline.md) say to keep a line at
+least four columns narrower than `COLUMNS`, and to also subtract twice the
+`padding` of the `statusLine` setting. A ruler script as the status line
+confirmed both on 2026-12-26 with Claude Code 2.1.358, at 60, 80, 120 and 228
+columns: the visible area was `$COLUMNS - 4`, and `$COLUMNS - 8` with
+`"padding": 2`. hudr takes the built-in indent off `$COLUMNS`
+(`CLAUDE_INSET_COLS` in `src/render.rs`). It does not read the setting, so
+`layout.padding` has to make up for that.
+
+To capture a payload, for instance after a harness release, hand the status line
+to a script that saves stdin, then scrub paths, ids and the account email:
 
 - Claude Code and Antigravity CLI: point a session's statusline at it
   (`--settings` on both).

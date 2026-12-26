@@ -12,12 +12,22 @@ use crate::theme::{
     Color, ColorMode, Palette, ResolvedColorMode, Style, resolve_color_mode_with, rgb_to_ansi256,
 };
 
+/// Columns of `$COLUMNS` that Claude Code keeps for itself: it indents the status
+/// line on both sides, clips what does not fit in between, and still passes the
+/// full terminal width.
+const CLAUDE_INSET_COLS: u16 = 4;
+
 /// Render `state` into a complete ANSI status bar terminated by `\n`.
+///
+/// The width comes from `cli_width`, the payload, `$COLUMNS` or
+/// `config.layout.fallback_width`, as in [`resolve_width`]. Under Claude Code,
+/// the columns it indents the status line by are first taken off `$COLUMNS`.
 pub fn render(state: &HudState, config: &Config, cli_width: Option<u16>) -> String {
     render_in_env(state, config, cli_width, |k| std::env::var_os(k))
 }
 
-/// [`render`] with the environment lookup used for color detection passed in.
+/// [`render`] with the environment lookup, used for color detection and
+/// `$COLUMNS`, passed in.
 ///
 /// Under Antigravity CLI, auto-detected truecolor is lowered to 256 colors.
 /// Antigravity re-quantizes truecolor onto the 6x6x6 cube alone, so very dark
@@ -31,14 +41,28 @@ fn render_in_env(
     cli_width: Option<u16>,
     env: impl Fn(&str) -> Option<OsString>,
 ) -> String {
-    let mut color_mode = resolve_color_mode_with(config.color, env);
+    let mut color_mode = resolve_color_mode_with(config.color, &env);
     if config.color == ColorMode::Auto
         && state.harness == HarnessKind::Antigravity
         && color_mode == ResolvedColorMode::TrueColor
     {
         color_mode = ResolvedColorMode::Ansi256;
     }
-    let avail_width = resolve_width(cli_width, state.terminal_width, config);
+    let columns_inset = match state.harness {
+        HarnessKind::Claude => CLAUDE_INSET_COLS,
+        HarnessKind::Antigravity
+        | HarnessKind::Hrdr
+        | HarnessKind::Codex
+        | HarnessKind::Generic => 0,
+    };
+    let avail_width = resolve_width_inset(
+        cli_width,
+        state.terminal_width,
+        env,
+        columns_inset,
+        config.layout.fallback_width,
+        config.layout.padding,
+    );
     render_with(state, config, color_mode, avail_width)
 }
 
@@ -107,6 +131,9 @@ pub fn render_with(
 
 /// Resolve the available terminal column budget from CLI flag, harness JSON,
 /// `$COLUMNS`, and `config.layout.fallback_width`, minus `config.layout.padding`.
+///
+/// It is not told the harness, so `$COLUMNS` counts in full; [`render`] also
+/// takes off the columns Claude Code indents the status line by.
 pub fn resolve_width(
     cli_width: Option<u16>,
     json_width: Option<u16>,
@@ -121,11 +148,24 @@ pub fn resolve_width(
     )
 }
 
-/// Pure testable width resolver.
+/// [`resolve_width`] with the environment lookup and layout values passed in.
 pub fn resolve_width_with(
     cli_width: Option<u16>,
     json_width: Option<u16>,
     env: impl Fn(&str) -> Option<OsString>,
+    fallback_width: Option<u16>,
+    padding: u16,
+) -> Option<usize> {
+    resolve_width_inset(cli_width, json_width, env, 0, fallback_width, padding)
+}
+
+/// [`resolve_width_with`], taking `columns_inset` off a width that comes from
+/// `$COLUMNS`. The other sources are used as given.
+fn resolve_width_inset(
+    cli_width: Option<u16>,
+    json_width: Option<u16>,
+    env: impl Fn(&str) -> Option<OsString>,
+    columns_inset: u16,
     fallback_width: Option<u16>,
     padding: u16,
 ) -> Option<usize> {
@@ -136,6 +176,7 @@ pub fn resolve_width_with(
                 .and_then(|v| v.into_string().ok())
                 .and_then(|s| s.trim().parse::<u16>().ok())
                 .filter(|&w| w > 0)
+                .map(|w| w.saturating_sub(columns_inset))
         })
         .or_else(|| fallback_width.filter(|&w| w > 0))?;
     Some(usize::from(raw.saturating_sub(padding)))
@@ -663,6 +704,115 @@ mod tests {
             let out = render_in_env(&state, &cfg, Some(200), truecolor_env);
             assert!(out.contains(want), "{product} {color}: got {out:?}");
         }
+    }
+
+    /// The bar `state` renders to, without colors, where `$COLUMNS` is
+    /// `columns`.
+    fn render_in_columns(
+        state: &HudState,
+        config: &str,
+        cli_width: Option<u16>,
+        columns: Option<u16>,
+    ) -> String {
+        let cfg = Config::parse_str(&format!("icons = \"ascii\"\n{config}"), None).unwrap();
+        let out = render_in_env(state, &cfg, cli_width, |k| match k {
+            "COLUMNS" => columns.map(|c| OsString::from(c.to_string())),
+            "NO_COLOR" => Some(OsString::from("1")),
+            _ => None,
+        });
+        out.trim_end_matches('\n').to_string()
+    }
+
+    /// A state from `harness` with a segment on each side of the split layout.
+    fn split_state(harness: HarnessKind) -> HudState {
+        let json = br#"{
+            "workspace": { "current_dir": "/tmp/hudr" },
+            "rate_limits": { "seven_day": { "used_percentage": 4 } }
+        }"#;
+        let options = IngestOptions {
+            harness_override: Some(harness),
+            ..IngestOptions::default()
+        };
+        ingest_bytes(json, &options).unwrap()
+    }
+
+    #[test]
+    fn a_claude_bar_fits_between_the_indents_with_its_quota_whole() {
+        let state = split_state(HarnessKind::Claude);
+        for columns in [60, 80, 120, 228] {
+            let line = render_in_columns(&state, "", None, Some(columns));
+            assert_eq!(
+                UnicodeWidthStr::width(line.as_str()),
+                usize::from(columns) - 4,
+                "{line:?}"
+            );
+            assert!(line.starts_with("dir:hudr"), "{line:?}");
+            assert!(line.ends_with("q:7d 96%"), "{line:?}");
+        }
+    }
+
+    #[test]
+    fn other_harnesses_fill_all_of_columns() {
+        for harness in [
+            HarnessKind::Antigravity,
+            HarnessKind::Hrdr,
+            HarnessKind::Codex,
+            HarnessKind::Generic,
+        ] {
+            let line = render_in_columns(&split_state(harness), "", None, Some(80));
+            assert_eq!(
+                UnicodeWidthStr::width(line.as_str()),
+                80,
+                "{harness:?}: {line:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn an_explicit_width_under_claude_is_used_as_given() {
+        let plain = split_state(HarnessKind::Claude);
+        let with_width = HudState {
+            terminal_width: Some(70),
+            ..plain.clone()
+        };
+        let fallback = "[layout]\nfallback_width = 50\n";
+        let cases = [
+            ("--width", &plain, "", Some(90), Some(120), 90),
+            ("terminal_width", &with_width, "", None, Some(120), 70),
+            ("fallback_width", &plain, fallback, None, None, 50),
+        ];
+        for (source, state, config, cli_width, columns, want) in cases {
+            let line = render_in_columns(state, config, cli_width, columns);
+            assert_eq!(
+                UnicodeWidthStr::width(line.as_str()),
+                want,
+                "{source}: {line:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn layout_padding_stacks_on_the_claude_indent() {
+        let config = "[layout]\npadding = 4\n";
+        let line = render_in_columns(&split_state(HarnessKind::Claude), config, None, Some(80));
+        assert_eq!(UnicodeWidthStr::width(line.as_str()), 72, "{line:?}");
+        assert!(line.ends_with("q:7d 96%"), "{line:?}");
+    }
+
+    #[test]
+    fn a_claude_terminal_no_wider_than_the_indents_renders_a_blank_bar() {
+        let state = split_state(HarnessKind::Claude);
+        for columns in 1..=4 {
+            // A fallback width must not step in for a width that is known.
+            let config = "[layout]\nfallback_width = 50\n";
+            assert_eq!(
+                render_in_columns(&state, config, None, Some(columns)),
+                "",
+                "columns={columns}"
+            );
+        }
+        let line = render_in_columns(&state, "", None, Some(5));
+        assert_eq!(UnicodeWidthStr::width(line.as_str()), 1, "{line:?}");
     }
 
     fn strip_ansi(s: &str) -> String {

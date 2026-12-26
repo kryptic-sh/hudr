@@ -8,6 +8,15 @@ and this project adheres to
 
 ## [Unreleased]
 
+### Fixed
+
+- Under Claude Code the right end of the bar (the quota segment by default) is
+  no longer cut off with an ellipsis. Claude Code indents the status line on
+  both sides but passes the full terminal width in `$COLUMNS`, so hudr now takes
+  4 columns off it there. `--width`, a payload's `terminal_width` and
+  `layout.fallback_width` are still used as given. If you set `padding` in
+  Claude's `statusLine`, set `layout.padding` to twice that value.
+
 ## [0.7.0] - 2026-12-26
 
 ### Added

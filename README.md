@@ -106,6 +106,12 @@ Add to `~/.claude/settings.json` (or `$CLAUDE_CONFIG_DIR/settings.json`):
 }
 ```
 
+If you set `padding` in Claude's `statusLine`, set `padding` under `[layout]` in
+hudr's config to twice that value: Claude Code takes it off both sides of the
+bar without telling hudr ([details](docs/design.md#harness-payloads)).
+`layout.padding` narrows the bar under every harness that uses that config, not
+only Claude Code.
+
 ### Codex CLI
 
 Sync `[tui].status_line` in `${CODEX_HOME:-~/.codex}/config.toml` directly from
