@@ -13,4 +13,4 @@ is in the [backlog](../backlog/README.md).
 - Codex status_line sync and diagnostic subcommands — done
 - Sub-2 ms benchmarks, security, and hardening — done
 - Cross-platform packaging and release pipeline — done
-- [Refactor to the organisation rules](refactor.md) — planned
+- [Refactor to the organisation rules](refactor.md) — in progress

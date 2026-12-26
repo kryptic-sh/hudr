@@ -2,10 +2,11 @@
 
 ## Status
 
-Planned 2026-12-23, asked by the owner, who gave the go on 2026-12-26: first the
-small bugs that do not depend on it (the `.deb` dependency fix and the Codex
-preview payload, both done), then every slice. No slice is done yet. The rules
-are the organisation block and "This project" in [AGENTS.md](../../AGENTS.md).
+In progress. Planned 2026-12-23, asked by the owner, who gave the go on
+2026-12-26: first the small bugs that do not depend on it (the `.deb` dependency
+fix and the Codex preview payload, both done), then every slice. A slice that is
+done says so in its entry. The rules are the organisation block and "This
+project" in [AGENTS.md](../../AGENTS.md).
 
 ## Survey
 
@@ -169,12 +170,8 @@ One commit per new module, cut or rename.
 
 ### CI
 
-1. Add a step to the `linux` job:
-   `cargo clippy --no-default-features --lib --locked -- -D warnings` and
-   `cargo test --no-default-features --lib --locked`. Add both to AGENTS.md
-   "This project" in place of "CI never builds without `cli`". Neither was run
-   for this plan: fix what they find here. Proof: both fail on a planted ungated
-   use of `clap`.
+1. Done. The `linux` job runs clippy and the unit tests on the library without
+   `cli`, and AGENTS.md "This project" lists both commands.
 
 ### Moves
 
@@ -337,15 +334,14 @@ entry.
 
 ## What breaks silently here
 
-- **The build without `cli`.** hrdr uses it, and CI does not make it until
-  slice 1.
+- **The build without `cli`.** hrdr uses it. CI checks it on Linux only, so it
+  never compiles code gated on Windows or macOS without `cli`.
 - **Intra-doc links.** CI runs no `cargo doc`. After a move, run it with
   `RUSTDOCFLAGS=-D warnings`, with and without default features.
 - **Lost tests.** A forgotten `mod` line drops them and CI stays green. CI
   selects no test by name, so there are no filters to update.
 - **Docs that name files or items:**
-  - AGENTS.md "This project": `src/state.rs`, `src/codex.rs`, the module list,
-    the line about `cli` in CI.
+  - AGENTS.md "This project": `src/state.rs`, `src/codex.rs`, the module list.
   - [The compact window item](../backlog/compact-window-lookup.md):
     `gauge_window`, the `compact_window` plumbing.
   - hrdr's `docs/plan/05-statusline-usage.md` names
@@ -362,8 +358,8 @@ entry.
 
 ## Checks
 
-- **Every slice:** the commands in AGENTS.md "This project", the two no-`cli`
-  commands of slice 1, and `CHANGELOG.md` where a user would notice.
+- **Every slice:** the commands in AGENTS.md "This project", and `CHANGELOG.md`
+  where a user would notice.
 - **Slices on the render path** (8, 9, 10, 12, 13, 17, 18, 20, 21, 22, 26, 28,
   29, 31, 32): `bench_inproc` and `bench_spawn` against one baseline, built
   before slice 2 and kept in a checkout of its own. Every slice is compared with

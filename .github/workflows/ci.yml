@@ -1,13 +1,13 @@
 name: CI
 
 # The checks that run on every OS (clippy, tests, a smoke run, the leak guard)
-# are one job each for Linux, macOS and Windows, with formatting and dependency
-# hygiene in the Linux one; the msrv and packaging checks are Linux jobs of
-# their own. Pushes to main also build the release binaries and rehearse the
-# release; a `v*` tag publishes it: the GitHub Release with its notes and every
-# archive and package, then crates.io and the Alpine package, then the AUR,
-# Homebrew and Scoop. The checks and release steps that have a shared action in
-# kryptic-sh/actions use it, pinned to a commit.
+# are one job each for Linux, macOS and Windows, with formatting, dependency
+# hygiene and the library without `cli` in the Linux one; the msrv and packaging
+# checks are Linux jobs of their own. Pushes to main also build the release
+# binaries and rehearse the release; a `v*` tag publishes it: the GitHub Release
+# with its notes and every archive and package, then crates.io and the Alpine
+# package, then the AUR, Homebrew and Scoop. The checks and release steps that
+# have a shared action in kryptic-sh/actions use it, pinned to a commit.
 
 on:
   pull_request:
@@ -84,7 +84,8 @@ jobs:
   # when one of those failed. Rustfmt, cargo-machete, cargo-deny and cargo-audit
   # give the same verdict on every OS, so only this job runs them, the last two
   # when the `deps` group is selected. cargo-audit fails only on
-  # vulnerabilities; an unmaintained or yanked crate is a warning.
+  # vulnerabilities; an unmaintained or yanked crate is a warning. The library
+  # without `cli` is checked only here too, to spare the other runners.
   linux:
     name: Linux (fmt, clippy, tests, smoke, leak guard, machete, deny, audit)
     needs: [changes]
@@ -114,6 +115,17 @@ jobs:
           machete: 'true'
           deny: ${{ needs.changes.outputs.deps != 'false' }}
           audit: ${{ needs.changes.outputs.deps != 'false' }}
+      # An embedder builds the library without the `cli` feature, which every
+      # other step turns on. Two steps, so that both report; before the leak
+      # guard, which then looks at what these tests wrote too.
+      - name: Clippy on the library without `cli`
+        if: ${{ !cancelled() && steps.checks.outputs.setup-ok == 'true' }}
+        shell: bash
+        run: cargo clippy --no-default-features --lib --locked -- -D warnings
+      - name: Tests of the library without `cli`
+        if: ${{ !cancelled() && steps.checks.outputs.setup-ok == 'true' }}
+        shell: bash
+        run: cargo test --no-default-features --lib --locked
       - &smoke
         name: Version, help, completions, man pages, and piped stdin smoke check
         if: ${{ !cancelled() && steps.checks.outputs.setup-ok == 'true' }}
@@ -175,7 +187,8 @@ jobs:
           echo "leak guard: nothing written to sentinel home or real user dirs"
           exit "$tests"
 
-  # `windows` and `macos` run the `linux` job's checks that depend on the OS.
+  # `windows` and `macos` run the `linux` job's checks that depend on the OS,
+  # except the ones on the library without `cli`.
   windows:
     name: Windows (clippy, tests, smoke, leak guard)
     needs: [changes]

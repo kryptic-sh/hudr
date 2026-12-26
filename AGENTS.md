@@ -340,6 +340,8 @@ cargo clippy --workspace --all-targets --locked --all-features -- -D warnings
 cargo build --workspace --locked --all-features
 cargo nextest run --workspace --locked --all-features --no-fail-fast
 cargo test --doc --workspace --locked --all-features
+cargo clippy --no-default-features --lib --locked -- -D warnings
+cargo test --no-default-features --lib --locked
 cargo machete && cargo deny --all-features check && cargo audit
 ```
 
@@ -351,7 +353,9 @@ cargo machete && cargo deny --all-features check && cargo audit
 - Clippy, build, tests, smoke and leak guard repeat on Windows and macOS; the
   tests on `rust-version` from `Cargo.toml` (the `msrv` job) are Linux only. A
   Linux run doesn't compile the `#[cfg(windows)]` code.
-- CI never builds without `cli`: keep `clap` and `toml_edit` behind it.
+- Embedders build the library without the `cli` feature: keep `clap` and
+  `toml_edit` behind it. CI runs clippy and the unit tests that way on Linux
+  only.
 - Zero-fork: `clippy.toml` bans `std::process::Command::new` (and
   `std::env::vars`; use `var_os`); tests and benches that must spawn `#[expect]`
   it with a reason. No `unsafe`.
