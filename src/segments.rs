@@ -7,6 +7,7 @@ use std::path::Path;
 use crate::config::{
     CommonSegmentConfig,
     Config,
+    ContextSegmentConfig,
     DirStyle,
     SegmentId,
     resolve_color,
@@ -343,15 +344,7 @@ fn build_context(
     }
 
     let Some(max) = state.ctx_window else {
-        let plain = if state.ctx_used.is_some_and(|u| u > 0) {
-            format!("{} ctx", fmt_tokens(used))
-        } else if state.used_pct.is_some() {
-            format!("{pct:.0}% ctx")
-        } else if state.ctx_used.is_some() {
-            format!("{} ctx", fmt_tokens(used))
-        } else {
-            return None;
-        };
+        let plain = windowless_label(state, used, pct)?;
         return Some(BuiltSegment {
             id: SegmentId::Context,
             priority: cfg.priority,
@@ -382,6 +375,41 @@ fn build_context(
         .replace("{max}", &max_fmt)
         .replace("{pct}", &format!("{pct:.0}"));
 
+    let (fill, empty) = context_gauge_styles(state, cfg, palette, used, pct);
+    let runs = gauge_runs(&label, pct / 100.0, fill, empty);
+    if runs.is_empty() {
+        return None;
+    }
+
+    Some(BuiltSegment {
+        id: SegmentId::Context,
+        priority: cfg.priority,
+        runs,
+    })
+}
+
+/// The context text when the window size is unknown, or `None` when nothing was
+/// reported.
+fn windowless_label(state: &HudState, used: u64, pct: f64) -> Option<String> {
+    if state.ctx_used.is_some_and(|u| u > 0) {
+        Some(format!("{} ctx", fmt_tokens(used)))
+    } else if state.used_pct.is_some() {
+        Some(format!("{pct:.0}% ctx"))
+    } else if state.ctx_used.is_some() {
+        Some(format!("{} ctx", fmt_tokens(used)))
+    } else {
+        None
+    }
+}
+
+/// The styles of the gauge's filled and empty shares.
+fn context_gauge_styles(
+    state: &HudState,
+    cfg: &ContextSegmentConfig,
+    palette: &Palette,
+    used: u64,
+    pct: f64,
+) -> (Style, Style) {
     let is_critical = match state.compaction {
         Some(c) if c.enabled && c.trigger_tokens > 0 && used >= c.trigger_tokens => true,
         _ => pct >= cfg.critical_percent,
@@ -405,21 +433,10 @@ fn build_context(
     let empty_fg = resolve_color(&cfg.empty_fg, palette.context_empty_fg, palette);
     let empty_bg = resolve_color(&cfg.empty_bg, palette.context_empty_bg, palette);
 
-    let runs = gauge_runs(
-        &label,
-        pct / 100.0,
+    (
         Style::fg_bg(fill_fg, fill_bg, cfg.bold_filled),
         Style::fg_bg(empty_fg, empty_bg, false),
-    );
-    if runs.is_empty() {
-        return None;
-    }
-
-    Some(BuiltSegment {
-        id: SegmentId::Context,
-        priority: cfg.priority,
-        runs,
-    })
+    )
 }
 
 fn build_model(
