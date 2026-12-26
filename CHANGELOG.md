@@ -8,6 +8,13 @@ and this project adheres to
 
 ## [Unreleased]
 
+### Fixed
+
+- The `.deb` packages now declare the glibc that hudr needs, `libc6 (>= 2.28)`.
+  The amd64 package asked for 2.34, so apt refused to install it on Debian 10
+  and 11 and Ubuntu 20.04, whose glibc is new enough, and the arm64 package
+  declared no dependency at all.
+
 ## [0.7.1] - 2026-12-26
 
 ### Fixed

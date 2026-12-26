@@ -6,7 +6,6 @@ deletes its file and its line.
 
 ## Work queue
 
-- [The `.deb` declares the wrong glibc](deb-glibc-depends.md)
 - [`hudr preview`'s Codex sample shows no tokens or context gauge](preview-codex-payload.md)
 
 ## Harnesses, payloads and config

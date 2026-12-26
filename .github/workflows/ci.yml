@@ -453,6 +453,14 @@ jobs:
           for path in bash-completion/completions/hudr zsh/vendor-completions/_hudr fish/vendor_completions.d/hudr.fish; do
             grep "usr/share/$path\$" deb-contents.txt
           done
+          # The package must ask for the glibc the binary is built for.
+          zigbuild_target=${{ matrix.zigbuild_target }}
+          want="libc6 (>= ${zigbuild_target#*-gnu.})"
+          depends=$(dpkg-deb --field "$DEB_FILE" Depends)
+          if [ "$depends" != "$want" ]; then
+            echo "::error::$DEB_FILE depends on '$depends', not '$want'"
+            exit 1
+          fi
       - name: Install cargo-generate-rpm
         if: matrix.rpm == 'true'
         uses: taiki-e/install-action@22bcfa50df7492e061fabef284e558f934ac863e # v2.91.9

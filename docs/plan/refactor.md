@@ -3,11 +3,10 @@
 ## Status
 
 Planned 2026-12-23, asked by the owner, who gave the go on 2026-12-26: first the
-small bugs that do not depend on it (the
-[`.deb` fix](../backlog/deb-glibc-depends.md) and the
-[preview payload](../backlog/preview-codex-payload.md)), then every slice.
-Nothing is done yet. The rules are the organisation block and "This project" in
-[AGENTS.md](../../AGENTS.md).
+small bugs that do not depend on it (the `.deb` dependency fix, which is done,
+and the [preview payload](../backlog/preview-codex-payload.md)), then every
+slice. No slice is done yet. The rules are the organisation block and "This
+project" in [AGENTS.md](../../AGENTS.md).
 
 ## Survey
 
@@ -370,8 +369,8 @@ on 2026-12-26 for 0.8.0. Each has a changelog entry.
   second follows the code.
 - The [Codex sync bug](../backlog/codex-sync-symlink.md) is fixed after slice
   11, so `atomic_write_file` is moved (7) and cut (11) first. The Git lookup bug
-  is slice 8. The [preview payload](../backlog/preview-codex-payload.md) and the
-  [`.deb` fix](../backlog/deb-glibc-depends.md) can land at any time.
+  is slice 8. The [preview payload](../backlog/preview-codex-payload.md) can
+  land at any time.
 
 ## Left alone
 

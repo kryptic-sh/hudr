@@ -26,6 +26,11 @@ notes = "Enable PowerShell completions: add 'hudr --completions powershell | Out
 # The maintainer and copyright are cargo-deb's defaults, from `authors`, and
 # the summary line is `description`: this is only what follows it.
 [package.metadata.deb]
+# Set by hand, to the glibc CI builds for (`zigbuild_target` in ci.yml, which
+# checks that the two match): cargo-deb's own list comes from the build host's
+# libraries, which asks for a newer glibc than the binary needs, and is empty
+# for the cross-built aarch64 binary.
+depends = "libc6 (>= 2.28)"
 extended-description = "Configured via ~/.config/hudr/config.toml."
 section = "utils"
 priority = "optional"
