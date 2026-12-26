@@ -206,8 +206,8 @@ unit.
    - `truncate_text_to_width` and `truncate_runs_to_width` are in `layout`, and
      `segments.rs` uses them through `crate::render`.
    - A test that renders a whole bar stays in the parent.
-6. **`segments.rs`**: the quota code to `segments/quota.rs`, with its three
-   tests.
+6. Done. **`segments.rs`**: the quota code to `segments/quota.rs`. `gauge_runs`
+   is in the parent, since the context gauge is drawn with it too.
 7. **`codex.rs`** into `status_line`, `atomic_write`. Update the file name for
    the item names in AGENTS.md "This project".
 
