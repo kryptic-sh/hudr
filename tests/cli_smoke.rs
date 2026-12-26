@@ -367,34 +367,46 @@ fn effort_is_not_read_from_harness_config_files() {
     }
 }
 
-#[test]
-fn codex_preview_and_doctor_subcommands_run_cleanly_in_sandbox() {
+/// A home whose Codex config has a comment and a status line hudr did not write.
+fn sandbox_with_codex_config() -> tempfile::TempDir {
     let sandbox = tempfile::tempdir().unwrap();
-    let home = sandbox.path().join("home");
-    let xdg = sandbox.path().join("xdg");
-    let state = sandbox.path().join("state");
-    let codex_dir = home.join(".codex");
+    let codex_dir = sandbox.path().join("home").join(".codex");
     std::fs::create_dir_all(&codex_dir).unwrap();
-    std::fs::create_dir_all(&xdg).unwrap();
+    std::fs::create_dir_all(sandbox.path().join("xdg")).unwrap();
+    std::fs::write(
+        codex_dir.join("config.toml"),
+        "# keep me\n[tui]\nstatus_line = [\"model\"]\n",
+    )
+    .unwrap();
+    sandbox
+}
 
-    let codex_cfg = codex_dir.join("config.toml");
-    std::fs::write(&codex_cfg, "# keep me\n[tui]\nstatus_line = [\"model\"]\n").unwrap();
+/// hudr with every directory it reads or writes inside `sandbox`.
+fn sandbox_cmd(sandbox: &std::path::Path) -> Command {
+    let home = sandbox.join("home");
+    let mut cmd = hudr_cmd();
+    cmd.env("HOME", &home)
+        .env("USERPROFILE", &home)
+        .env("XDG_CONFIG_HOME", sandbox.join("xdg"))
+        .env("XDG_STATE_HOME", sandbox.join("state"))
+        .env_remove("HUDR_LOG")
+        .env("CODEX_HOME", home.join(".codex"))
+        .env_remove("HUDR_CONFIG")
+        .env_remove("CLAUDE_CONFIG_DIR");
+    cmd
+}
 
-    let sandbox_cmd = || {
-        let mut cmd = hudr_cmd();
-        cmd.env("HOME", &home)
-            .env("USERPROFILE", &home)
-            .env("XDG_CONFIG_HOME", &xdg)
-            .env("XDG_STATE_HOME", &state)
-            .env_remove("HUDR_LOG")
-            .env("CODEX_HOME", &codex_dir)
-            .env_remove("HUDR_CONFIG")
-            .env_remove("CLAUDE_CONFIG_DIR");
-        cmd
-    };
+/// The log file of a `sandbox_cmd` in `sandbox`.
+fn sandbox_log(sandbox: &std::path::Path) -> std::path::PathBuf {
+    sandbox.join("state").join("hudr").join("hudr.log")
+}
+
+#[test]
+fn codex_prints_its_flags_and_sync_ends_the_drift_and_keeps_the_comments() {
+    let sandbox = sandbox_with_codex_config();
 
     // codex print --flags
-    let print_out = sandbox_cmd()
+    let print_out = sandbox_cmd(sandbox.path())
         .args(["codex", "print", "--flags"])
         .output()
         .unwrap();
@@ -404,20 +416,23 @@ fn codex_preview_and_doctor_subcommands_run_cleanly_in_sandbox() {
     assert!(flags.contains("model-with-reasoning"));
 
     // codex sync --check fails before sync, succeeds after sync
-    let check_before = sandbox_cmd()
+    let check_before = sandbox_cmd(sandbox.path())
         .args(["codex", "sync", "--check"])
         .output()
         .unwrap();
     assert!(!check_before.status.success(), "expected drift before sync");
 
-    let sync_out = sandbox_cmd().args(["codex", "sync"]).output().unwrap();
+    let sync_out = sandbox_cmd(sandbox.path())
+        .args(["codex", "sync"])
+        .output()
+        .unwrap();
     assert!(
         sync_out.status.success(),
         "sync failed: {}",
         String::from_utf8_lossy(&sync_out.stderr)
     );
 
-    let check_after = sandbox_cmd()
+    let check_after = sandbox_cmd(sandbox.path())
         .args(["codex", "sync", "--check"])
         .output()
         .unwrap();
@@ -426,11 +441,21 @@ fn codex_preview_and_doctor_subcommands_run_cleanly_in_sandbox() {
         "expected clean check after sync: {}",
         String::from_utf8_lossy(&check_after.stderr)
     );
+    let codex_cfg = sandbox
+        .path()
+        .join("home")
+        .join(".codex")
+        .join("config.toml");
     let synced = std::fs::read_to_string(&codex_cfg).unwrap();
     assert!(synced.contains("# keep me"));
+    assert!(!sandbox_log(sandbox.path()).exists());
+}
 
-    // preview
-    let preview_out = sandbox_cmd()
+#[test]
+fn preview_draws_the_antigravity_sample_and_no_escapes_without_color() {
+    let sandbox = sandbox_with_codex_config();
+
+    let preview_out = sandbox_cmd(sandbox.path())
         .args(["preview", "--color", "never", "--icons", "ascii"])
         .output()
         .unwrap();
@@ -438,9 +463,23 @@ fn codex_preview_and_doctor_subcommands_run_cleanly_in_sandbox() {
     let preview_text = String::from_utf8(preview_out.stdout).unwrap();
     assert!(preview_text.contains("[Antigravity CLI (normal)]"));
     assert!(!preview_text.contains("\x1b["));
+    assert!(!sandbox_log(sandbox.path()).exists());
+}
 
-    // doctor
-    let doctor_out = sandbox_cmd().arg("doctor").output().unwrap();
+#[test]
+fn doctor_reports_a_synced_codex_config_and_that_nothing_was_logged() {
+    let sandbox = sandbox_with_codex_config();
+    let sync_out = sandbox_cmd(sandbox.path())
+        .args(["codex", "sync"])
+        .output()
+        .unwrap();
+    assert!(
+        sync_out.status.success(),
+        "sync failed: {}",
+        String::from_utf8_lossy(&sync_out.stderr)
+    );
+
+    let doctor_out = sandbox_cmd(sandbox.path()).arg("doctor").output().unwrap();
     assert!(
         doctor_out.status.success(),
         "doctor failed: {}",
@@ -449,7 +488,7 @@ fn codex_preview_and_doctor_subcommands_run_cleanly_in_sandbox() {
     let doctor_text = String::from_utf8(doctor_out.stdout).unwrap();
     assert!(doctor_text.contains("hudr doctor"));
     assert!(doctor_text.contains("in sync"));
-    let log = state.join("hudr").join("hudr.log");
+    let log = sandbox_log(sandbox.path());
     assert!(
         doctor_text.contains(&format!("log: {} (nothing logged)", log.display())),
         "got {doctor_text}"

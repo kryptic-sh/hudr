@@ -34,15 +34,10 @@ split.
 
 ## Long functions
 
-| Function                                     | File              | Cut at                                                            | Slice |
-| -------------------------------------------- | ----------------- | ----------------------------------------------------------------- | ----- |
-| `main`                                       | both benchmarks   | fixtures, sanity checks, measurement, gate                        | 14    |
-| `codex_preview_and_doctor_subcommands_run_…` | `tests/cli_smoke` | one test each for codex, preview and doctor, with a shared set-up | 14    |
-
 Left whole: `Palette::for_preset` and `IconSet::for_mode` (lookup tables),
 `From<RawSegmentsConfig>` and `resolve_palette` (declarative lists),
 `extract_usage`, `truncate_runs_to_width` and `main` in `main.rs` (one job
-each), and the other long tests.
+each), and the long tests.
 
 ## Names
 
@@ -220,8 +215,8 @@ bytes.
 11. Done. `build_codex_status_line`, `atomic_write_file`.
 12. Done. `build_context`, `build_quota`.
 13. Done. `run_doctor_with`, `run_subcommand`, `locate_git_dirs`.
-14. The two benchmark `main`s and the long smoke test. Gates and assertions stay
-    the same.
+14. Done. The two benchmark `main`s and the long smoke test. The benchmarks time
+    the same code as before, so their figures still compare with the baseline's.
 
 ### Renames
 
