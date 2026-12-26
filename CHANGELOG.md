@@ -21,6 +21,15 @@ and this project adheres to
   what the terminal can show. The number of lines is the height of the bar, at
   least 1, unless a `separator`, `icon` or context `format` in the config holds
   a line break: that stays inside its run.
+- Library: `config::Config::limit_to_ascii` limits a loaded config to ASCII, for
+  a host whose screen cannot draw anything else. Call it last, after
+  `Config::apply_value`; for a bar without color, set `Config::color` to
+  `ColorMode::Never`.
+  - It lowers `icons` to `ascii`, where `none` stays `none`. A segment's own
+    `icon` that is not all ASCII gives way to the icon set's, and such a
+    `separator` or context `format` to the default.
+  - Text from the payload, Git and paths can still hold other characters, and a
+    text that is cut to fit still ends in `…`.
 
 ### Changed
 

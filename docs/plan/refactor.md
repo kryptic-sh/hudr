@@ -204,15 +204,9 @@ entry.
 30. **Sub-agent counts as input.** `HudInput::subagents` takes the counts of
     slice 21 as well as a list, so an embedder does not make up entries. With or
     after slice 21. The payloads read today must still parse.
-31. **Host limits.** ASCII icons at most and no colour, applied after the config
-    and never turning icons back on: `icons = "none"` stays. After slice 28.
-    - A method on `Config` does it without a break: the embedder calls it after
-      `apply_value` and before the render. It lowers `icons` from `nerd` or
-      `unicode` to `ascii` and sets `color` to `Never`. Not a render option:
-      `build_segments`, which is public, and `build_narrow` read `config.icons`
-      themselves.
-    - Open: a segment's own `icon` bypasses `config.icons`. Does "ASCII at most"
-      cover it?
+31. Done. **Host limits** ([what they cover](../design.md#limits-for-a-host)).
+    `Config::limit_to_ascii`, called after `apply_value` and before the render.
+    For no colour, an embedder sets `Config::color` to `Never`.
 32. Done. **Codex's own context figure.** `total_tokens` on
     `RawCodexUsageBucket`. A full window is not recognised, since its marks are
     not its own: [Harness payloads](../design.md#harness-payloads).

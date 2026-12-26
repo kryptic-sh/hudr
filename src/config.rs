@@ -29,6 +29,7 @@ use crate::theme::{
 
 mod layout;
 mod lenient;
+mod limits;
 mod overrides;
 mod palette;
 mod segments;

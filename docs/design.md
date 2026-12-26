@@ -119,6 +119,17 @@ both loads, `source_paths` and `doctor`.
 - A symbolic link is named as it is, not its target: the load follows it, and
   the `layout.toml` that counts is the one beside the link.
 
+## Limits for a host
+
+`Config::limit_to_ascii` limits a config to ASCII, for a screen that can draw
+nothing else. It changes the config, not the render: `build_segments`, which is
+public, and `build_narrow` read `config.icons` themselves.
+
+- A setting that is not all ASCII is replaced whole by the default. Taking out
+  single characters would leave text that nobody wrote.
+- The `…` of a text that is cut to fit is left to the host (decided 2026-12-27):
+  no config key holds it, and it is the same in every icon mode.
+
 ## Defaults
 
 - **`classic` theme:** an opt-in preset that keeps the 256-color indices of the
