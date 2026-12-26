@@ -339,7 +339,7 @@ entry.
 - **Lost tests.** A forgotten `mod` line drops them and CI stays green. CI
   selects no test by name, so there are no filters to update.
 - **Docs that name files or items:**
-  - AGENTS.md "This project": `src/codex.rs`, the module list.
+  - AGENTS.md "This project": the module list.
   - [The compact window item](../backlog/compact-window-lookup.md):
     `gauge_window`, the `compact_window` plumbing.
   - hrdr's `docs/plan/05-statusline-usage.md` names
