@@ -117,7 +117,7 @@ mod library_api_tests {
         let path = tmp.path().join("hudr.toml");
         std::fs::write(&path, "color = \"never\"\nicons = \"ascii\"\n").unwrap();
 
-        let (cfg, _) = Config::load_from(Some(&path)).unwrap();
+        let cfg = Config::load_from(Some(&path)).unwrap();
         assert_eq!(cfg.color, ColorMode::Never);
         assert_eq!(cfg.icons, IconMode::Ascii);
 

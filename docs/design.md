@@ -97,6 +97,28 @@ refuse it (decided 2026-12-26). `Config::load_best_effort` does it, in
 The log does not skip repeats: every render with the fault adds its line, as for
 a payload field, and the log's rotation bounds the size.
 
+## Reloading a config
+
+A config comes from one path and the `layout.toml` beside it, and
+`Config::source_paths` names both, for a program that embeds hudr and reloads
+its config. `ConfigFiles` in `src/config.rs` is the one description of them, for
+both loads, `source_paths` and `doctor`.
+
+- Its argument (`--config`) and the environment pick the path in
+  `paths::hudr_config_path`, never which files exist. So a missing
+  `$HUDR_CONFIG` file means the defaults, not the next location, and no file
+  outside the two can change the result.
+- `source_paths` is a function of its own, not part of what a load returns
+  (decided 2026-12-27). It then needs no second way for a load that fails, an
+  embedder can read the files before it loads them, and a render does not pay
+  for a list it ignores.
+- An embedder is told to compare what reading each file gives, not its metadata.
+  With Nix every file has the same modification time, so a link moved to a file
+  of the same length looks unchanged. And a load takes only "not found" for a
+  missing file: a directory without permission or a link loop is an error.
+- A symbolic link is named as it is, not its target: the load follows it, and
+  the `layout.toml` that counts is the one beside the link.
+
 ## Defaults
 
 - **`classic` theme:** an opt-in preset that keeps the 256-color indices of the

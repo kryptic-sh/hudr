@@ -184,8 +184,6 @@ Each comes with a test where behaviour can change. None adds a dependency.
 
 26. Done. **A render drops only the bad key**
     ([how](../design.md#a-config-with-faults)).
-    - `Config::load_best_effort` layers `config.toml` and `layout.toml` itself,
-      beside `Config::load_from`, and returns no paths (for slice 29).
 27. Done. **The names without a unit.**
     - At the release, ask the dotfiles session to check its hudr config for the
       old keys: `padding` and `fallback_width` in `[layout]` or at the top level
@@ -200,11 +198,9 @@ entry.
 28. Done. **The rendered lines as data.** `render::render_lines`, with the
     arguments of `render`, returns the lines of `StyledRun` with the color mode
     applied to their styles.
-29. **Every path a config came from.** `Config::load_from` returns one
-    `ConfigSource`, which does not name a sibling `layout.toml` loaded beside
-    `config.toml`. Return each path read or looked for, missing ones included,
-    so that an embedder knows when to reload; `doctor` uses it too. After
-    slice 3. `Breaking`.
+29. Done. **Every path a config came from**
+    ([how](../design.md#reloading-a-config)). `Config::source_paths` names them,
+    and `Config::load_from` returns the config alone.
 30. **Sub-agent counts as input.** `HudInput::subagents` takes the counts of
     slice 21 as well as a list, so an embedder does not make up entries. With or
     after slice 21. The payloads read today must still parse.

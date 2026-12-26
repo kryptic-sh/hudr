@@ -174,7 +174,7 @@ fn load_render_config(
     overrides: &config::ConfigOverrides,
 ) -> Result<config::Config, config::ConfigError> {
     let cfg_path = paths::hudr_config_path(config);
-    let (mut cfg, _) = config::Config::load_from(cfg_path.as_deref())?;
+    let mut cfg = config::Config::load_from(cfg_path.as_deref())?;
     cfg.apply_overrides(overrides);
     Ok(cfg)
 }

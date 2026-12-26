@@ -16,12 +16,12 @@ use toml::de::{
 use super::{
     Config,
     ConfigError,
+    ConfigFiles,
     InvalidValue,
     LayoutConfig,
     OutOfOrder,
     parse_layout,
     read_bounded_file,
-    sibling_layout_path,
 };
 use crate::format::{
     cut_text,
@@ -66,9 +66,10 @@ impl Config {
         let Some(path) = path else {
             return (Self::default(), problems);
         };
-        let mut cfg: Self = load_file(path, &mut problems).unwrap_or_default();
-        if let Some(layout_path) = sibling_layout_path(path)
-            && let Some(layout) = load_file(&layout_path, &mut problems)
+        let ConfigFiles { config, layout } = ConfigFiles::of(path);
+        let mut cfg: Self = load_file(config, &mut problems).unwrap_or_default();
+        if let Some(layout) = layout.as_deref()
+            && let Some(layout) = load_file(layout, &mut problems)
         {
             cfg.layout = layout;
         }

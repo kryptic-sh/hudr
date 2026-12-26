@@ -61,15 +61,6 @@ pub use segments::{
 
 pub(crate) const CONFIG_MAX_BYTES: u64 = 256 * 1024;
 
-/// Where a loaded [`Config`] originated.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum ConfigSource {
-    /// No file was found, or no path was given.
-    Defaults,
-    /// `config.toml`, or `layout.toml` where only that one exists.
-    File(PathBuf),
-}
-
 /// Errors produced while loading or validating `config.toml` or a sibling
 /// `layout.toml`, or while merging a caller's table with
 /// [`Config::apply_value`].
@@ -259,13 +250,12 @@ impl Default for Config {
 impl Config {
     /// Load configuration from `path` if present, or return embedded defaults
     /// when `path` is `None` or neither `path` nor a sibling `layout.toml`
-    /// exists (without writing anything).
+    /// exists (without writing anything). [`Config::source_paths`] names both.
     ///
     /// When `path` is `Some(p)` and `p` is not itself named `layout.toml`
     /// (case-insensitively), a sibling `layout.toml` in the same directory is
     /// loaded if present and replaces [`Config::layout`] — even when `p` does
-    /// not exist, in which case defaults are layered with `layout.toml` and
-    /// [`ConfigSource::File`] names `layout.toml`.
+    /// not exist, in which case defaults are layered with `layout.toml`.
     ///
     /// # Errors
     ///
@@ -273,37 +263,63 @@ impl Config {
     /// [`ConfigError::Parse`] if it is not a valid config and
     /// [`ConfigError::Invalid`] if it is too large. Otherwise what
     /// [`Config::validate`] returns.
-    pub fn load_from(path: Option<&Path>) -> Result<(Self, ConfigSource), ConfigError> {
-        let Some(p) = path else {
-            return Ok((Self::default(), ConfigSource::Defaults));
+    pub fn load_from(path: Option<&Path>) -> Result<Self, ConfigError> {
+        let Some(path) = path else {
+            return Ok(Self::default());
         };
+        let ConfigFiles { config, layout } = ConfigFiles::of(path);
 
-        let (mut cfg, mut source, validate_path) = match read_bounded_file(p)? {
+        // The first file found is the one a value that is not valid is blamed on.
+        let (mut cfg, mut found) = match read_bounded_file(config)? {
             Some(content) => {
                 let parsed: Self = toml::from_str(&content).map_err(|err| ConfigError::Parse {
-                    path: p.to_path_buf(),
+                    path: config.to_path_buf(),
                     err,
                 })?;
-                (parsed, ConfigSource::File(p.to_path_buf()), Some(p))
+                (parsed, Some(config))
             }
-            None => (Self::default(), ConfigSource::Defaults, None),
+            None => (Self::default(), None),
         };
-
-        let mut layout_override_path = None;
-        if let Some(layout_path) = sibling_layout_path(p)
-            && let Some(layout_content) = read_bounded_file(&layout_path)?
+        if let Some(layout) = layout.as_deref()
+            && let Some(content) = read_bounded_file(layout)?
         {
-            cfg.layout = parse_layout(&layout_content, &layout_path)?;
-            if matches!(source, ConfigSource::Defaults) {
-                source = ConfigSource::File(layout_path.clone());
-            }
-            layout_override_path = Some(layout_path);
+            cfg.layout = parse_layout(&content, layout)?;
+            found = found.or(Some(layout));
         }
 
-        if validate_path.is_some() || layout_override_path.is_some() {
-            cfg.validate(validate_path.or(layout_override_path.as_deref()))?;
+        if found.is_some() {
+            cfg.validate(found)?;
         }
-        Ok((cfg, source))
+        Ok(cfg)
+    }
+
+    /// Every file that [`Config::load_from`] and [`Config::load_best_effort`]
+    /// look for when given `path`, whether it exists or not: `path` itself and
+    /// the sibling `layout.toml`, if one would be loaded. Empty for `None`. This
+    /// reads nothing, so it also serves where the load fails.
+    ///
+    /// Until one of these files changes, appears or disappears, loading `path`
+    /// again gives the same config, or the same error. To know when to reload,
+    /// compare what reading each file gives, its bytes or the
+    /// [kind of error](std::io::Error::kind), with what it gave just before the
+    /// load. The files are small, as a load refuses a large one. Their metadata
+    /// is not enough: a link can move to another file of the same length and
+    /// time, and a file that cannot be reached is not a missing one to a load. A
+    /// relative path stays relative to the current directory.
+    ///
+    /// The path from [`hudr_config_path`] depends on its argument and the
+    /// environment, never on which files exist, so no other file can take its
+    /// place by appearing.
+    ///
+    /// [`hudr_config_path`]: crate::paths::hudr_config_path
+    pub fn source_paths(path: Option<&Path>) -> Vec<PathBuf> {
+        let Some(path) = path else {
+            return Vec::new();
+        };
+        let ConfigFiles { config, layout } = ConfigFiles::of(path);
+        std::iter::once(config.to_path_buf())
+            .chain(layout)
+            .collect()
     }
 
     /// Parse and validate a TOML config string. `path` is only named in errors.
@@ -481,10 +497,28 @@ fn read_bounded_file(path: &Path) -> Result<Option<String>, ConfigError> {
     Ok(Some(content))
 }
 
+/// The files that make up one config. Both loads and [`Config::source_paths`]
+/// take this apart without `..`, so that none can miss a file added here.
+pub(crate) struct ConfigFiles<'a> {
+    pub(crate) config: &'a Path,
+    /// Its table replaces [`Config::layout`].
+    pub(crate) layout: Option<PathBuf>,
+}
+
+impl<'a> ConfigFiles<'a> {
+    /// The files of the config at `config`, which need not exist.
+    pub(crate) fn of(config: &'a Path) -> Self {
+        Self {
+            config,
+            layout: sibling_layout_path(config),
+        }
+    }
+}
+
 /// Sibling `layout.toml` beside `config_path`, or `None` when `config_path`
 /// itself is named `layout.toml` (case-insensitively, for case-insensitive
 /// filesystems) or has no file name.
-pub(crate) fn sibling_layout_path(config_path: &Path) -> Option<PathBuf> {
+fn sibling_layout_path(config_path: &Path) -> Option<PathBuf> {
     let name = config_path.file_name()?;
     if name
         .to_str()
@@ -629,8 +663,7 @@ mod tests {
     fn missing_config_file_returns_tokyonight_defaults() {
         let tmp = tempfile::tempdir().unwrap();
         let missing = tmp.path().join("nope.toml");
-        let (cfg, src) = Config::load_from(Some(&missing)).unwrap();
-        assert_eq!(src, ConfigSource::Defaults);
+        let cfg = Config::load_from(Some(&missing)).unwrap();
         assert_eq!(cfg.theme, ThemePreset::Tokyonight);
         assert_eq!(cfg.icons, IconMode::Nerd);
     }
@@ -832,8 +865,7 @@ mod tests {
 
         // 1. Sibling `layout.toml` alone (when `config.toml` does not exist).
         std::fs::write(&layout_path, "preset = \"two-line\"\n").unwrap();
-        let (cfg, src) = Config::load_from(Some(&cfg_path)).unwrap();
-        assert_eq!(src, ConfigSource::File(layout_path.clone()));
+        let cfg = Config::load_from(Some(&cfg_path)).unwrap();
         assert_eq!(cfg.layout.preset, LayoutPreset::TwoLine);
         assert_eq!(cfg.layout.lines.len(), 2);
 
@@ -849,8 +881,7 @@ mod tests {
             "[[lines]]\nleft = [\"model\"]\nright = [\"quota\"]\n",
         )
         .unwrap();
-        let (mut cfg, src) = Config::load_from(Some(&cfg_path)).unwrap();
-        assert_eq!(src, ConfigSource::File(cfg_path.clone()));
+        let mut cfg = Config::load_from(Some(&cfg_path)).unwrap();
         assert_eq!(cfg.theme, ThemePreset::Nord);
         assert_eq!(
             cfg.layout,
@@ -891,22 +922,186 @@ mod tests {
     }
 
     #[test]
-    fn sibling_layout_path_is_case_insensitive_and_avoids_self_reload() {
+    fn a_config_named_layout_toml_is_not_read_again_as_its_own_layout() {
         let tmp = tempfile::tempdir().unwrap();
-        assert_eq!(sibling_layout_path(&tmp.path().join("layout.toml")), None);
-        assert_eq!(sibling_layout_path(&tmp.path().join("Layout.toml")), None);
-        assert_eq!(
-            sibling_layout_path(&tmp.path().join("config.toml")),
-            Some(tmp.path().join("layout.toml"))
-        );
-
-        // Loading a file explicitly named `layout.toml` as a full Config must
-        // not re-read it as a `LayoutConfig`.
         let layout_as_cfg = tmp.path().join("layout.toml");
         std::fs::write(&layout_as_cfg, "theme = \"nord\"\n").unwrap();
-        let (cfg, src) = Config::load_from(Some(&layout_as_cfg)).unwrap();
-        assert_eq!(src, ConfigSource::File(layout_as_cfg));
+        let cfg = Config::load_from(Some(&layout_as_cfg)).unwrap();
         assert_eq!(cfg.theme, ThemePreset::Nord);
         assert_eq!(cfg.layout, LayoutConfig::default());
+    }
+
+    /// What both loads make of the config at `path`, errors included.
+    fn load_both(path: &Path) -> (Result<Config, String>, (Config, Vec<String>)) {
+        (
+            Config::load_from(Some(path)).map_err(|err| err.to_string()),
+            Config::load_best_effort(Some(path)),
+        )
+    }
+
+    /// What reading each of `paths` gives, which [`Config::source_paths`] says to
+    /// compare.
+    fn read_all(paths: &[PathBuf]) -> Vec<Result<Vec<u8>, std::io::ErrorKind>> {
+        paths
+            .iter()
+            .map(|path| std::fs::read(path).map_err(|err| err.kind()))
+            .collect()
+    }
+
+    #[test]
+    fn the_source_paths_are_the_config_and_its_sibling_layout() {
+        let tmp = tempfile::tempdir().unwrap();
+        let layout = tmp.path().join("layout.toml");
+        // Any file name, and none of the files exists.
+        for name in ["config.toml", "mine.toml"] {
+            let path = tmp.path().join(name);
+            assert_eq!(
+                Config::source_paths(Some(&path)),
+                [path.clone(), layout.clone()]
+            );
+        }
+        // One that is itself named `layout.toml` has no sibling.
+        for name in ["layout.toml", "Layout.TOML"] {
+            let path = tmp.path().join(name);
+            assert_eq!(Config::source_paths(Some(&path)), [path]);
+        }
+        assert!(Config::source_paths(None).is_empty());
+    }
+
+    #[test]
+    fn a_load_changes_with_each_source_path_and_with_no_other_file() {
+        // Absent, two valid contents and two that a load refuses.
+        const CONFIGS: [Option<&str>; 5] = [
+            None,
+            Some("theme = \"nord\"\n"),
+            Some("theme = \"classic\"\n"),
+            Some("theme = [broken\n"),
+            Some("bogus = 1\n"),
+        ];
+        const LAYOUTS: [Option<&str>; 5] = [
+            None,
+            Some("preset = \"two-line\"\n"),
+            Some("left = [\"git\"]\n"),
+            Some("left = [broken\n"),
+            Some("bogus = 1\n"),
+        ];
+        fn put(path: &Path, content: Option<&str>) {
+            match content {
+                Some(content) => std::fs::write(path, content).unwrap(),
+                None if path.exists() => std::fs::remove_file(path).unwrap(),
+                None => {}
+            }
+        }
+
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path().join("hudr");
+        std::fs::create_dir(&dir).unwrap();
+        let path = dir.join("mine.toml");
+        let sources = Config::source_paths(Some(&path));
+        let [config, layout] = sources.as_slice() else {
+            panic!("{sources:?}");
+        };
+
+        for (file, contents, other, other_content) in [
+            (config, CONFIGS, layout, None),
+            (config, CONFIGS, layout, LAYOUTS[1]),
+            (layout, LAYOUTS, config, None),
+            (layout, LAYOUTS, config, CONFIGS[1]),
+        ] {
+            put(other, other_content);
+            let mut seen = Vec::new();
+            for content in contents {
+                put(file, content);
+                let loaded = load_both(&path);
+                assert_eq!(load_both(&path), loaded);
+                // Both loads see every change: from and to a missing file, a
+                // valid one and one with a fault.
+                let read = read_all(&sources);
+                for (seen_read, (strict, best_effort)) in &seen {
+                    assert_ne!(&read, seen_read, "{file:?}: {content:?}");
+                    assert_ne!(&loaded.0, strict, "{file:?}: {content:?}");
+                    assert_ne!(&loaded.1, best_effort, "{file:?}: {content:?}");
+                }
+                seen.push((read, loaded));
+            }
+        }
+
+        // Files that a load could take by mistake, beside the sources and in the
+        // directory above, with the sources there and gone.
+        let strays = [
+            dir.join("config.toml"),
+            dir.join("hudr.toml"),
+            dir.join("mine.layout.toml"),
+            tmp.path().join("mine.toml"),
+            tmp.path().join("config.toml"),
+            tmp.path().join("layout.toml"),
+        ];
+        for (config_content, layout_content) in [(CONFIGS[1], LAYOUTS[1]), (None, None)] {
+            put(config, config_content);
+            put(layout, layout_content);
+            let loaded = load_both(&path);
+            for stray in &strays {
+                for content in [Some("left = []\n"), CONFIGS[2], CONFIGS[3], None] {
+                    put(stray, content);
+                    assert_eq!(load_both(&path), loaded, "{stray:?}: {content:?}");
+                }
+            }
+        }
+
+        // A link moved between two files that only their content tells apart, to
+        // itself, which is an error, and to nothing, which is not.
+        #[cfg(unix)]
+        {
+            let targets = ["a", "b"].map(|name| dir.join(name));
+            for (target, separator) in targets.iter().zip(["<", ">"]) {
+                std::fs::write(target, format!("separator = \"{separator}\"\n")).unwrap();
+                let file = File::options().write(true).open(target).unwrap();
+                file.set_modified(std::time::UNIX_EPOCH).unwrap();
+            }
+            let mut seen = Vec::new();
+            for target in [&targets[0], &targets[1], config, &dir.join("gone")] {
+                std::os::unix::fs::symlink(target, config).unwrap();
+                let now = (read_all(&sources), load_both(&path));
+                for (read, loaded) in &seen {
+                    assert_ne!(&now.0, read, "{target:?}");
+                    assert_ne!(&now.1, loaded, "{target:?}");
+                }
+                seen.push(now);
+                std::fs::remove_file(config).unwrap();
+            }
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_symlinked_config_is_read_through_the_link_with_the_layout_beside_the_link() {
+        use std::os::unix::fs::symlink;
+
+        let tmp = tempfile::tempdir().unwrap();
+        let link_dir = tmp.path().join("link");
+        let target_dir = tmp.path().join("target");
+        std::fs::create_dir(&link_dir).unwrap();
+        std::fs::create_dir(&target_dir).unwrap();
+        let link = link_dir.join("config.toml");
+        let target = target_dir.join("config.toml");
+        symlink(&target, &link).unwrap();
+        let layout = link_dir.join("layout.toml");
+        assert_eq!(
+            Config::source_paths(Some(&link)),
+            [link.clone(), layout.clone()]
+        );
+        let load = || Config::load_from(Some(&link)).unwrap();
+
+        // A link to nothing counts as a missing file.
+        assert_eq!(load(), Config::default());
+
+        std::fs::write(&target, "theme = \"nord\"\n").unwrap();
+        let nord = load();
+        assert_eq!(nord.theme, ThemePreset::Nord);
+
+        std::fs::write(target_dir.join("layout.toml"), "preset = \"two-line\"\n").unwrap();
+        assert_eq!(load(), nord);
+        std::fs::write(&layout, "preset = \"two-line\"\n").unwrap();
+        assert_eq!(load().layout.preset, LayoutPreset::TwoLine);
     }
 }

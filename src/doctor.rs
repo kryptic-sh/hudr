@@ -17,7 +17,7 @@ use crate::codex;
 use crate::config::{
     CONFIG_MAX_BYTES,
     Config,
-    ConfigSource,
+    ConfigFiles,
 };
 use crate::git::{
     self,
@@ -109,43 +109,34 @@ pub fn run_doctor_with(paths: &DoctorPaths, out: &mut impl Write) -> io::Result<
 
 /// Returns the config, or the defaults and `false` when it is invalid.
 fn report_config(paths: &DoctorPaths, out: &mut impl Write) -> io::Result<(Config, bool)> {
+    let files = paths.hudr_config.as_deref().map(ConfigFiles::of);
     let (cfg, config_ok) = match Config::load_from(paths.hudr_config.as_deref()) {
-        Ok((cfg, ConfigSource::File(p))) => {
-            if paths.hudr_config.as_deref() == Some(p.as_path()) {
-                writeln!(out, "config: {} (found, valid)", p.display())?;
-                if let Some(layout_path) = crate::config::sibling_layout_path(&p)
-                    && layout_path.exists()
+        Ok(cfg) => {
+            if let Some(ConfigFiles { config, layout }) = files {
+                let status = if config.exists() {
+                    "found, valid"
+                } else {
+                    "not found, using defaults"
+                };
+                writeln!(out, "config: {} ({status})", config.display())?;
+                if let Some(layout) = layout
+                    && layout.exists()
                 {
-                    writeln!(out, "layout: {} (found, active)", layout_path.display())?;
+                    writeln!(out, "layout: {} (found, active)", layout.display())?;
                 }
             } else {
-                let label = paths.hudr_config.as_deref().map_or_else(
-                    || "<unresolved>".to_string(),
-                    |cfg_path| cfg_path.display().to_string(),
-                );
-                writeln!(out, "config: {label} (not found, using defaults)")?;
-                writeln!(out, "layout: {} (found, active)", p.display())?;
+                writeln!(out, "config: <unresolved> (not found, using defaults)")?;
             }
-            (cfg, true)
-        }
-        Ok((cfg, ConfigSource::Defaults)) => {
-            let label = paths
-                .hudr_config
-                .as_deref()
-                .map_or_else(|| "<unresolved>".to_string(), |p| p.display().to_string());
-            writeln!(out, "config: {label} (not found, using defaults)")?;
             (cfg, true)
         }
         Err(err) => {
-            let sibling = paths
-                .hudr_config
-                .as_deref()
-                .and_then(crate::config::sibling_layout_path);
-            if sibling.is_some() && err.path() == sibling.as_deref() {
-                writeln!(out, "layout: ERROR: {err}")?;
+            let layout = files.and_then(|files| files.layout);
+            let label = if layout.is_some() && err.path() == layout.as_deref() {
+                "layout"
             } else {
-                writeln!(out, "config: ERROR: {err}")?;
-            }
+                "config"
+            };
+            writeln!(out, "{label}: ERROR: {err}")?;
             (Config::default(), false)
         }
     };
@@ -459,6 +450,18 @@ mod tests {
         let text = String::from_utf8(out).unwrap();
         assert!(text.contains("config: ERROR:"));
         assert!(text.contains("codex:") && text.contains("error:"));
+    }
+
+    #[test]
+    fn doctor_uses_the_defaults_where_no_config_path_resolves() {
+        let mut out = Vec::new();
+        assert!(run_doctor_with(&DoctorPaths::default(), &mut out).unwrap());
+        let text = String::from_utf8(out).unwrap();
+        assert!(
+            text.contains("config: <unresolved> (not found, using defaults)\n"),
+            "{text}"
+        );
+        assert!(!text.contains("layout:"), "{text}");
     }
 
     #[test]

@@ -101,6 +101,16 @@ and this project adheres to
     how the document drifted, or `None` if it matches.
   - `apply_to_document` fails with the new `TuiNotTableError` in place of a
     `&'static str`. It implements `Error` and has the same text.
+- **Breaking (library API):** `config::ConfigSource` is gone, and
+  `config::Config::load_from` returns the `Config` alone, so drop the tuple:
+  `let cfg = Config::load_from(path)?`. The new `Config::source_paths(path)`
+  names every file that the load looks for, whether it exists or not: `path` and
+  the `layout.toml` beside it, which `ConfigSource` left out where both exist.
+  - It reads nothing, and also serves where the load fails and for
+    `load_best_effort`. Until one of the files changes, appears or disappears, a
+    reload gives the same result.
+  - Where you matched `ConfigSource::Defaults`, check that none of these files
+    exists. `ConfigSource::File` held the first one that does.
 - **Breaking (library API):** `config::DetachedStyle` is gone, with its
   conversion. `config::GitSegmentConfig::detached` holds a `git::DetachedMode`,
   which has the same variants and now implements `Deserialize` and `Serialize`.

@@ -155,7 +155,7 @@ fn check_scenarios(fixtures: &Fixtures) {
         detached_payload,
     } = fixtures;
 
-    let (cfg1, _) = Config::load_from(Some(missing_cfg)).unwrap();
+    let cfg1 = Config::load_from(Some(missing_cfg)).unwrap();
     let st1 = ingest_bytes(
         agy_payload.as_bytes(),
         &cfg1.ingest_options(Some(HarnessKind::Antigravity)),
@@ -167,7 +167,7 @@ fn check_scenarios(fixtures: &Fixtures) {
     );
     assert!(!render::render_with(&st1, &cfg1, ResolvedColorMode::TrueColor, Some(140)).is_empty());
 
-    let (cfg2, _) = Config::load_from(Some(custom_cfg)).unwrap();
+    let cfg2 = Config::load_from(Some(custom_cfg)).unwrap();
     let st2 = ingest_bytes(
         claude_payload.as_bytes(),
         &cfg2.ingest_options(Some(HarnessKind::Claude)),
@@ -181,7 +181,7 @@ fn check_scenarios(fixtures: &Fixtures) {
     );
     assert_eq!(b2.worktree.as_deref(), Some("feat-wt"));
 
-    let (cfg3, _) = Config::load_from(Some(tag_cfg)).unwrap();
+    let cfg3 = Config::load_from(Some(tag_cfg)).unwrap();
     let st3 = ingest_bytes(
         detached_payload.as_bytes(),
         &cfg3.ingest_options(Some(HarnessKind::Antigravity)),
@@ -209,19 +209,19 @@ fn measure(fixtures: &Fixtures) -> [(&'static str, f64, f64); 3] {
 
     println!("hudr in-process benchmark ({ITERS} iterations, {WARMUP} warmup):");
     let (p50_1, _, p99_1) = bench_scenario("1. defaults + agy + standard .git/HEAD", || {
-        let (cfg, _) = Config::load_from(Some(missing_cfg)).unwrap();
+        let cfg = Config::load_from(Some(missing_cfg)).unwrap();
         let opts = cfg.ingest_options(Some(HarnessKind::Antigravity));
         let st = ingest_bytes(agy_payload.as_bytes(), &opts).unwrap();
         render::render_with(&st, &cfg, ResolvedColorMode::TrueColor, Some(140)).len()
     });
     let (p50_2, _, p99_2) = bench_scenario("2. custom toml + claude + worktree", || {
-        let (cfg, _) = Config::load_from(Some(custom_cfg)).unwrap();
+        let cfg = Config::load_from(Some(custom_cfg)).unwrap();
         let opts = cfg.ingest_options(Some(HarnessKind::Claude));
         let st = ingest_bytes(claude_payload.as_bytes(), &opts).unwrap();
         render::render_with(&st, &cfg, ResolvedColorMode::TrueColor, Some(140)).len()
     });
     let (p50_3, _, p99_3) = bench_scenario("3. detached HEAD + 10k-line packed-refs", || {
-        let (cfg, _) = Config::load_from(Some(tag_cfg)).unwrap();
+        let cfg = Config::load_from(Some(tag_cfg)).unwrap();
         let opts = cfg.ingest_options(Some(HarnessKind::Antigravity));
         let st = ingest_bytes(detached_payload.as_bytes(), &opts).unwrap();
         render::render_with(&st, &cfg, ResolvedColorMode::TrueColor, Some(120)).len()

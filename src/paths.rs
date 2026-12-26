@@ -237,6 +237,62 @@ mod tests {
     }
 
     #[test]
+    fn the_environment_picks_the_config_whichever_files_exist() {
+        use crate::config::Config;
+        use crate::theme::ThemePreset;
+
+        let tmp = tempfile::tempdir().unwrap();
+        let home = tmp.path().join("home");
+        let xdg = tmp.path().join("xdg");
+        let explicit = tmp.path().join("env").join("mine.toml");
+        let cli = tmp.path().join("cli").join("mine.toml");
+        let env = [
+            ("HUDR_CONFIG", explicit.as_path()),
+            ("XDG_CONFIG_HOME", xdg.as_path()),
+            ("HOME", home.as_path()),
+        ];
+        // Each source, highest first, with the environment that is left for it.
+        let sources = [
+            (cli.clone(), Some(cli.as_path()), &env[..]),
+            (explicit.clone(), None, &env[..]),
+            (xdg.join("hudr").join("config.toml"), None, &env[1..]),
+            (
+                home.join(".config").join("hudr").join("config.toml"),
+                None,
+                &env[2..],
+            ),
+        ];
+
+        for (path, ..) in &sources {
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, "theme = \"classic\"\n").unwrap();
+        }
+
+        for (path, cli_override, env) in &sources {
+            // Every other source's file exists, this one's does not.
+            std::fs::remove_file(path).unwrap();
+            let resolve =
+                || resolve_hudr_config_with(*cli_override, map_env(env), false, panic_fallback);
+            let resolved = resolve();
+            assert_eq!(resolved.as_deref(), Some(path.as_path()));
+            assert_eq!(
+                Config::source_paths(resolved.as_deref()),
+                [path.clone(), path.with_file_name("layout.toml")]
+            );
+            assert_eq!(
+                Config::load_from(resolved.as_deref()).unwrap(),
+                Config::default()
+            );
+
+            // It appears, and the path stays the same.
+            std::fs::write(path, "theme = \"nord\"\n").unwrap();
+            assert_eq!(resolve(), resolved);
+            let cfg = Config::load_from(resolved.as_deref()).unwrap();
+            assert_eq!(cfg.theme, ThemePreset::Nord);
+        }
+    }
+
+    #[test]
     fn relative_xdg_config_home_is_ignored_per_xdg_spec() {
         let tmp = tempfile::tempdir().unwrap();
         let home_str = tmp.path().to_str().unwrap();

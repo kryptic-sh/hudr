@@ -114,7 +114,7 @@ fn log(message: &str) {
 fn load_config(args: &RenderArgs) -> Result<Config, ExitCode> {
     let cfg_path = paths::hudr_config_path(args.config.as_deref());
     match Config::load_from(cfg_path.as_deref()) {
-        Ok((mut cfg, _)) => {
+        Ok(mut cfg) => {
             cfg.apply_overrides(&args.overrides());
             Ok(cfg)
         }
