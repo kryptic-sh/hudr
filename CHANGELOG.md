@@ -8,6 +8,14 @@ and this project adheres to
 
 ## [Unreleased]
 
+### Changed
+
+- **Breaking (library API):** the closure passed to
+  `state::ingest_bytes_reporting_with_compact_window` receives the directory
+  exactly as the payload sent it, no longer trimmed or sanitized. The signature
+  is the same. Use the path for lookups only: a closure that prints it must
+  sanitize it first.
+
 ### Fixed
 
 - The `.deb` packages now declare the glibc that hudr needs, `libc6 (>= 2.28)`.
@@ -19,6 +27,11 @@ and this project adheres to
   nearly double it. It now shows the last response's input plus output.
 - `hudr preview` shows the token counts and the context gauge for Codex. Its
   sample payload used field names that hudr does not read.
+- In a directory whose path holds a character that hudr strips from its output
+  (a control character or a bidirectional override such as U+202E), the bar now
+  shows the Git branch, and under Claude Code it uses the project's
+  `autoCompactWindow` and `autoCompactEnabled` settings. Both were looked up at
+  the stripped path, which does not exist.
 
 ## [0.7.1] - 2026-12-26
 

@@ -209,17 +209,12 @@ unit.
 
 ### Fix before the cuts
 
-8. **The raw path for both lookups** (decision 1). `derive_state` gives
-   `git::resolve` and, as `settings_dir`, the Claude settings lookup the trimmed
-   and stripped text. Give both the unchanged value of the field
-   `first_non_empty` picks, so a blank `current_dir` still falls through to
-   `cwd`. A `fix` commit of its own, with a `Fixed` entry. Test: a repository in
-   a directory whose name holds `U+202E`, which `sanitize_text` strips and every
-   OS allows; it must be seen to fail without the fix. A leading space would
-   prove nothing, as trimming leaves one inside a path, and Windows drops a
-   trailing one. Add to AGENTS.md "This project" that `HudState`'s three
-   directory fields are display text, not paths. The bug was read from the
-   source, not run. Must not break: the sanitised `HudState` fields.
+8. Done. **The raw path for both lookups** (decision 1). In `derive_state` the
+   Git lookup and the Claude settings lookup get the payload's own value of the
+   field that is picked.
+   - `first_non_empty_with_raw` returns that value with its display text, so the
+     choice is written once. `first_non_empty` is the same choice without it.
+   - Slice 9 has to keep both values together when it cuts the directories out.
 
 ### Cuts
 
@@ -377,7 +372,7 @@ entry.
   (deletes `src/claude.rs`) edits `state.rs`, `state/usage.rs`, `lib.rs` and
   `run.rs`. Whichever lands second follows the code.
 - The [Codex sync bug](../backlog/codex-sync-symlink.md) is fixed after slice
-  11, so `atomic_write_file` is cut first. The Git lookup bug is slice 8.
+  11, so `atomic_write_file` is cut first.
 
 ## Left alone
 

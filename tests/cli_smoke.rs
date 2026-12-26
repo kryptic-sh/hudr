@@ -456,6 +456,48 @@ fn codex_preview_and_doctor_subcommands_run_cleanly_in_sandbox() {
     );
 }
 
+/// A Claude Code payload of 12k tokens at 2%, which works out to a 600k window,
+/// with the fields of `dirs`.
+fn claude_payload(mut dirs: serde_json::Value) -> String {
+    dirs["session_id"] = serde_json::json!("s");
+    dirs["context_window"] = serde_json::json!({
+        "context_window_size": 1_000_000,
+        "used_percentage": 2,
+        "current_usage": { "input_tokens": 12_000 }
+    });
+    dirs.to_string()
+}
+
+/// Render `payload` in plain text with hudr's files in `sandbox` and Claude
+/// Code's user settings in `claude_dir`, checking that stderr stays empty.
+fn render_with_claude_settings(
+    sandbox: &std::path::Path,
+    claude_dir: &std::path::Path,
+    payload: &str,
+) -> String {
+    let mut child = hudr_cmd()
+        .args(["--color", "never", "--icons", "ascii", "--width", "200"])
+        .env("HUDR_CONFIG", sandbox.join("hudr.toml"))
+        .env("HUDR_LOG", sandbox.join("hudr.log"))
+        .env("CLAUDE_CONFIG_DIR", claude_dir)
+        .env_remove("CLAUDE_CODE_AUTO_COMPACT_WINDOW")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    child
+        .stdin
+        .as_mut()
+        .unwrap()
+        .write_all(payload.as_bytes())
+        .unwrap();
+    let out = child.wait_with_output().unwrap();
+    assert!(out.status.success());
+    assert_eq!(String::from_utf8_lossy(&out.stderr), "");
+    String::from_utf8(out.stdout).unwrap()
+}
+
 #[test]
 fn a_claude_render_pins_the_context_window_claude_code_is_configured_with() {
     let sandbox = tempfile::tempdir().unwrap();
@@ -463,38 +505,10 @@ fn a_claude_render_pins_the_context_window_claude_code_is_configured_with() {
     std::fs::create_dir_all(&claude_dir).unwrap();
     let project = sandbox.path().join("project");
     std::fs::create_dir_all(project.join(".claude")).unwrap();
-    // 12k tokens at 2% works out to a 600k window; 500k is configured.
-    let payload = serde_json::json!({
-        "session_id": "s",
-        "workspace": { "project_dir": project },
-        "context_window": {
-            "context_window_size": 1_000_000,
-            "used_percentage": 2,
-            "current_usage": { "input_tokens": 12_000 }
-        }
-    })
-    .to_string();
-    let render = || {
-        let mut child = hudr_cmd()
-            .args(["--color", "never", "--icons", "ascii", "--width", "200"])
-            .env("HUDR_CONFIG", sandbox.path().join("hudr.toml"))
-            .env("HUDR_LOG", sandbox.path().join("hudr.log"))
-            .env("CLAUDE_CONFIG_DIR", &claude_dir)
-            .env_remove("CLAUDE_CODE_AUTO_COMPACT_WINDOW")
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .spawn()
-            .unwrap();
-        child
-            .stdin
-            .as_mut()
-            .unwrap()
-            .write_all(payload.as_bytes())
-            .unwrap();
-        let out = child.wait_with_output().unwrap();
-        assert!(out.status.success());
-        String::from_utf8(out.stdout).unwrap()
-    };
+    let payload = claude_payload(serde_json::json!({
+        "workspace": { "project_dir": project }
+    }));
+    let render = || render_with_claude_settings(sandbox.path(), &claude_dir, &payload);
 
     let derived = render();
     assert!(derived.contains("12k/600k"), "{derived:?}");
@@ -515,4 +529,64 @@ fn a_claude_render_pins_the_context_window_claude_code_is_configured_with() {
     .unwrap();
     let project_pinned = render();
     assert!(project_pinned.contains("12k/750k"), "{project_pinned:?}");
+}
+
+#[test]
+fn claude_settings_are_found_in_a_project_whose_path_holds_a_stripped_character() {
+    let sandbox = tempfile::tempdir().unwrap();
+    let project = sandbox.path().join("pro\u{202e}ject");
+    std::fs::create_dir_all(project.join(".claude")).unwrap();
+    std::fs::write(
+        project.join(".claude").join("settings.json"),
+        r#"{"autoCompactWindow": 500000}"#,
+    )
+    .unwrap();
+
+    // The project directory, and the current one that stands in for it.
+    for dirs in [
+        serde_json::json!({ "workspace": { "project_dir": project } }),
+        serde_json::json!({ "cwd": project }),
+        serde_json::json!({ "cwd": project, "workspace": { "project_dir": " " } }),
+    ] {
+        let rendered = render_with_claude_settings(
+            sandbox.path(),
+            &sandbox.path().join("claude"),
+            &claude_payload(dirs),
+        );
+        assert!(rendered.contains("dir:project"), "{rendered:?}");
+        assert!(rendered.contains("12k/500k"), "{rendered:?}");
+    }
+}
+
+#[test]
+fn control_characters_in_the_directories_never_reach_the_output() {
+    let sandbox = tempfile::tempdir().unwrap();
+    // Draws all three directories: `project_dir` and the rest of
+    // `current_dir`, then `git_worktree` beside the payload's branch.
+    std::fs::write(
+        sandbox.path().join("hudr.toml"),
+        "[segments.dir]\nstyle = \"project_rel\"\n[segments.git]\nshow_worktree = true\n",
+    )
+    .unwrap();
+    // A NUL is refused by every file system call.
+    let project = format!("{}/a\0b\x1b[31mc\u{9b}d\u{202e}e", sandbox.path().display());
+    let rendered = render_with_claude_settings(
+        sandbox.path(),
+        &sandbox.path().join("claude"),
+        &claude_payload(serde_json::json!({
+            "branch": "main",
+            "workspace": {
+                "current_dir": format!("{project}/s\x1bub\n"),
+                "project_dir": project,
+                "git_worktree": "w\0o\x1brk\u{202e}tree"
+            }
+        })),
+    );
+    let line = rendered.strip_suffix('\n').unwrap();
+    assert!(line.contains("dir:ab[31mcde/sub"), "{line:?}");
+    assert!(line.contains("main (worktree)"), "{line:?}");
+    assert!(
+        !line.contains(|c: char| c.is_control() || c == '\u{202e}'),
+        "{line:?}"
+    );
 }

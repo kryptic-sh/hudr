@@ -114,6 +114,8 @@ pub struct QuotaStatus {
 #[derive(Debug, Default, Clone, PartialEq)]
 pub struct HudState {
     pub harness: HarnessKind,
+    /// Display text, like the two fields below: trimmed and sanitized, so not
+    /// a path to look anything up with.
     pub cwd: Option<String>,
     pub project_dir: Option<String>,
     pub git_worktree: Option<String>,
@@ -199,6 +201,9 @@ pub fn ingest_bytes_reporting(
 /// called for a Claude Code payload. The window is used when the payload's
 /// percentage agrees with it within rounding and it fits the model's window;
 /// otherwise the window is worked out from the payload as usual.
+///
+/// `compact_window` is given the project directory, or the current one without
+/// it, exactly as the payload sent it: a path to look up, not text to print.
 pub fn ingest_bytes_reporting_with_compact_window(
     bytes: &[u8],
     options: &IngestOptions,
@@ -239,30 +244,28 @@ fn derive_state(
         .harness_override
         .unwrap_or_else(|| detect_harness(raw));
 
-    let cwd = first_non_empty([
+    let sent_project_dir = raw
+        .workspace
+        .as_ref()
+        .and_then(|w| w.project_dir.as_deref());
+    // The lookups below take the raw values: sanitizing can change a path.
+    let (raw_cwd, cwd) = first_non_empty_with_raw([
         raw.workspace
             .as_ref()
             .and_then(|w| w.current_dir.as_deref()),
         raw.cwd.as_deref(),
         raw.dir.as_deref(),
-        raw.workspace
-            .as_ref()
-            .and_then(|w| w.project_dir.as_deref()),
-    ]);
-    let project_dir = clean_opt(
-        raw.workspace
-            .as_ref()
-            .and_then(|w| w.project_dir.as_deref()),
-    );
+        sent_project_dir,
+    ])
+    .unzip();
+    let (raw_project_dir, project_dir) = first_non_empty_with_raw([sent_project_dir]).unzip();
     let git_worktree = clean_opt(
         raw.workspace
             .as_ref()
             .and_then(|w| w.git_worktree.as_deref()),
     );
 
-    let mut branch = cwd
-        .as_deref()
-        .and_then(|dir| git::resolve(Path::new(dir), options.git));
+    let mut branch = raw_cwd.and_then(|dir| git::resolve(Path::new(dir), options.git));
     if branch.is_none()
         && let Some(explicit) = clean_opt(raw.branch.as_deref())
     {
@@ -280,7 +283,7 @@ fn derive_state(
     // Claude Code reads project settings from the directory it was started
     // in, which it reports as the project directory; without one, the
     // session's current directory is the best guess.
-    let settings_dir = project_dir.as_deref().or(cwd.as_deref()).map(Path::new);
+    let settings_dir = raw_project_dir.or(raw_cwd).map(Path::new);
     let usage = extract_usage(raw, harness, || compact_window(settings_dir));
     // A compaction reserve is counted from the model's window.
     let compaction = extract_compaction(raw, usage.full_window);
@@ -468,7 +471,18 @@ fn clean_opt(raw: Option<&str>) -> Option<String> {
 }
 
 fn first_non_empty<const N: usize>(candidates: [Option<&str>; N]) -> Option<String> {
-    candidates.into_iter().find_map(clean_opt)
+    first_non_empty_with_raw(candidates).map(|(_, clean)| clean)
+}
+
+/// The first candidate that is not blank once cleaned: as sent, and cleaned
+/// for display.
+fn first_non_empty_with_raw<const N: usize>(
+    candidates: [Option<&str>; N],
+) -> Option<(&str, String)> {
+    candidates
+        .into_iter()
+        .flatten()
+        .find_map(|raw| clean_opt(Some(raw)).map(|clean| (raw, clean)))
 }
 
 /// The current Unix time in seconds, or `None` for a clock before the epoch.
@@ -987,6 +1001,66 @@ mod tests {
             HudState::from_input(&HudInput::default(), &IngestOptions::default()),
             ingest_bytes(b"{}", &IngestOptions::default()).unwrap()
         );
+    }
+
+    /// A repository on `main`, in a directory of `parent` whose name holds a
+    /// character that [`sanitize_text`] strips.
+    fn repository_with_a_stripped_character(parent: &Path) -> PathBuf {
+        let repo = parent.join("re\u{202e}po");
+        let gitdir = repo.join(".git");
+        std::fs::create_dir_all(&gitdir).unwrap();
+        std::fs::write(gitdir.join("HEAD"), "ref: refs/heads/main\n").unwrap();
+        repo
+    }
+
+    #[test]
+    fn a_repository_whose_path_holds_a_stripped_character_shows_its_branch() {
+        let tmp = tempfile::tempdir().unwrap();
+        let repo = repository_with_a_stripped_character(tmp.path());
+        let json = serde_json::json!({ "workspace": { "current_dir": repo } }).to_string();
+
+        let state = ingest_bytes(json.as_bytes(), &IngestOptions::default()).unwrap();
+        let head = state.branch.map(|info| info.head);
+        assert_eq!(head, Some(GitHead::Branch("main".to_string())));
+    }
+
+    #[test]
+    fn a_blank_current_dir_falls_through_to_cwd() {
+        let tmp = tempfile::tempdir().unwrap();
+        let repo = repository_with_a_stripped_character(tmp.path());
+        // Blank as sent, and blank once sanitized.
+        for blank in ["", "  ", "\u{202e}"] {
+            let json = serde_json::json!({
+                "cwd": repo,
+                "workspace": { "current_dir": blank }
+            })
+            .to_string();
+
+            let state = ingest_bytes(json.as_bytes(), &IngestOptions::default()).unwrap();
+            assert_eq!(dir_name(state.cwd.as_deref()), Some("repo"), "{blank:?}");
+            let head = state.branch.map(|info| info.head);
+            assert_eq!(head, Some(GitHead::Branch("main".to_string())), "{blank:?}");
+        }
+    }
+
+    fn dir_name(path: Option<&str>) -> Option<&str> {
+        Path::new(path?).file_name()?.to_str()
+    }
+
+    #[test]
+    fn the_directory_fields_are_trimmed_and_sanitized() {
+        let json = br#"{
+            "workspace": {
+                "current_dir": " /nonexistent/\u202ecwd\u0000 ",
+                "project_dir": " /nonexistent/\u001bproject ",
+                "git_worktree": " /nonexistent/\u009bworktree "
+            }
+        }"#;
+
+        let state = ingest_bytes(json, &IngestOptions::default()).unwrap();
+        assert_eq!(state.cwd.as_deref(), Some("/nonexistent/cwd"));
+        assert_eq!(state.project_dir.as_deref(), Some("/nonexistent/project"));
+        assert_eq!(state.git_worktree.as_deref(), Some("/nonexistent/worktree"));
     }
 
     #[test]

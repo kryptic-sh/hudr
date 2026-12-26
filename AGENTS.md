@@ -362,6 +362,9 @@ cargo machete && cargo deny --all-features check && cargo audit
   it with a reason. No `unsafe`.
 - A render with piped stdin writes nothing to stderr and exits successfully. A
   payload field of the wrong type is dropped, not fatal.
+- `HudState`'s `cwd`, `project_dir` and `git_worktree` are display text, trimmed
+  and sanitised, not paths to look anything up with: a lookup takes the
+  payload's own value.
 - Names fixed from outside: `HudInput` and the nested `Raw*` types in
   `src/state/wire.rs`, the settings keys in `src/claude.rs`, the `status_line`
   item names in `src/codex/status_line.rs`. `tests/fixtures/` holds captured
