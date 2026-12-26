@@ -408,6 +408,8 @@ fn an_old_key_without_its_unit_costs_a_render_only_that_key_and_is_logged() {
         assert_eq!(logged.lines().count(), 1, "got {logged:?}");
         let named = format!("hudr.toml: {table}.{old}: unknown field `{old}`");
         assert!(logged.contains(&named), "no {named:?} in {logged:?}");
+        let new = format!("`{old}_cols`");
+        assert!(logged.contains(&new), "no {new} in {logged:?}");
     }
 }
 
@@ -434,6 +436,13 @@ fn doctor_fails_on_an_old_key_without_its_unit_and_names_it() {
         assert!(report.contains("config: ERROR: "), "{table}: {report}");
         let named = format!("unknown field `{old}`");
         assert!(report.contains(&named), "{table}: {report}");
+        // With the line of the key, not of its table, and the new name.
+        assert!(
+            report.contains("at line 2, column 1\n"),
+            "{table}: {report}"
+        );
+        let new = format!("`{old}_cols`");
+        assert!(report.contains(&new), "no {new}: {report}");
     }
 }
 

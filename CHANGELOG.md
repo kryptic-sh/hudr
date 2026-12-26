@@ -54,8 +54,9 @@ and this project adheres to
   `layout.toml`, a render uses the default for that one setting and keeps the
   rest of your config. Nothing in the bar tells you: the log names the old keys
   (the first 20 dropped keys in a file), and `hudr doctor` fails and names one
-  at a time. `preview` and `codex` refuse the config. `padding` in Claude's own
-  `statusLine` setting keeps its name.
+  at a time, both with the new name among the valid keys. `preview` and `codex`
+  refuse the config. `padding` in Claude's own `statusLine` setting keeps its
+  name.
   - In `[layout]`, or at the top level of `layout.toml`, `padding` is now
     `padding_cols` and `fallback_width` is now `fallback_width_cols`.
   - `max_width` in a segment's table, such as `[segments.dir]`, is now
@@ -156,6 +157,12 @@ and this project adheres to
 
 ### Fixed
 
+- The error for an unknown key in `[segments.dir]`, `git`, `model`, `effort`,
+  `subagents` or `quota` now lists the valid keys, in `hudr doctor` and the
+  other commands that report it, and in the log, which cuts a long list. The
+  error also points at the key, where it pointed at the table's header, and at
+  the value where one of the keys that segments share has a wrong one, such as
+  `max_width_cols = -1`. The other tables did all this already.
 - The `.deb` packages now declare the glibc that hudr needs, `libc6 (>= 2.28)`.
   The amd64 package asked for 2.34, so apt refused to install it on Debian 10
   and 11 and Ubuntu 20.04, whose glibc is new enough, and the arm64 package

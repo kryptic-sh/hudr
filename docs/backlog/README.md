@@ -16,6 +16,5 @@ deletes its file and its line.
 - [Payload and sync paths without a test](ingest-test-gaps.md)
 - [Paths with unusual characters are shown or followed wrongly](path-text-edge-cases.md)
 - [A relative payload path finds the branch of hudr's own directory](relative-payload-paths.md)
-- [An unknown key in six segment tables gets a poor message](segment-key-messages.md)
 - [Capture Claude Code's `five_hour` rate-limit window](uncaptured-payloads.md)
 - [`hudr codex sync` likely fails on a read-only config on Windows](windows-read-only-codex-config.md)

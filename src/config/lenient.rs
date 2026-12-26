@@ -813,6 +813,24 @@ mod tests {
     }
 
     #[test]
+    fn an_old_max_width_is_logged_with_its_new_name_in_every_segment() {
+        let segments = Value::try_from(Config::default().segments).unwrap();
+        for name in segments.as_table().unwrap().keys() {
+            // It has no width to limit.
+            if name == "context" {
+                continue;
+            }
+            let (_, problems) = load(&format!("[segments.{name}]\nmax_width = 12\n"));
+            let start = format!(
+                "ignored config keys in config.toml: segments.{name}.max_width: unknown field \
+                 `max_width`, expected one of "
+            );
+            assert!(problems[0].starts_with(&start), "{problems:?}");
+            assert!(problems[0].contains("`max_width_cols`"), "{problems:?}");
+        }
+    }
+
+    #[test]
     fn a_config_with_every_key_wrong_is_still_sorted_key_by_key() {
         fn spoil(value: &mut Value) {
             match value {

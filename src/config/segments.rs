@@ -1,8 +1,16 @@
 //! The `[segments]` tables: each segment's settings and defaults, and the patch
 //! forms they are parsed from and serialized to.
 
+use std::fmt;
+
+use serde::de::value::MapAccessDeserializer;
+use serde::de::{
+    MapAccess,
+    Visitor,
+};
 use serde::{
     Deserialize,
+    Deserializer,
     Serialize,
 };
 
@@ -133,58 +141,96 @@ impl CommonSegmentPatch {
     }
 }
 
-#[derive(Debug, Default, Deserialize, Serialize)]
-#[serde(default, deny_unknown_fields)]
-struct DirSegmentPatch {
-    #[serde(flatten)]
-    common: CommonSegmentPatch,
-    style: Option<DirStyle>,
+/// Defines the patch of a segment from the keys it has beside the shared ones.
+/// Every key is optional.
+///
+/// It is parsed from a flat struct with every key. A `#[serde(flatten)]` there
+/// would buffer every key that is not the segment's own, so an unknown key or a
+/// wrong shared value would lose its line, and an unknown key the list of valid
+/// ones. A key added to [`CommonSegmentPatch`] does not compile until it is here
+/// too.
+macro_rules! segment_patch {
+    ($name:ident { $($key:ident: $value:ty),* $(,)? }) => {
+        #[derive(Debug, Serialize)]
+        struct $name {
+            #[serde(flatten)]
+            common: CommonSegmentPatch,
+            $($key: Option<$value>,)*
+        }
+
+        impl<'de> Deserialize<'de> for $name {
+            fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+                // The shared keys come first, as the log cuts a long list.
+                #[derive(Deserialize)]
+                #[serde(deny_unknown_fields)]
+                struct Flat {
+                    enabled: Option<bool>,
+                    priority: Option<u8>,
+                    icon: Option<String>,
+                    fg: Option<ColorSpec>,
+                    bg: Option<ColorSpec>,
+                    bold: Option<bool>,
+                    max_width_cols: Option<usize>,
+                    $($key: Option<$value>,)*
+                }
+
+                // Takes a table only: a derived struct also reads a list, by
+                // position.
+                struct TableVisitor;
+
+                impl<'de> Visitor<'de> for TableVisitor {
+                    type Value = Flat;
+
+                    fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+                        f.write_str(concat!("struct ", stringify!($name)))
+                    }
+
+                    fn visit_map<A: MapAccess<'de>>(self, map: A) -> Result<Flat, A::Error> {
+                        Flat::deserialize(MapAccessDeserializer::new(map))
+                    }
+                }
+
+                let flat = deserializer.deserialize_map(TableVisitor)?;
+                Ok(Self {
+                    common: CommonSegmentPatch {
+                        enabled: flat.enabled,
+                        priority: flat.priority,
+                        icon: flat.icon,
+                        fg: flat.fg,
+                        bg: flat.bg,
+                        bold: flat.bold,
+                        max_width_cols: flat.max_width_cols,
+                    },
+                    $($key: flat.$key,)*
+                })
+            }
+        }
+    };
 }
 
-#[derive(Debug, Default, Deserialize, Serialize)]
-#[serde(default, deny_unknown_fields)]
-struct GitSegmentPatch {
-    #[serde(flatten)]
-    common: CommonSegmentPatch,
-    detached: Option<DetachedMode>,
-    show_worktree: Option<bool>,
-    show_state: Option<bool>,
-}
+segment_patch!(DirSegmentPatch { style: DirStyle });
 
-#[derive(Debug, Default, Deserialize, Serialize)]
-#[serde(default, deny_unknown_fields)]
-struct ModelSegmentPatch {
-    #[serde(flatten)]
-    common: CommonSegmentPatch,
-    show_provider: Option<bool>,
-    strip_effort_suffix: Option<bool>,
-}
+segment_patch!(GitSegmentPatch {
+    detached: DetachedMode,
+    show_worktree: bool,
+    show_state: bool,
+});
 
-#[derive(Debug, Default, Deserialize, Serialize)]
-#[serde(default, deny_unknown_fields)]
-struct EffortSegmentPatch {
-    #[serde(flatten)]
-    common: CommonSegmentPatch,
-}
+segment_patch!(ModelSegmentPatch {
+    show_provider: bool,
+    strip_effort_suffix: bool,
+});
 
-#[derive(Debug, Default, Deserialize, Serialize)]
-#[serde(default, deny_unknown_fields)]
-struct SubagentsSegmentPatch {
-    #[serde(flatten)]
-    common: CommonSegmentPatch,
-    active_only: Option<bool>,
-}
+segment_patch!(EffortSegmentPatch {});
 
-#[derive(Debug, Default, Deserialize, Serialize)]
-#[serde(default, deny_unknown_fields)]
-struct QuotaSegmentPatch {
-    #[serde(flatten)]
-    common: CommonSegmentPatch,
-    show_below_percent: Option<f64>,
-    warn_remaining_percent: Option<f64>,
-    critical_remaining_percent: Option<f64>,
-    gauge: Option<QuotaGauge>,
-}
+segment_patch!(SubagentsSegmentPatch { active_only: bool });
+
+segment_patch!(QuotaSegmentPatch {
+    show_below_percent: f64,
+    warn_remaining_percent: f64,
+    critical_remaining_percent: f64,
+    gauge: QuotaGauge,
+});
 
 #[derive(Debug, Default, Deserialize, Serialize)]
 #[serde(default, deny_unknown_fields)]
@@ -604,6 +650,7 @@ impl Default for QuotaSegmentConfig {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::config::overrides::tests::non_default_config;
     use crate::config::tests::override_table;
     use crate::config::{
         Config,
@@ -707,5 +754,83 @@ fg = 244
         let mut cfg = Config::default();
         let err = cfg.apply_value(&override_table(toml)).unwrap_err();
         assert!(err.to_string().contains(MESSAGE), "{err}");
+    }
+
+    /// The table of each segment, with every key it has.
+    fn segment_tables() -> Vec<(String, toml::Table)> {
+        let written = toml::Value::try_from(non_default_config().segments).unwrap();
+        let toml::Value::Table(segments) = written else {
+            panic!("{written:?}");
+        };
+        assert!(segments.contains_key("dir") && segments.contains_key("context"));
+        segments
+            .into_iter()
+            .map(|(name, keys)| (name, keys.try_into().unwrap()))
+            .collect()
+    }
+
+    #[test]
+    fn an_unknown_key_in_any_segment_is_placed_and_the_valid_ones_are_listed() {
+        for (name, table) in segment_tables() {
+            let toml = format!("[segments.{name}]\npriority = 3\n\n  bogus = 1\n");
+            let placed = Config::parse_str(&toml, None).unwrap_err().to_string();
+            assert!(placed.contains("at line 4, column 3\n"), "{name}: {placed}");
+
+            let merged = Config::default()
+                .apply_value(&override_table(&toml))
+                .unwrap_err()
+                .to_string();
+            for message in [placed, merged] {
+                let (_, listed) = message
+                    .split_once("unknown field `bogus`, expected one of ")
+                    .unwrap_or_else(|| panic!("{name}: {message}"));
+                let mut listed: Vec<&str> = listed
+                    .lines()
+                    .next()
+                    .unwrap()
+                    .split(", ")
+                    .map(|key| key.trim_matches('`'))
+                    .collect();
+                listed.sort_unstable();
+                let mut keys: Vec<&str> = table.keys().map(String::as_str).collect();
+                keys.sort_unstable();
+                assert_eq!(listed, keys, "{name}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_wrong_value_for_any_key_of_any_segment_is_placed() {
+        for (name, table) in segment_tables() {
+            for key in table.keys() {
+                // No key takes a date.
+                let start = format!("  {key} = ");
+                let toml = format!("[segments.{name}]\n\n{start}2026-12-27\n");
+                let err = Config::parse_str(&toml, None).unwrap_err().to_string();
+                let place = format!("at line 3, column {}\n", start.len() + 1);
+                assert!(err.contains(&place), "no {place:?} in {name}: {err}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_list_in_place_of_a_segment_table_is_refused_as_a_list() {
+        for (name, patch) in [
+            ("dir", "DirSegmentPatch"),
+            ("git", "GitSegmentPatch"),
+            ("model", "ModelSegmentPatch"),
+            ("effort", "EffortSegmentPatch"),
+            ("subagents", "SubagentsSegmentPatch"),
+            ("quota", "QuotaSegmentPatch"),
+        ] {
+            let message = format!("invalid type: sequence, expected struct {patch}");
+            for toml in [
+                format!("[[segments.{name}]]\nbold = true\n"),
+                format!("[segments]\n{name} = []\n"),
+            ] {
+                let err = Config::parse_str(&toml, None).unwrap_err().to_string();
+                assert!(err.contains(&message), "{toml}: {err}");
+            }
+        }
     }
 }
