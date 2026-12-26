@@ -99,6 +99,9 @@ and this project adheres to
   which has the same variants and now implements `Deserialize` and `Serialize`.
   Import that one, and drop the `.into()` where you converted. The config key
   keeps its values.
+- **Breaking (library API):** `state::RawCodexUsageBucket` has a new field,
+  `total_tokens`. Add it where you build the struct from a literal: `None` keeps
+  input plus output as the context in use.
 - Library: `RenderError`, `config::ConfigError` and `codex::CodexError` return
   the error they hold from `source()`. Their own text still includes that
   error's text, so code that prints the whole chain now shows it more than once.
@@ -120,7 +123,14 @@ and this project adheres to
   declared no dependency at all.
 - If you pipe Codex's token usage into hudr yourself (Codex has no way to send
   it), the context gauge no longer counts cached tokens twice, which could
-  nearly double it. It now shows the last response's input plus output.
+  nearly double it. It now shows the `total_tokens` of `last_token_usage`, as
+  Codex's own gauge does, or input plus output where that is missing or zero.
+- The context gauge for piped Codex usage no longer disappears after a
+  compaction, or drops to 0 with `segments.context.show_when_empty` on, until
+  the next response. It shows Codex's estimate of the compacted context. When a
+  request does not fit the window, the gauge is still hidden (or 0) in a long
+  session, and in a short one now shows Codex's figure, which is too low, until
+  the next response or compaction.
 - `hudr preview` shows the token counts and the context gauge for Codex. Its
   sample payload used field names that hudr does not read.
 - In a directory whose path holds a character that hudr strips from its output

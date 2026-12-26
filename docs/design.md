@@ -17,11 +17,21 @@ they are, and what was declined.
   `TokenUsageInfo` (`codex-rs/protocol/src/protocol.rs`), checked at 0.154.0
   against the source and the `token_count` events of local rollout files.
   `input_tokens` includes the cached ones and `output_tokens` the reasoning
-  ones, so the context in use is their sum in `last_token_usage`. Codex zeroes
-  both after a compaction and when it marks the window full, leaving only
-  `total_tokens` (which is not the context in use when the window is full); hudr
-  reads that as unknown until the next response.
-  [Reading `total_tokens`](plan/refactor.md#for-embedders) is planned.
+  ones. The context in use is `last_token_usage.total_tokens`, which Codex's own
+  gauge reads too: after a response it is the sum of the two, and after a
+  compaction, a rollback or a new context window it is Codex's estimate, with
+  every other count zero (`recompute_token_usage`). hudr takes the sum where the
+  total is absent or zero, and reads zero in all of them as unknown.
+- Codex's full window reads as unknown in a long session, whose total is past
+  the window after a few responses, and too low in a short one, until the next
+  response or compaction. Only a session that had used nothing before reads
+  100%. When a request does not fit, `fill_to_context_window` sets the last
+  total to the window less the session's previous total, at least 0, and every
+  other count to zero, the session's included, so `tokens_in` and `tokens_out`
+  restart from 0 as Codex's own counts do. hudr does not turn that into 100%:
+  the same marks, with a total that is right, are left by a remote compaction, a
+  rollback or a new context window after it (source read at `2cbbf0c9b5`,
+  2026-09-08).
 - `hrdr`: the fields were checked against `kryptic-sh/hrdr`
   (`crates/hrdr-app/src/status.rs`). The JSON hudr receives is now
   `StatusLinePayload` in `crates/hrdr-app/src/statusline.rs`. No capture is

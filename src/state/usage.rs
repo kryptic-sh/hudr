@@ -5,6 +5,7 @@ use super::{
     CompactionThreshold,
     HarnessKind,
     HudInput,
+    RawCodexUsageBucket,
     RawContextWindow,
 };
 use crate::format::clamp_percent;
@@ -55,22 +56,14 @@ pub(super) fn extract_usage(
     let explicit_pct = reported_pct.map(clamp_percent);
 
     let current_usage_sum = cw.and_then(RawContextWindow::current_usage_sum);
-    // Codex's `input_tokens` already includes the cached ones. After a
-    // compaction it zeroes both counts until the next response, which means
-    // unknown, not an empty context.
-    let last_codex_sum = tu
+    let last_codex_tokens = tu
         .and_then(|t| t.last_token_usage.as_ref())
-        .map(|u| {
-            u.input_tokens
-                .unwrap_or(0)
-                .saturating_add(u.output_tokens.unwrap_or(0))
-        })
-        .filter(|&sum| sum > 0);
+        .and_then(RawCodexUsageBucket::context_tokens);
 
     let token_count = current_usage_sum
         .or(raw.ctx_used)
         .or(raw.used_tokens)
-        .or(last_codex_sum);
+        .or(last_codex_tokens);
     // Only Claude Code documents its percentage as input tokens over the
     // auto-compact window. Antigravity's is its cumulative
     // `total_input_tokens` over the model's window (captured from 1.5.25),
@@ -192,6 +185,8 @@ pub(super) fn extract_compaction(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::config::Config;
+    use crate::render::render_with;
     use crate::state::{
         HudState,
         IngestOptions,
@@ -199,7 +194,9 @@ mod tests {
         RawCurrentUsage,
         ingest_bytes,
         ingest_bytes_at,
+        ingest_bytes_reporting,
     };
+    use crate::theme::ResolvedColorMode;
 
     #[test]
     fn context_gauge_window_follows_the_window_the_percentage_is_measured_against() {
@@ -355,7 +352,7 @@ mod tests {
     }
 
     #[test]
-    fn codex_context_is_unknown_right_after_a_compaction() {
+    fn codex_context_is_its_own_estimate_right_after_a_compaction() {
         let json = br#"{
             "product": "codex",
             "token_usage": {
@@ -365,7 +362,7 @@ mod tests {
                 },
                 "last_token_usage": {
                     "input_tokens": 0, "cached_input_tokens": 0, "cache_write_input_tokens": 0,
-                    "output_tokens": 0, "reasoning_output_tokens": 0, "total_tokens": 21000
+                    "output_tokens": 0, "reasoning_output_tokens": 0, "total_tokens": 64500
                 },
                 "model_context_window": 258000
             }
@@ -373,9 +370,80 @@ mod tests {
 
         let state = ingest_bytes(json, &IngestOptions::default()).unwrap();
         assert_eq!(state.tokens_in, Some(950_000));
-        assert_eq!(state.ctx_used_tokens, None);
-        assert_eq!(state.used_pct, None);
+        assert_eq!(state.tokens_out, Some(8200));
+        assert_eq!(state.ctx_used_tokens, Some(64_500));
+        assert_eq!(state.used_pct, Some(25.0));
         assert_eq!(state.ctx_window_tokens, Some(258_000));
+
+        for show_when_empty in [false, true] {
+            let mut config = Config::default();
+            config.segments.context.show_when_empty = show_when_empty;
+            let line = render_with(&state, &config, ResolvedColorMode::None, None);
+            assert!(
+                line.contains(" 64.5k/258k (25%) "),
+                "show_when_empty = {show_when_empty}: {line}"
+            );
+        }
+    }
+
+    #[test]
+    fn codex_context_falls_back_to_input_plus_output_without_a_usable_total() {
+        let ingest = |last: &str| {
+            let json = format!(
+                r#"{{"product": "codex", "token_usage": {{
+                    "total_token_usage": {{ "input_tokens": 95000, "output_tokens": 8200,
+                        "total_tokens": 103200 }},
+                    "last_token_usage": {{ {last} }},
+                    "model_context_window": 168000
+                }}}}"#
+            );
+            let (state, dropped) =
+                ingest_bytes_reporting(json.as_bytes(), &IngestOptions::default()).unwrap();
+            // Nothing in the last bucket touches the session's counts.
+            assert_eq!(state.tokens_in, Some(95_000), "{last}");
+            assert_eq!(state.tokens_out, Some(8200), "{last}");
+            assert_eq!(state.ctx_window_tokens, Some(168_000), "{last}");
+            (state.ctx_used_tokens, state.used_pct, dropped)
+        };
+        let parts = r#""input_tokens": 41000, "cached_input_tokens": 38000, "output_tokens": 1000"#;
+        let with_total = |total: &str| ingest(&format!(r#"{parts}, "total_tokens": {total}"#));
+        let only_total = |total: &str| ingest(&format!(r#""total_tokens": {total}"#));
+        let sum = (Some(42_000), Some(25.0));
+
+        assert_eq!(ingest(parts), (sum.0, sum.1, vec![]));
+        for total in ["42000", "null", "0"] {
+            assert_eq!(with_total(total), (sum.0, sum.1, vec![]), "{total}");
+        }
+        // Not a `u64`: dropped alone, and its siblings still count.
+        let path = || vec!["token_usage.last_token_usage.total_tokens".to_string()];
+        for total in [
+            r#""42000""#,
+            "true",
+            "[]",
+            "{}",
+            "-1",
+            "1.5",
+            "1e30",
+            "18446744073709551616",
+        ] {
+            assert_eq!(with_total(total), (sum.0, sum.1, path()), "{total}");
+            assert_eq!(only_total(total), (None, None, path()), "{total}");
+        }
+        for total in ["null", "0"] {
+            assert_eq!(only_total(total), (None, None, vec![]), "{total}");
+        }
+
+        // Codex's own gauge shows the total whatever its parts are.
+        assert_eq!(with_total("21000"), (Some(21_000), Some(12.5), vec![]));
+        let max = u64::MAX;
+        assert_eq!(
+            with_total(&max.to_string()),
+            (Some(max), Some(100.0), vec![])
+        );
+        assert_eq!(
+            ingest(&format!(r#""input_tokens": {max}, "output_tokens": {max}"#)),
+            (Some(max), Some(100.0), vec![])
+        );
     }
 
     #[test]

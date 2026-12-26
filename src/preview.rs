@@ -106,8 +106,8 @@ const PREVIEW_CASES: &[PreviewCase] = &[
             "model": "gpt-5.4",
             "model_reasoning_effort": "xhigh",
             "token_usage": {
-                "total_token_usage": { "input_tokens": 95000, "cached_input_tokens": 71000, "output_tokens": 8200 },
-                "last_token_usage": { "input_tokens": 41000, "cached_input_tokens": 38000, "output_tokens": 1000 },
+                "total_token_usage": { "input_tokens": 95000, "cached_input_tokens": 71000, "output_tokens": 8200, "total_tokens": 103200 },
+                "last_token_usage": { "input_tokens": 41000, "cached_input_tokens": 38000, "output_tokens": 1000, "total_tokens": 42000 },
                 "model_context_window": 258000
             },
             "terminal_width": 140

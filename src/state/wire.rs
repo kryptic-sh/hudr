@@ -264,8 +264,9 @@ pub struct RawCurrentUsage {
 pub struct RawCodexTokenUsage {
     /// Of the whole session.
     pub total_token_usage: Option<RawCodexUsageBucket>,
-    /// Of the last response, which is the context in use. Zero input and output
-    /// tokens read as unknown.
+    /// Of the last response, which is the context in use: `total_tokens`, or
+    /// input plus output where that is absent or zero. Zero in all of them reads
+    /// as unknown.
     pub last_token_usage: Option<RawCodexUsageBucket>,
     pub model_context_window: Option<u64>,
 }
@@ -278,6 +279,25 @@ pub struct RawCodexUsageBucket {
     pub input_tokens: Option<u64>,
     pub cached_input_tokens: Option<u64>,
     pub output_tokens: Option<u64>,
+    /// Input plus output after a response. After a compaction Codex sets only
+    /// this in the last bucket, to its estimate of the new context. Not read
+    /// from the session's total.
+    pub total_tokens: Option<u64>,
+}
+
+impl RawCodexUsageBucket {
+    /// The context in use, where this is the last response's bucket.
+    ///
+    /// Codex's `input_tokens` already includes the cached ones.
+    pub(super) fn context_tokens(&self) -> Option<u64> {
+        self.total_tokens.filter(|&total| total > 0).or_else(|| {
+            let sum = self
+                .input_tokens
+                .unwrap_or(0)
+                .saturating_add(self.output_tokens.unwrap_or(0));
+            (sum > 0).then_some(sum)
+        })
+    }
 }
 
 /// The auto-compaction threshold a harness publishes in `compaction`.
@@ -451,11 +471,13 @@ mod tests {
                     input_tokens: Some(1),
                     cached_input_tokens: Some(2),
                     output_tokens: Some(3),
+                    total_tokens: Some(23),
                 }),
                 last_token_usage: Some(RawCodexUsageBucket {
                     input_tokens: Some(4),
                     cached_input_tokens: Some(5),
                     output_tokens: Some(6),
+                    total_tokens: Some(24),
                 }),
                 model_context_window: Some(200_000),
             }),

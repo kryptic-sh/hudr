@@ -214,24 +214,9 @@ entry.
 31. **Host limits.** A render option for ASCII icons at most and for no colour,
     applied after the config and never turning icons back on: `icons = "none"`
     stays. After slice 28.
-32. **Codex's own context figure.** `total_tokens` on `RawCodexUsageBucket`,
-    read from `last_token_usage`, falling back to input plus output. `Breaking`:
-    the struct can be built with a literal. Over 80,524 local `token_count`
-    events the sum equals `total_tokens` in all but 668, all of them zero sums
-    beside a compaction. There `recompute_token_usage` sets only `total_tokens`,
-    so until the next response hudr hides the gauge, or draws it as 0 with
-    `show_when_empty` on. Reading the field fixes both. After slice 2. Test:
-    that shape shows `total_tokens`. Add the field to the preview sample.
-
-    A full window needs its own case, or the gauge reads low or 0:
-    `fill_to_context_window` sets the last `total_tokens` to the window less the
-    session's previous total, at least 0. Recognise it by zero input and output
-    in both buckets and a `total_token_usage.total_tokens` equal to
-    `model_context_window`, and show the whole window as used. Test: that shape
-    reads 100%. Read from the source, not seen in a rollout. Settle first: a
-    remote compaction (`compact_remote.rs`, `compact_remote_v2.rs`) or a new
-    context window right after it seems to leave the same marks, with the new
-    estimate in the last bucket, and would read 100% until the next response.
+32. Done. **Codex's own context figure.** `total_tokens` on
+    `RawCodexUsageBucket`. A full window is not recognised, since its marks are
+    not its own: [Harness payloads](../design.md#harness-payloads).
 
 ## What breaks silently here
 
