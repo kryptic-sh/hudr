@@ -46,6 +46,23 @@ pub(super) fn atomic_write_file(
         None
     };
 
+    let (tmp_path, file) = create_tmp_file(parent, target)?;
+    fill_temporary(file, &tmp_path, replaced.as_ref(), bytes)?;
+
+    if let Err(err) = fs::rename(&tmp_path, target) {
+        let _ = fs::remove_file(&tmp_path);
+        return Err(CodexError::Io {
+            path: target.to_path_buf(),
+            err,
+        });
+    }
+
+    Ok(())
+}
+
+/// Create a new file in `parent`, named after `target`, and return its path
+/// with it.
+fn create_tmp_file(parent: &Path, target: &Path) -> Result<(PathBuf, File), CodexError> {
     let pid = std::process::id();
     let file_name = target
         .file_name()
@@ -81,17 +98,7 @@ pub(super) fn atomic_write_file(
         ),
     })?;
 
-    fill_temporary(file, &tmp_path, replaced.as_ref(), bytes)?;
-
-    if let Err(err) = fs::rename(&tmp_path, target) {
-        let _ = fs::remove_file(&tmp_path);
-        return Err(CodexError::Io {
-            path: target.to_path_buf(),
-            err,
-        });
-    }
-
-    Ok(())
+    Ok((tmp_path, file))
 }
 
 /// Create the file at `path`, which must not exist yet, for its owner alone: a

@@ -36,7 +36,6 @@ split.
 
 | Function                                     | File              | Cut at                                                            | Slice |
 | -------------------------------------------- | ----------------- | ----------------------------------------------------------------- | ----- |
-| `atomic_write_file`                          | codex write       | creating the temporary file                                       | 11    |
 | `main`                                       | both benchmarks   | fixtures, sanity checks, measurement, gate                        | 14    |
 | `codex_preview_and_doctor_subcommands_run_…` | `tests/cli_smoke` | one test each for codex, preview and doctor, with a shared set-up | 14    |
 
@@ -218,8 +217,7 @@ bytes.
 9. Done. `derive_state`. `Directories` holds the raw values with the display
    text.
 10. Done. `parse_payload`, `extract_quotas`.
-11. `build_codex_status_line`, `atomic_write_file`. The byte-for-byte Codex
-    fixture test must pass.
+11. Done. `build_codex_status_line`, `atomic_write_file`.
 12. Done. `build_context`, `build_quota`.
 13. Done. `run_doctor_with`, `run_subcommand`, `locate_git_dirs`.
 14. The two benchmark `main`s and the long smoke test. Gates and assertions stay
@@ -364,8 +362,8 @@ entry.
 - [Dropping the compact window lookup](../backlog/compact-window-lookup.md)
   (deletes `src/claude.rs`) edits `state.rs`, `state/usage.rs`, `lib.rs` and
   `run.rs`. Whichever lands second follows the code.
-- The [Codex sync bug](../backlog/codex-sync-symlink.md) is fixed after slice
-  11, so `atomic_write_file` is cut first.
+- The [Codex sync bug](../backlog/codex-sync-symlink.md) can be fixed at any
+  time.
 
 ## Left alone
 
