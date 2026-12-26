@@ -3,10 +3,9 @@
 ## Status
 
 Planned 2026-12-23, asked by the owner, who gave the go on 2026-12-26: first the
-small bugs that do not depend on it (the `.deb` dependency fix, which is done,
-and the [preview payload](../backlog/preview-codex-payload.md)), then every
-slice. No slice is done yet. The rules are the organisation block and "This
-project" in [AGENTS.md](../../AGENTS.md).
+small bugs that do not depend on it (the `.deb` dependency fix and the Codex
+preview payload, both done), then every slice. No slice is done yet. The rules
+are the organisation block and "This project" in [AGENTS.md](../../AGENTS.md).
 
 ## Survey
 
@@ -295,8 +294,9 @@ Each comes with a test where behaviour can change. None adds a dependency.
 
 ### For embedders
 
-Asked for by hrdr (`crates/hrdr-tui/src/hudr_status.rs`), approved by the owner
-on 2026-12-26 for 0.8.0. Each has a changelog entry.
+Slices 28 to 31 were asked for by hrdr (`crates/hrdr-tui/src/hudr_status.rs`),
+and the owner approved them on 2026-12-26 for 0.8.0. Each slice has a changelog
+entry.
 
 28. **The rendered lines as data.** A public function next to `render` that
     returns the lines of `StyledRun` which `render_with` builds for
@@ -315,6 +315,24 @@ on 2026-12-26 for 0.8.0. Each has a changelog entry.
 31. **Host limits.** A render option for ASCII icons at most and for no colour,
     applied after the config and never turning icons back on: `icons = "none"`
     stays. After slice 28.
+32. **Codex's own context figure.** `total_tokens` on `RawCodexUsageBucket`,
+    read from `last_token_usage`, falling back to input plus output. `Breaking`:
+    the struct can be built with a literal. Over 80,524 local `token_count`
+    events the sum equals `total_tokens` in all but 668, all of them zero sums
+    beside a compaction. There `recompute_token_usage` sets only `total_tokens`,
+    so until the next response hudr hides the gauge, or draws it as 0 with
+    `show_when_empty` on. Reading the field fixes both. After slice 2. Test:
+    that shape shows `total_tokens`. Add the field to the preview sample.
+
+    A full window needs its own case, or the gauge reads low or 0:
+    `fill_to_context_window` sets the last `total_tokens` to the window less the
+    session's previous total, at least 0. Recognise it by zero input and output
+    in both buckets and a `total_token_usage.total_tokens` equal to
+    `model_context_window`, and show the whole window as used. Test: that shape
+    reads 100%. Read from the source, not seen in a rollout. Settle first: a
+    remote compaction (`compact_remote.rs`, `compact_remote_v2.rs`) or a new
+    context window right after it seems to leave the same marks, with the new
+    estimate in the last bucket, and would read 100% until the next response.
 
 ## What breaks silently here
 
@@ -346,9 +364,9 @@ on 2026-12-26 for 0.8.0. Each has a changelog entry.
 - **Every slice:** the commands in AGENTS.md "This project", the two no-`cli`
   commands of slice 1, and `CHANGELOG.md` where a user would notice.
 - **Slices on the render path** (8, 9, 10, 12, 13, 17, 18, 20, 21, 22, 26, 28,
-  29, 31): `bench_inproc` and `bench_spawn` against one baseline, built before
-  slice 2 and kept in a checkout of its own. Every slice is compared with it,
-  never with the slice before, so small losses cannot add up.
+  29, 31, 32): `bench_inproc` and `bench_spawn` against one baseline, built
+  before slice 2 and kept in a checkout of its own. Every slice is compared with
+  it, never with the slice before, so small losses cannot add up.
   - Run at least 10 interleaved pairs, baseline then slice, under `gatr perf` on
     a quiet machine.
   - First time the baseline against itself the same way. If that spread exceeds
@@ -369,8 +387,7 @@ on 2026-12-26 for 0.8.0. Each has a changelog entry.
   second follows the code.
 - The [Codex sync bug](../backlog/codex-sync-symlink.md) is fixed after slice
   11, so `atomic_write_file` is moved (7) and cut (11) first. The Git lookup bug
-  is slice 8. The [preview payload](../backlog/preview-codex-payload.md) can
-  land at any time.
+  is slice 8.
 
 ## Left alone
 

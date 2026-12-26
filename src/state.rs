@@ -610,11 +610,17 @@ fn extract_usage(
     let explicit_pct = reported_pct.map(clamp_percent);
 
     let current_usage_sum = cw.and_then(RawContextWindow::current_usage_sum);
-    let last_codex_sum = tu.and_then(|t| t.last_token_usage.as_ref()).map(|u| {
-        u.input_tokens
-            .unwrap_or(0)
-            .saturating_add(u.cached_input_tokens.unwrap_or(0))
-    });
+    // Codex's `input_tokens` already includes the cached ones. After a
+    // compaction it zeroes both counts until the next response, which means
+    // unknown, not an empty context.
+    let last_codex_sum = tu
+        .and_then(|t| t.last_token_usage.as_ref())
+        .map(|u| {
+            u.input_tokens
+                .unwrap_or(0)
+                .saturating_add(u.output_tokens.unwrap_or(0))
+        })
+        .filter(|&sum| sum > 0);
 
     let token_count = current_usage_sum
         .or(raw.ctx_used)
@@ -1108,7 +1114,8 @@ pub struct RawCurrentUsage {
     pub cache_read_input_tokens: Option<u64>,
 }
 
-/// Codex CLI's `token_usage`.
+/// Codex CLI's `TokenUsageInfo`, which hudr reads under its own name,
+/// `token_usage`.
 #[derive(Debug, Default, PartialEq, Deserialize, Serialize)]
 pub struct RawCodexTokenUsage {
     pub total_token_usage: Option<RawCodexUsageBucket>,
@@ -1116,9 +1123,11 @@ pub struct RawCodexTokenUsage {
     pub model_context_window: Option<u64>,
 }
 
-/// One run's token counts in a Codex `token_usage`.
+/// One set of token counts in [`RawCodexTokenUsage`]: the session's total or
+/// the last response's.
 #[derive(Debug, Default, PartialEq, Deserialize, Serialize)]
 pub struct RawCodexUsageBucket {
+    /// Includes `cached_input_tokens`.
     pub input_tokens: Option<u64>,
     pub cached_input_tokens: Option<u64>,
     pub output_tokens: Option<u64>,
@@ -1664,8 +1673,54 @@ mod tests {
         assert_eq!(state.sandbox.as_deref(), Some("workspace-write"));
         assert_eq!(state.tokens_in, Some(5000));
         assert_eq!(state.tokens_out, Some(800));
-        assert_eq!(state.ctx_used, Some(4000));
+        assert_eq!(state.ctx_used, Some(3000));
         assert_eq!(state.ctx_window, Some(272_000));
+    }
+
+    #[test]
+    fn codex_cached_tokens_are_not_counted_twice() {
+        let json = br#"{
+            "product": "codex",
+            "token_usage": {
+                "total_token_usage": {
+                    "input_tokens": 95000, "cached_input_tokens": 71000, "output_tokens": 8200
+                },
+                "last_token_usage": {
+                    "input_tokens": 41000, "cached_input_tokens": 38000, "output_tokens": 1000
+                },
+                "model_context_window": 168000
+            }
+        }"#;
+
+        let state = ingest_bytes(json, &IngestOptions::default()).unwrap();
+        assert_eq!(state.tokens_in, Some(95_000));
+        assert_eq!(state.tokens_out, Some(8200));
+        assert_eq!(state.ctx_used, Some(42_000));
+        assert_eq!(state.used_pct, Some(25.0));
+    }
+
+    #[test]
+    fn codex_context_is_unknown_right_after_a_compaction() {
+        let json = br#"{
+            "product": "codex",
+            "token_usage": {
+                "total_token_usage": {
+                    "input_tokens": 950000, "cached_input_tokens": 710000,
+                    "output_tokens": 8200, "total_tokens": 958200
+                },
+                "last_token_usage": {
+                    "input_tokens": 0, "cached_input_tokens": 0, "cache_write_input_tokens": 0,
+                    "output_tokens": 0, "reasoning_output_tokens": 0, "total_tokens": 21000
+                },
+                "model_context_window": 258000
+            }
+        }"#;
+
+        let state = ingest_bytes(json, &IngestOptions::default()).unwrap();
+        assert_eq!(state.tokens_in, Some(950_000));
+        assert_eq!(state.ctx_used, None);
+        assert_eq!(state.used_pct, None);
+        assert_eq!(state.ctx_window, Some(258_000));
     }
 
     #[test]

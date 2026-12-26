@@ -14,6 +14,11 @@ and this project adheres to
   The amd64 package asked for 2.34, so apt refused to install it on Debian 10
   and 11 and Ubuntu 20.04, whose glibc is new enough, and the arm64 package
   declared no dependency at all.
+- If you pipe Codex's token usage into hudr yourself (Codex has no way to send
+  it), the context gauge no longer counts cached tokens twice, which could
+  nearly double it. It now shows the last response's input plus output.
+- `hudr preview` shows the token counts and the context gauge for Codex. Its
+  sample payload used field names that hudr does not read.
 
 ## [0.7.1] - 2026-12-26
 

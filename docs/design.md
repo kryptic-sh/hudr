@@ -8,14 +8,28 @@ they are, and what was declined.
 - Antigravity CLI: the payload fields and the statusline limits (300 ms
   debounce, 5 s timeout, 30 consecutive failures) were checked against
   `antigravity.google/docs/cli/statusline.md`.
-- Codex: the `StatusLineItem` variants were checked against `openai/codex`
-  (`codex-rs/tui/src/bottom_pane/status_line_setup.rs`).
+- Codex: the item names `hudr codex sync` writes were checked against
+  `StatusLineItem` in `openai/codex`
+  (`codex-rs/tui/src/bottom_pane/status_line_setup.rs`). 0.154.0 has no
+  `provider` item, 0.180.0 does; hudr writes it only with
+  `codex.combine_model_reasoning` off and `segments.model.show_provider` on.
+- Codex usage piped in as JSON: `token_usage` is hudr's own name for Codex's
+  `TokenUsageInfo` (`codex-rs/protocol/src/protocol.rs`), checked at 0.154.0
+  against the source and the `token_count` events of local rollout files.
+  `input_tokens` includes the cached ones and `output_tokens` the reasoning
+  ones, so the context in use is their sum in `last_token_usage`. Codex zeroes
+  both after a compaction and when it marks the window full, leaving only
+  `total_tokens` (which is not the context in use when the window is full); hudr
+  reads that as unknown until the next response.
+  [Reading `total_tokens`](plan/refactor.md#for-embedders) is planned.
 - `hrdr`: the fields were checked against `kryptic-sh/hrdr`
   (`crates/hrdr-app/src/status.rs`). The JSON hudr receives is now
-  `StatusLinePayload` in `crates/hrdr-app/src/statusline.rs`.
+  `StatusLinePayload` in `crates/hrdr-app/src/statusline.rs`. No capture is
+  needed, since hrdr embeds hudr (decided 2026-12-18).
 - Claude Code 2.1.337 and Antigravity CLI 1.5.25 payloads were captured live on
   2026-12-06 and are pinned by `tests/captured_payloads.rs` (`tests/fixtures/`).
-  [Some payloads have not been captured](backlog/uncaptured-payloads.md).
+  [Claude Code's `five_hour` window](backlog/uncaptured-payloads.md) has not
+  been.
 
 Claude Code passes the full terminal width in `$COLUMNS` and none in the
 payload, but indents the status line on both sides and clips what does not fit.
@@ -34,7 +48,9 @@ to a script that saves stdin, then scrub paths, ids and the account email:
 - Claude Code and Antigravity CLI: point a session's statusline at it
   (`--settings` on both).
 - `hrdr`: set `statusline_command` (its README, "Custom status line").
-- Codex: no way to capture one is recorded.
+- Codex: there is none to capture. In 0.154.0 `tui.status_line` is a list of
+  built-in items, and no setting runs a command for the status line. 0.180.0
+  adds only the MCP provider under [Declined](#declined).
 
 ## The configured auto-compact window
 
@@ -88,10 +104,10 @@ macOS to the job if such a build ever breaks on `rust-version`.
 
 - **A Codex MCP status line provider** (`tui.status_line_provider`, a `hudr mcp`
   server), 2026-12-06. `openai/codex` has an MCP-backed setting
-  (`StatusLineSelection::Mcp` in `codex-rs/config/src/types.rs`), but an MCP
-  server is a long-lived daemon, while `hudr codex sync` plus the stdin JSON
-  adapter needs no background process. Not planned even if Codex adds styling
-  there.
+  (`StatusLineSelection::Mcp` in `codex-rs/config/src/types.rs`; in 0.180.0, not
+  in 0.154.0), but an MCP server is a long-lived daemon, while `hudr codex sync`
+  plus the stdin JSON adapter needs no background process. Not planned even if
+  Codex adds styling there.
 - **Effort fallbacks that read harness config files, kept or made opt-in,**
   2026-12-06; they were removed. Claude's `settings.json` `effortLevel` and
   Codex's `config.toml` `model_reasoning_effort` showed stale levels (Codex's

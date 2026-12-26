@@ -100,10 +100,9 @@ const PREVIEW_CASES: &[PreviewCase] = &[
             "model": "gpt-5.4",
             "model_reasoning_effort": "xhigh",
             "token_usage": {
-                "total_input_tokens": 95000,
-                "total_output_tokens": 8200,
-                "context_used": 42000,
-                "context_window_size": 258000
+                "total_token_usage": { "input_tokens": 95000, "cached_input_tokens": 71000, "output_tokens": 8200 },
+                "last_token_usage": { "input_tokens": 41000, "cached_input_tokens": 38000, "output_tokens": 1000 },
+                "model_context_window": 258000
             },
             "terminal_width": 140
         }"#,
@@ -172,7 +171,11 @@ pub fn run_preview(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::theme::{ColorMode, IconMode};
+    use crate::config::SegmentId;
+    use crate::segments::build_segments;
+    use crate::state::HudInput;
+    use crate::theme::{ColorMode, IconMode, Palette, ResolvedColorMode};
+    use serde_json::Value;
 
     #[test]
     fn preview_renders_all_scenarios_and_filters_by_harness() {
@@ -197,5 +200,84 @@ mod tests {
         let claude_text = String::from_utf8(claude_only).unwrap();
         assert!(claude_text.contains("[Claude Code (warn 76%)]"));
         assert!(!claude_text.contains("[Codex CLI (normal)]"));
+    }
+
+    #[test]
+    fn every_preview_sample_shows_the_segments_its_payload_is_for() {
+        let config = Config::default();
+        let palette = Palette::for_preset(config.theme);
+        let ids: Vec<SegmentId> = config.layout.all_segments().collect();
+
+        for case in PREVIEW_CASES {
+            let opts = config.ingest_options(Some(case.harness));
+            let state = ingest_bytes(case.payload.as_bytes(), &opts).unwrap();
+            let shown: Vec<SegmentId> =
+                build_segments(&ids, &state, &config, &palette, ResolvedColorMode::None)
+                    .iter()
+                    .map(|segment| segment.id)
+                    .collect();
+
+            let mut expected = vec![
+                SegmentId::Dir,
+                SegmentId::Git,
+                SegmentId::Model,
+                SegmentId::Effort,
+                SegmentId::TokensIn,
+                SegmentId::TokensOut,
+                SegmentId::Context,
+            ];
+            let payload: Value = serde_json::from_str(case.payload).unwrap();
+            for (key, id) in [
+                ("quota", SegmentId::Quota),
+                ("rate_limits", SegmentId::Quota),
+                ("subagents", SegmentId::Subagents),
+                ("task_count", SegmentId::Tasks),
+            ] {
+                if payload.get(key).is_some() {
+                    expected.push(id);
+                }
+            }
+            for id in expected {
+                assert!(shown.contains(&id), "{}: no {id:?} segment", case.title);
+            }
+        }
+    }
+
+    /// Paths of the fields in `sent` that `read` has no value for.
+    fn unread_fields(sent: &Value, read: &Value, path: &str) -> Vec<String> {
+        match (sent, read) {
+            (_, Value::Null) => vec![path.to_string()],
+            (Value::Object(sent), Value::Object(read)) => sent
+                .iter()
+                .flat_map(|(key, value)| {
+                    let read = read.get(key).unwrap_or(&Value::Null);
+                    unread_fields(value, read, &format!("{path}/{key}"))
+                })
+                .collect(),
+            (Value::Array(sent), Value::Array(read)) => sent
+                .iter()
+                .enumerate()
+                .flat_map(|(i, value)| {
+                    let read = read.get(i).unwrap_or(&Value::Null);
+                    unread_fields(value, read, &format!("{path}/{i}"))
+                })
+                .collect(),
+            _ => Vec::new(),
+        }
+    }
+
+    #[test]
+    fn every_field_in_a_preview_sample_is_one_hudr_reads() {
+        for case in PREVIEW_CASES {
+            let sent: Value = serde_json::from_str(case.payload).unwrap();
+            let input: HudInput = serde_json::from_str(case.payload).unwrap();
+            let read = serde_json::to_value(input).unwrap();
+            assert_eq!(
+                unread_fields(&sent, &read, ""),
+                Vec::<String>::new(),
+                "{}",
+                case.title
+            );
+        }
     }
 }
