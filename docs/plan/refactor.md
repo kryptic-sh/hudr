@@ -17,7 +17,7 @@ responsibilities. New module sizes are estimates.
 | File                       | Prod / tests  | Verdict                                                                                                                               |
 | -------------------------- | ------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
 | `src/state.rs`             | 1,194 / 1,143 | `state/{wire,parse,usage,quota}.rs`: payload structs, lossy parsing, context gauge and compaction, rate limits. About 450 lines stay. |
-| `src/config.rs`            | 1,137 / 463   | `config/{segments,overrides,palette}.rs`: per-segment tables and patch forms, caller overrides, colour overrides. About 380 stay.     |
+| `src/config.rs`            | 1,137 / 463   | `config/{segments,overrides,palette,layout}.rs`: segment tables, caller and colour overrides, the `[layout]` table. About 450 stay.   |
 | `src/segments.rs`          | 881 / 663     | `segments/quota.rs`: which windows show, families, narrowing, gauges. About 665 stay.                                                 |
 | `src/codex.rs`             | 529 / 177     | `codex/{status_line,atomic_write}.rs`: segment to item mapping, atomic file write. Document edit and sync stay.                       |
 | `src/render.rs`            | 495 / 420     | `render/{layout,ansi}.rs`: fitting to width, SGR serialisation. Entry points and width resolution stay.                               |
@@ -190,7 +190,10 @@ unit.
    - `RawModel::clean_display_name` is in the parent, in its own `impl` block,
      so `wire` needs no code from its parent.
    - A test that checks a whole payload stays in the parent.
-3. Done. **`config.rs`** is split into `segments`, `overrides` and `palette`.
+3. Done. **`config.rs`** is split into `segments`, `overrides`, `palette` and
+   `layout`.
+   - `layout` has the `[layout]` table with its presets. Finding and loading a
+     sibling `layout.toml` stayed in the parent.
    - `validate_segment_colors` stayed in the parent, away from
      `resolve_palette`: slice 18 changes both.
    - The test helper `override_table` is in the parent's tests, for the children
