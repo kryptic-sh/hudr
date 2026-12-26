@@ -4,6 +4,8 @@
 
 use std::fmt::Write as _;
 
+use crate::format::cut_text;
+
 pub mod claude;
 /// Command-line parsing, completions and man pages; needs the `cli` feature.
 #[cfg(feature = "cli")]
@@ -53,14 +55,9 @@ const MAX_REPORTED_FIELD_CHARS: usize = 80;
 /// full of bad fields or long keys cannot flood the log.
 pub fn dropped_fields_warning(dropped: &[String]) -> String {
     let shown = &dropped[..dropped.len().min(MAX_REPORTED_FIELDS)];
-    let names: Vec<String> = shown
+    let names: Vec<_> = shown
         .iter()
-        .map(
-            |path| match path.char_indices().nth(MAX_REPORTED_FIELD_CHARS) {
-                Some((cut, _)) => format!("{}…", &path[..cut]),
-                None => path.clone(),
-            },
-        )
+        .map(|path| cut_text(path, MAX_REPORTED_FIELD_CHARS))
         .collect();
     let mut warning = format!(
         "ignored payload fields of the wrong type: {}",

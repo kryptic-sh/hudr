@@ -28,6 +28,7 @@ use crate::theme::{
 };
 
 mod layout;
+mod lenient;
 mod overrides;
 mod palette;
 mod segments;
@@ -292,12 +293,7 @@ impl Config {
         if let Some(layout_path) = sibling_layout_path(p)
             && let Some(layout_content) = read_bounded_file(&layout_path)?
         {
-            let layout: LayoutConfig =
-                toml::from_str(&layout_content).map_err(|err| ConfigError::Parse {
-                    path: layout_path.clone(),
-                    err,
-                })?;
-            cfg.layout = layout;
+            cfg.layout = parse_layout(&layout_content, &layout_path)?;
             if matches!(source, ConfigSource::Defaults) {
                 source = ConfigSource::File(layout_path.clone());
             }
@@ -332,54 +328,64 @@ impl Config {
     /// [`ConfigError::Color`] for a color that does not resolve and
     /// [`ConfigError::Invalid`] for any other value, each with `path`.
     pub fn validate(&self, path: Option<&Path>) -> Result<(), ConfigError> {
-        let invalid = |message: String| ConfigError::Invalid {
-            path: path.map(Path::to_path_buf),
-            message,
-        };
+        self.check_context_percents()
+            .and_then(|()| self.check_context_order().map_err(InvalidValue::Order))
+            .and_then(|()| self.check_quota_percents())
+            .and_then(|()| self.check_quota_order().map_err(InvalidValue::Order))
+            .and_then(|()| self.check_colors())
+            .map_err(|err| {
+                let path = path.map(Path::to_path_buf);
+                match err {
+                    InvalidValue::Color(err) => ConfigError::Color { path, err },
+                    err => ConfigError::Invalid {
+                        path,
+                        message: err.to_string(),
+                    },
+                }
+            })
+    }
 
+    fn check_context_percents(&self) -> Result<(), InvalidValue> {
         let ctx = &self.segments.context;
-        check_pct("segments.context.warn_percent", ctx.warn_percent, &invalid)?;
-        check_pct(
-            "segments.context.critical_percent",
-            ctx.critical_percent,
-            &invalid,
-        )?;
-        if ctx.warn_percent > ctx.critical_percent {
-            return Err(invalid(format!(
-                "segments.context.warn_percent ({}) cannot exceed critical_percent ({})",
-                ctx.warn_percent, ctx.critical_percent
-            )));
-        }
+        check_percent("segments.context.warn_percent", ctx.warn_percent)?;
+        check_percent("segments.context.critical_percent", ctx.critical_percent)
+    }
 
+    fn check_context_order(&self) -> Result<(), OutOfOrder> {
+        let ctx = &self.segments.context;
+        check_order(
+            "segments.context",
+            ("warn_percent", ctx.warn_percent),
+            ("critical_percent", ctx.critical_percent),
+        )
+    }
+
+    fn check_quota_percents(&self) -> Result<(), InvalidValue> {
         let q = &self.segments.quota;
-        check_pct(
-            "segments.quota.show_below_percent",
-            q.show_below_percent,
-            &invalid,
-        )?;
-        check_pct(
+        check_percent("segments.quota.show_below_percent", q.show_below_percent)?;
+        check_percent(
             "segments.quota.warn_remaining_percent",
             q.warn_remaining_percent,
-            &invalid,
         )?;
-        check_pct(
+        check_percent(
             "segments.quota.critical_remaining_percent",
             q.critical_remaining_percent,
-            &invalid,
-        )?;
-        if q.critical_remaining_percent > q.warn_remaining_percent {
-            return Err(invalid(format!(
-                "segments.quota.critical_remaining_percent ({}) cannot exceed warn_remaining_percent ({})",
-                q.critical_remaining_percent, q.warn_remaining_percent
-            )));
-        }
+        )
+    }
 
+    fn check_quota_order(&self) -> Result<(), OutOfOrder> {
+        let q = &self.segments.quota;
+        check_order(
+            "segments.quota",
+            ("critical_remaining_percent", q.critical_remaining_percent),
+            ("warn_remaining_percent", q.warn_remaining_percent),
+        )
+    }
+
+    fn check_colors(&self) -> Result<(), InvalidValue> {
         self.resolve_palette()
             .and_then(|_| self.validate_segment_colors())
-            .map_err(|err| ConfigError::Color {
-                path: path.map(Path::to_path_buf),
-                err,
-            })
+            .map_err(InvalidValue::Color)
     }
 
     fn validate_segment_colors(&self) -> Result<(), ConfigColorError> {
@@ -489,13 +495,82 @@ pub(crate) fn sibling_layout_path(config_path: &Path) -> Option<PathBuf> {
     Some(config_path.with_file_name("layout.toml"))
 }
 
-fn check_pct(
-    name: &str,
+/// The `[layout]` table a sibling `layout.toml` holds at its root.
+fn parse_layout(input: &str, path: &Path) -> Result<LayoutConfig, ConfigError> {
+    toml::from_str(input).map_err(|err| ConfigError::Parse {
+        path: path.to_path_buf(),
+        err,
+    })
+}
+
+/// A value of the right type that a config cannot hold. Its text starts with
+/// the key.
+#[derive(Debug)]
+enum InvalidValue {
+    Percent { key: &'static str, val: f64 },
+    Order(OutOfOrder),
+    Color(ConfigColorError),
+}
+
+impl fmt::Display for InvalidValue {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Percent { key, val } => {
+                write!(f, "{key} ({val}) must be between 0.0 and 100.0")
+            }
+            Self::Order(err) => write!(f, "{err}"),
+            Self::Color(err) => write!(f, "{err}"),
+        }
+    }
+}
+
+/// Two percentages in `table` that do not fit together: `key` is above
+/// `max_key`. Each may be fine alone.
+#[derive(Debug)]
+struct OutOfOrder {
+    table: &'static str,
+    key: &'static str,
     val: f64,
-    err: &impl Fn(String) -> ConfigError,
-) -> Result<(), ConfigError> {
+    max_key: &'static str,
+    max_val: f64,
+}
+
+impl fmt::Display for OutOfOrder {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let Self {
+            table,
+            key,
+            val,
+            max_key,
+            max_val,
+        } = self;
+        write!(
+            f,
+            "{table}.{key} ({val}) cannot exceed {max_key} ({max_val})"
+        )
+    }
+}
+
+fn check_percent(key: &'static str, val: f64) -> Result<(), InvalidValue> {
     if !val.is_finite() || !(0.0..=100.0).contains(&val) {
-        return Err(err(format!("{name} ({val}) must be between 0.0 and 100.0")));
+        return Err(InvalidValue::Percent { key, val });
+    }
+    Ok(())
+}
+
+fn check_order(
+    table: &'static str,
+    (key, val): (&'static str, f64),
+    (max_key, max_val): (&'static str, f64),
+) -> Result<(), OutOfOrder> {
+    if val > max_val {
+        return Err(OutOfOrder {
+            table,
+            key,
+            val,
+            max_key,
+            max_val,
+        });
     }
     Ok(())
 }

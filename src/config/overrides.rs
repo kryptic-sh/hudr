@@ -146,7 +146,7 @@ fn merge_mismatch(key: &str, base: &str, over: &str) -> ConfigError {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use std::error::Error;
 
     use super::*;
@@ -184,7 +184,7 @@ mod tests {
 
     /// A configuration whose every leaf differs from the built-in defaults, so
     /// a value the merge or the TOML round trip drops cannot pass for a default.
-    fn non_default_config() -> Config {
+    pub(in crate::config) fn non_default_config() -> Config {
         let mut cfg = Config {
             theme: ThemePreset::Nord,
             icons: IconMode::Ascii,

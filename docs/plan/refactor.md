@@ -166,8 +166,6 @@ Each comes with a test where behaviour can change. None adds a dependency.
     `*base = over.clone()`: `toml::Value` derives `Clone`, so `clone_from` would
     save nothing.
 18. Done. **Errors outside Codex.**
-    - A color that does not resolve is `ConfigError::Color`, whose
-      `ConfigColorError` names the key (for slice 26).
     - The text of `RenderError`, `ConfigError`, `ConfigColorError` and
       `CodexError` still holds their source's text, and the CLI prints only the
       text, never the chain.
@@ -191,8 +189,10 @@ Each comes with a test where behaviour can change. None adds a dependency.
 
 ### Config keys
 
-26. **[A render drops only the bad key](../backlog/lenient-config-render.md)**,
-    any time after slice 3 and before slice 27. A `Changed` entry.
+26. Done. **A render drops only the bad key**
+    ([how](../design.md#a-config-with-faults)).
+    - `Config::load_best_effort` layers `config.toml` and `layout.toml` itself,
+      beside `Config::load_from`, and returns no paths (for slice 29).
 27. **The names without a unit** (table above). `Breaking`, with old and new
     names, and no alias. Update the README's note on Claude's `statusLine`
     padding, `docs/design.md` and the samples. Proof: a config with an old key
@@ -256,8 +256,8 @@ entry.
   - hrdr's `docs/backlog/hudr-layout-options.md` lists the library and config
     names that change in 0.8.0 (slices 15, 21 and 27).
   - The README names no source file.
-- **Config keys.** Slice 27 renames three. Until slice 26 lands, an unknown key
-  rejects the whole file, and a render then draws the default bar with exit 0.
+- **Config keys.** Slice 27 renames three. A render then drops an old key
+  without a sign in the bar: only the log and `doctor` name it.
 - **Wire names.** Renaming a `HudState` field is safe. Renaming a `HudInput`
   field is not: its Rust name is the JSON name unless `serde` renames it.
 - Nothing uses `module_path!`, `file!`, `#[path]` or a log target.
@@ -300,8 +300,7 @@ entry.
   they have one responsibility.
 - `segments.context.bold_filled`. It reads like part of the `filled_*` family,
   but it applies to the warn and critical states too, so `filled_bold` would
-  mislead. Any config key rename waits for
-  [the lenient render](../backlog/lenient-config-render.md).
+  mislead.
 - `HarnessArg::kind`, `RenderArgs::overrides` and
   `CommonSegmentConfig::into_patch`: `kind` returns an `Option`, `overrides`
   borrows, and `into_patch` is private and named as the rules ask.

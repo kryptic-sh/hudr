@@ -133,6 +133,14 @@ pub fn sanitize_text(s: &str) -> Cow<'_, str> {
     Cow::Owned(out)
 }
 
+/// `s`, or its first `max` characters and an `…` where it is longer.
+pub(crate) fn cut_text(s: &str, max: usize) -> Cow<'_, str> {
+    match s.char_indices().nth(max) {
+        Some((cut, _)) => Cow::Owned(format!("{}…", &s[..cut])),
+        None => Cow::Borrowed(s),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

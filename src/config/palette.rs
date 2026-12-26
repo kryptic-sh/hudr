@@ -92,9 +92,9 @@ impl Config {
 /// Resolve an optional color override against `default` and `palette`.
 ///
 /// A color that does not resolve gives `default` too, since a render has
-/// nowhere to report it. Loading a config and [`Config::apply_value`] refuse
-/// such a color, so only a config built without them, or changed since, can
-/// hold one.
+/// nowhere to report it. Loading a config and [`Config::apply_value`] refuse or
+/// drop such a color, so only a config built without them, or changed since,
+/// can hold one.
 pub fn resolve_color(spec: &Option<ColorSpec>, default: Color, palette: &Palette) -> Color {
     spec.as_ref()
         .and_then(|s| s.resolve(palette).ok())

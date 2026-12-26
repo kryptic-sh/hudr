@@ -10,7 +10,6 @@ deletes its file and its line.
 - [Drop the auto-compact window lookup once Claude Code sends it](compact-window-lookup.md)
 - [Commands that drop or misname an error](dropped-error-messages.md)
 - [Payload and sync paths without a test](ingest-test-gaps.md)
-- [A render should drop only the bad config key](lenient-config-render.md)
 - [Paths with unusual characters are shown or followed wrongly](path-text-edge-cases.md)
 - [A relative payload path finds the branch of hudr's own directory](relative-payload-paths.md)
 - [Capture Claude Code's `five_hour` rate-limit window](uncaptured-payloads.md)

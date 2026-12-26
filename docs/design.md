@@ -62,6 +62,31 @@ a session, until the percentage disagrees. This is accepted, since the whole
 module
 [goes once Claude Code sends the window](backlog/compact-window-lookup.md).
 
+## A config with faults
+
+A render drops only the config keys it cannot use and logs them, with no marker
+in the bar; `doctor` reports the file as invalid, and `preview` and `codex`
+refuse it (decided 2026-12-26). `Config::load_best_effort` does it, in
+`src/config/lenient.rs`:
+
+- What is valid has one definition, the strict load. Only a file that it refuses
+  is searched: each value is put alone in an otherwise empty file and loaded.
+- In a list only the bad entries go, so that one misspelled segment does not
+  bring back every segment the user took out. A list with nothing left is
+  dropped, since an empty one means "no segments". In a `[[layout.lines]]` row
+  the bad key goes and the row stays.
+- `warn_percent` above `critical_percent`, and the same for the quota, is a
+  fault of the pair. The lower limit is dropped if its default settles the pair,
+  else the upper one, else both.
+- The number of checks is limited (`MAX_CHECKS`), to bound the time a render
+  spends on a file full of junk. Past it nothing is kept of the file, and the
+  log says that it has too many faults.
+- `config.toml` and `layout.toml` are searched apart. If nothing of
+  `layout.toml` can be used, the `[layout]` table of `config.toml` holds.
+
+The log does not skip repeats: every render with the fault adds its line, as for
+a payload field, and the log's rotation bounds the size.
+
 ## Defaults
 
 - **`classic` theme:** an opt-in preset that keeps the 256-color indices of the

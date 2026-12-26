@@ -334,6 +334,55 @@ fn a_broken_payload_or_config_renders_anyway_and_is_only_logged() {
 }
 
 #[test]
+fn a_bad_config_key_costs_a_render_only_that_key_and_is_only_logged() {
+    let sandbox = tempfile::tempdir().unwrap();
+    let log = sandbox.path().join("hudr.log");
+    std::fs::write(
+        log.with_file_name("hudr.toml"),
+        "bogus = 1\nseparator = \" ~ \"\n[layout]\nleft = [\"effort\", \"gti\", \"model\"]\n",
+    )
+    .unwrap();
+
+    let payload = br#"{"model":"gem","effort":{"level":"high"}}"#;
+    let out = render_logging_to(&log, payload, &[]);
+    assert!(out.status.success());
+    assert_eq!(String::from_utf8_lossy(&out.stderr), "");
+    let rendered = String::from_utf8(out.stdout).unwrap();
+    assert_eq!(rendered.trim_end(), "eff:high ~ mdl:gem");
+    let logged = std::fs::read_to_string(&log).unwrap();
+    assert_eq!(logged.lines().count(), 1, "got {logged:?}");
+    assert!(
+        logged.contains("Z ignored config keys in "),
+        "got {logged:?}"
+    );
+    assert!(logged.contains("hudr.toml: bogus: unknown field `bogus`"));
+    assert!(logged.contains("; layout.left[1]: unknown variant `gti`"));
+}
+
+#[test]
+fn commands_other_than_a_render_refuse_a_bad_config_key_and_name_it() {
+    let sandbox = tempfile::tempdir().unwrap();
+    let cfg = sandbox.path().join("hudr.toml");
+    std::fs::write(&cfg, "bogus = 1\ntheme = \"nord\"\n").unwrap();
+
+    for command in [&["doctor"][..], &["preview"], &["codex", "print"]] {
+        let out = hudr_cmd()
+            .arg("--config")
+            .arg(&cfg)
+            .args(command)
+            .output()
+            .unwrap();
+        assert!(!out.status.success(), "{command:?}");
+        let text = [out.stdout, out.stderr].concat();
+        let text = String::from_utf8_lossy(&text);
+        assert!(
+            text.contains("unknown field `bogus`"),
+            "{command:?}: {text}"
+        );
+    }
+}
+
+#[test]
 fn a_bad_flag_from_a_harness_is_logged_and_renders_with_defaults() {
     let sandbox = tempfile::tempdir().unwrap();
     let log = sandbox.path().join("hudr.log");

@@ -121,27 +121,20 @@ pub fn run_render_reporting(
 /// stderr or a failing statusline command: it renders what it can and returns
 /// every problem as a one-line message for a log, empty when there was none.
 ///
-/// A config that cannot be loaded falls back to the defaults (with the CLI
-/// overrides still applied); stdin that cannot be read or is not a JSON
-/// payload renders as an empty payload, which is a blank status line; dropped
-/// payload fields are reported with [`dropped_fields_warning`].
+/// The config is loaded with [`config::Config::load_best_effort`], which drops
+/// only the keys it cannot use, and the CLI overrides apply on top; stdin that
+/// cannot be read or is not a JSON payload renders as an empty payload, which
+/// is a blank status line; dropped payload fields are reported with
+/// [`dropped_fields_warning`].
 pub fn run_render_best_effort(
     stdin: impl Read,
     stdout: &mut impl Write,
     args: &cli::RenderArgs,
 ) -> Vec<String> {
-    let mut problems = Vec::new();
     let overrides = args.overrides();
-    let cfg = load_render_config(args.config.as_deref(), &overrides).unwrap_or_else(|err| {
-        let err = err.to_string();
-        problems.push(format!(
-            "{}; rendered with the default config",
-            err.trim_end()
-        ));
-        let mut cfg = config::Config::default();
-        cfg.apply_overrides(&overrides);
-        cfg
-    });
+    let cfg_path = paths::hudr_config_path(args.config.as_deref());
+    let (mut cfg, mut problems) = config::Config::load_best_effort(cfg_path.as_deref());
+    cfg.apply_overrides(&overrides);
     let buf = read_stdin(stdin).unwrap_or_else(|err| {
         problems.push(format!(
             "{}; rendered without the payload",

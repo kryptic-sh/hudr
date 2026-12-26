@@ -200,13 +200,18 @@ Run `hudr preview` to inspect your theme and layout across sample payloads, and
 
 A render with stdin piped in (a harness running hudr with no subcommand) never
 writes to stderr and always exits successfully: it renders what it can and notes
-every problem in a log. A payload field of the wrong type is dropped, a config
-that cannot be read falls back to the defaults, a render command line it rejects
-falls back to the default arguments (so a `--config` on it is ignored too), and
-stdin that is not a JSON payload renders a blank status line. Subcommands still
-report errors as usual. The log is `$HUDR_LOG`, else
-`$XDG_STATE_HOME/hudr/hudr.log`, else `~/.local/state/hudr/hudr.log` (on every
-OS). `hudr doctor` shows the path.
+every problem in a log. A payload field of the wrong type is dropped, and so is
+a config key it cannot use, which then has its default. In a list only the bad
+entry goes, or the whole list if none is left, and of two limits the wrong way
+round only as many as it takes. Of a config file that cannot be read at all, or
+is not TOML, nothing is used: without `config.toml` the defaults hold, without
+`layout.toml` the `[layout]` table of `config.toml`. A render command line it
+rejects falls back to the default arguments (so a `--config` on it is ignored
+too), and stdin that is not a JSON payload renders a blank status line.
+Subcommands still report errors as usual: `hudr doctor` names a bad config key
+among its other checks, and `preview` and `codex` refuse the config. The log is
+`$HUDR_LOG`, else `$XDG_STATE_HOME/hudr/hudr.log`, else
+`~/.local/state/hudr/hudr.log` (on every OS). `hudr doctor` shows the path.
 
 ## License
 

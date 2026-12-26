@@ -8,8 +8,25 @@ and this project adheres to
 
 ## [Unreleased]
 
+### Added
+
+- Library: `config::Config::load_best_effort` loads a config as a render does
+  (see below). It never fails, and returns the config with a one-line message
+  for each file that has a problem. `Config::load_from` still refuses such a
+  file.
+
 ### Changed
 
+- One bad key in the config no longer costs a status bar the whole config. A
+  render drops only what it cannot use (an unknown key, a value of the wrong
+  type or out of range, an unknown name, a color that does not resolve), uses
+  the default for it and keeps the rest; it used to draw the default bar. In a
+  list such as `layout.left` only the bad entry goes. The log names each dropped
+  key and the reason, the first 20 of them in a file. The bar itself shows no
+  sign of it, so look there, or run `hudr doctor`, when a setting has no effect.
+  `doctor` still reports such a config as invalid, and `preview` and `codex`
+  refuse it. A fault in `layout.toml` no longer affects `config.toml`, or the
+  reverse.
 - **Breaking (library API):** the closure passed to
   `state::ingest_bytes_reporting_with_compact_window` receives the directory
   exactly as the payload sent it, no longer trimmed or sanitized. The signature
