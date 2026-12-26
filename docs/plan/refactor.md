@@ -198,10 +198,8 @@ unit.
      `resolve_palette`: slice 18 changes both.
    - The test helper `override_table` is in the parent's tests, for the children
      too.
-4. **`lib.rs`**: `RenderError`, the three `run_render_*` functions,
-   `load_render_config` and `read_stdin` to `run.rs`, with the `best_effort_*`
-   tests. The `cli` gate goes on the `mod` line and on the `pub use` that keeps
-   the old paths. Update the module list in AGENTS.md.
+4. Done. **`lib.rs`**: the render from stdin, with `RenderError`, into `run`.
+   - The `cli` gate is on the `mod` line and on the `pub use`, not on the items.
 5. **`render.rs`** into `layout`, `ansi`.
 6. **`segments.rs`**: the quota code to `segments/quota.rs`, with its three
    tests.
@@ -375,8 +373,8 @@ entry.
 - The earlier plans are done. The one open pull request (a Dependabot bump of
   `actions/download-artifact`) edits other steps of `ci.yml` than slice 1.
 - [Dropping the compact window lookup](../backlog/compact-window-lookup.md)
-  (deletes `src/claude.rs`) edits `state.rs`, `state/usage.rs` and `lib.rs`.
-  Whichever lands second follows the code.
+  (deletes `src/claude.rs`) edits `state.rs`, `state/usage.rs`, `lib.rs` and
+  `run.rs`. Whichever lands second follows the code.
 - The [Codex sync bug](../backlog/codex-sync-symlink.md) is fixed after slice
   11, so `atomic_write_file` is moved (7) and cut (11) first. The Git lookup bug
   is slice 8.

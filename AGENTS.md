@@ -345,8 +345,9 @@ cargo test --no-default-features --lib --locked
 cargo machete && cargo deny --all-features check && cargo audit
 ```
 
-- One crate: `main.rs` CLI, `lib.rs` render entry points, `state` payload to
-  `HudState`, `git` reads `.git`, `segments`/`render`/`theme` draw.
+- One crate: `main.rs` CLI, `lib.rs` crate root, `run` renders from stdin,
+  `state` payload to `HudState`, `git` reads `.git`, `segments`/`render`/`theme`
+  draw.
 - CI also smoke-tests the binary (`--version`, `--help`, completions, man pages,
   `{}` on stdin), fails on test writes under the home, config or state
   directories (give tests their own), and packages the crate outside PRs.

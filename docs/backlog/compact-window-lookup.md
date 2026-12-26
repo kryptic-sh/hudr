@@ -11,5 +11,5 @@ statusline payload was sent to the Claude Code team on 2026-12-06.
 
 Decided on 2026-12-06: when a Claude Code release sends it, read that field and
 delete `src/claude.rs`, the `compact_window` closure plumbing in `src/state.rs`,
-`src/state/usage.rs` and `src/lib.rs`, and their tests. This is a breaking
+`src/state/usage.rs` and `src/run.rs`, and their tests. This is a breaking
 library change.
