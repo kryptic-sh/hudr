@@ -1,4 +1,4 @@
-# 07 — Refactor to the organisation rules
+# Refactor to the organisation rules
 
 ## Status
 
@@ -317,7 +317,7 @@ Each comes with a test where behaviour can change. None adds a dependency.
 
 ## Order against other work
 
-- Plans 01 to 06 are done. The one open pull request (a Dependabot bump of
+- The earlier plans are done. The one open pull request (a Dependabot bump of
   `actions/download-artifact`) edits other steps of `ci.yml` than slice 1.
 - [Dropping the compact window lookup](../backlog/compact-window-lookup.md)
   (deletes `src/claude.rs`) edits `state.rs` and `lib.rs`. Whichever lands

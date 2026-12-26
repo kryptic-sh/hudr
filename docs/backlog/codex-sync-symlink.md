@@ -6,5 +6,5 @@
 path without resolving links. A config kept in a dotfiles checkout loses its
 link and becomes a regular file, and the linked file keeps the old content.
 
-Read from the source, not run. [Plan 07](../plan/07-refactor.md) moves and cuts
-that function, and orders this fix after its slice 11.
+Read from the source, not run. [The refactor plan](../plan/refactor.md) moves
+and cuts that function, and orders this fix after its slice 11.

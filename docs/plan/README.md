@@ -4,13 +4,13 @@
 cross-platform statusline renderer for LLM tools, configured via
 `~/.config/hudr/config.toml`.
 
-One line per phase in build order, linking to its phase file, with its status.
-Open work is in the [backlog](../backlog/README.md).
+One line per plan in build order, linked to its file, with its status. Open work
+is in the [backlog](../backlog/README.md).
 
-- 01 — Crate scaffold, CLI surface, and CI checks — done
-- 02 — Harness state, zero-fork git, and formatting — done
-- 03 — TOML config, TokyoNight theme, and ANSI renderer — done
-- 04 — Codex status_line sync and diagnostic subcommands — done
-- 05 — Sub-2 ms benchmarks, security, and hardening — done
-- 06 — Cross-platform packaging and release pipeline — done
-- 07 — [Refactor to the organisation rules](07-refactor.md) — planned
+- Crate scaffold, CLI surface, and CI checks — done
+- Harness state, zero-fork git, and formatting — done
+- TOML config, TokyoNight theme, and ANSI renderer — done
+- Codex status_line sync and diagnostic subcommands — done
+- Sub-2 ms benchmarks, security, and hardening — done
+- Cross-platform packaging and release pipeline — done
+- [Refactor to the organisation rules](refactor.md) — planned
