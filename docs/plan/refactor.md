@@ -182,17 +182,13 @@ module paths left out and duplicates counted. Must not break: the public paths,
 the build without `cli`. No runtime cost: release builds use LTO and one codegen
 unit.
 
-2. **`state.rs`** into `wire`, `parse`, `usage`, `quota`.
-   - The parent keeps `HarnessKind`, `IngestOptions`, `CompactionThreshold`,
-     `QuotaStatus`, `HudState`, the entry points, `derive_state`,
-     `detect_harness`, `extract_subagents`, `extract_sandbox`, `clean_opt`,
-     `first_non_empty`, `now_unix` and `trim_ascii_bytes`. The children use what
-     they need through `super::`.
-   - `RawModel::clean_display_name`, which calls those two helpers, stays in the
-     parent in its own `impl` block, so `wire` needs no code from its parent.
-   - `replace_lone_surrogates`' test moves with it. `HudInput` and every `Raw*`
-     stay reachable as `hudr::state::…`, with serde names untouched.
-   - Update `src/state.rs` in AGENTS.md "This project" and in the backlog.
+2. Done. **`state.rs`** into `wire`, `parse`, `usage`, `quota`.
+   - The parent keeps the public state types, the entry points, `derive_state`
+     and the helpers no child needs. The children use what they need through
+     `super::`.
+   - `RawModel::clean_display_name` is in the parent, in its own `impl` block,
+     so `wire` needs no code from its parent.
+   - A test that checks a whole payload stays in the parent.
 3. **`config.rs`** into `segments`, `overrides`, `palette`.
    - `segments`: the segment tables and patch forms, `DirStyle`, `QuotaGauge`,
      `DetachedStyle` and its `From`. No `impl Config`.
@@ -341,7 +337,7 @@ entry.
 - **Lost tests.** A forgotten `mod` line drops them and CI stays green. CI
   selects no test by name, so there are no filters to update.
 - **Docs that name files or items:**
-  - AGENTS.md "This project": `src/state.rs`, `src/codex.rs`, the module list.
+  - AGENTS.md "This project": `src/codex.rs`, the module list.
   - [The compact window item](../backlog/compact-window-lookup.md):
     `gauge_window`, the `compact_window` plumbing.
   - hrdr's `docs/plan/05-statusline-usage.md` names
@@ -380,8 +376,8 @@ entry.
 - The earlier plans are done. The one open pull request (a Dependabot bump of
   `actions/download-artifact`) edits other steps of `ci.yml` than slice 1.
 - [Dropping the compact window lookup](../backlog/compact-window-lookup.md)
-  (deletes `src/claude.rs`) edits `state.rs` and `lib.rs`. Whichever lands
-  second follows the code.
+  (deletes `src/claude.rs`) edits `state.rs`, `state/usage.rs` and `lib.rs`.
+  Whichever lands second follows the code.
 - The [Codex sync bug](../backlog/codex-sync-symlink.md) is fixed after slice
   11, so `atomic_write_file` is moved (7) and cut (11) first. The Git lookup bug
   is slice 8.
