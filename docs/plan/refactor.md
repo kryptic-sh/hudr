@@ -70,8 +70,6 @@ No new dependency is needed for any item here. Errors are written by hand, as
 today.
 
 5. **Types that should carry the rule:**
-   - `DetachedStyle` and `DetachedMode` are one enum twice: keep `DetachedMode`
-     with serde.
    - `HudState`'s `subagents_running`, `subagents_total` and
      `subagents_reported`: `subagents: Option<SubagentCounts>`.
 6. **Owned value where a borrow does.** `simple_segment` takes `value: String`
@@ -194,8 +192,8 @@ Each comes with a test where behaviour can change. None adds a dependency.
       here: before 1.0 a new variant is a `Breaking` entry, and an embedder's
       exhaustive `match` shows it.
 19. Done. **All Codex API changes.**
-20. **`DetachedMode`.** `Breaking` for `DetachedStyle`. The TOML spellings
-    `sha`, `tag_or_sha` and `hide` must not change.
+20. Done. **`DetachedMode`.** It is in `git`, which reads it, and `config` does
+    not re-export it.
 21. `SubagentCounts`. `Breaking`. The reported-zero tests must still pass.
 22. Item 6 alone: `&str` in `simple_segment`, with its benchmark. Output does
     not change.

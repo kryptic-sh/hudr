@@ -30,26 +30,6 @@ pub enum QuotaGauge {
     Used,
 }
 
-/// How detached Git `HEAD` is displayed.
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
-#[serde(rename_all = "snake_case")]
-pub enum DetachedStyle {
-    #[default]
-    Sha,
-    TagOrSha,
-    Hide,
-}
-
-impl From<DetachedStyle> for DetachedMode {
-    fn from(s: DetachedStyle) -> Self {
-        match s {
-            DetachedStyle::Sha => Self::Sha,
-            DetachedStyle::TagOrSha => Self::TagOrSha,
-            DetachedStyle::Hide => Self::Hide,
-        }
-    }
-}
-
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CommonSegmentConfig {
     pub enabled: bool,
@@ -150,7 +130,7 @@ struct DirSegmentPatch {
 struct GitSegmentPatch {
     #[serde(flatten)]
     common: CommonSegmentPatch,
-    detached: Option<DetachedStyle>,
+    detached: Option<DetachedMode>,
     show_worktree: Option<bool>,
     show_state: Option<bool>,
 }
@@ -435,7 +415,7 @@ impl Default for DirSegmentConfig {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GitSegmentConfig {
     pub common: CommonSegmentConfig,
-    pub detached: DetachedStyle,
+    pub detached: DetachedMode,
     pub show_worktree: bool,
     pub show_state: bool,
 }
@@ -444,7 +424,7 @@ impl Default for GitSegmentConfig {
     fn default() -> Self {
         Self {
             common: CommonSegmentConfig::new(true, 2, Some(36)),
-            detached: DetachedStyle::Sha,
+            detached: DetachedMode::Sha,
             show_worktree: false,
             show_state: false,
         }
@@ -629,5 +609,41 @@ fg = 244
             .unwrap_err();
         assert!(err.to_string().contains("bogus"), "{err}");
         assert_eq!(cfg, before);
+    }
+
+    #[test]
+    fn each_detached_spelling_parses_and_is_written_back() {
+        assert_eq!(Config::default().segments.git.detached, DetachedMode::Sha);
+
+        for (spelling, mode) in [
+            ("sha", DetachedMode::Sha),
+            ("tag_or_sha", DetachedMode::TagOrSha),
+            ("hide", DetachedMode::Hide),
+        ] {
+            let toml = format!("[segments.git]\ndetached = \"{spelling}\"\n");
+            let cfg = Config::parse_str(&toml, None).unwrap();
+            assert_eq!(cfg.segments.git.detached, mode);
+            assert_eq!(cfg.ingest_options(None).git.detached, mode);
+
+            let written = toml::Value::try_from(&cfg).unwrap();
+            assert_eq!(
+                written["segments"]["git"]["detached"].as_str(),
+                Some(spelling)
+            );
+        }
+    }
+
+    #[test]
+    fn an_unknown_detached_spelling_is_refused_with_the_known_ones() {
+        const MESSAGE: &str =
+            "unknown variant `bogus`, expected one of `sha`, `tag_or_sha`, `hide`";
+        let toml = "[segments.git]\ndetached = \"bogus\"\n";
+
+        let err = Config::parse_str(toml, None).unwrap_err();
+        assert!(err.to_string().contains(MESSAGE), "{err}");
+
+        let mut cfg = Config::default();
+        let err = cfg.apply_value(&override_table(toml)).unwrap_err();
+        assert!(err.to_string().contains(MESSAGE), "{err}");
     }
 }

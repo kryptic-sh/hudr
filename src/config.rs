@@ -46,7 +46,6 @@ pub use palette::{
 pub use segments::{
     CommonSegmentConfig,
     ContextSegmentConfig,
-    DetachedStyle,
     DirSegmentConfig,
     DirStyle,
     EffortSegmentConfig,
@@ -425,7 +424,7 @@ impl Config {
             harness_override,
             strip_effort_suffix: self.segments.model.strip_effort_suffix && effort_active,
             git: GitOptions {
-                detached: self.segments.git.detached.into(),
+                detached: self.segments.git.detached,
                 show_state: self.segments.git.show_state,
             },
         }

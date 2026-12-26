@@ -19,6 +19,11 @@ use std::path::{
     PathBuf,
 };
 
+use serde::{
+    Deserialize,
+    Serialize,
+};
+
 use crate::format::sanitize_text;
 
 const MAX_WALK_DEPTH: usize = 64;
@@ -26,8 +31,9 @@ const META_FILE_MAX_BYTES: u64 = 4096;
 const PACKED_REFS_MAX_BYTES: u64 = 8 * 1024 * 1024;
 const MAX_TAG_WALK_DEPTH: usize = 8;
 
-/// How detached `HEAD` commits are represented.
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+/// How detached `HEAD` commits are represented: the `segments.git.detached` key.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
 pub enum DetachedMode {
     /// Show the 7-character short commit SHA.
     #[default]

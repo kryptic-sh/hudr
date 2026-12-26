@@ -152,7 +152,6 @@ mod tests {
     use crate::config::{
         CommonSegmentConfig,
         ContextSegmentConfig,
-        DetachedStyle,
         DirStyle,
         LayoutConfig,
         LayoutLine,
@@ -161,6 +160,7 @@ mod tests {
         QuotaGauge,
         SegmentId,
     };
+    use crate::git::DetachedMode;
     use crate::theme::{
         ColorSpec,
         ThemePreset,
@@ -233,7 +233,7 @@ mod tests {
         cfg.segments.dir.common = non_default_style(false, 42);
         cfg.segments.dir.style = DirStyle::Tilde;
         cfg.segments.git.common = non_default_style(false, 100);
-        cfg.segments.git.detached = DetachedStyle::Hide;
+        cfg.segments.git.detached = DetachedMode::Hide;
         cfg.segments.git.show_worktree = true;
         cfg.segments.git.show_state = true;
         cfg.segments.tokens_in.common = non_default_style(false, 101);
@@ -313,7 +313,7 @@ mod tests {
         );
         assert_eq!(cfg.segments.dir.common.priority, 42);
         assert_eq!(cfg.segments.dir.common.max_width, Some(50));
-        assert_eq!(cfg.segments.git.detached, DetachedStyle::Hide);
+        assert_eq!(cfg.segments.git.detached, DetachedMode::Hide);
         assert_eq!(cfg.segments.context.warn_percent, 60.0);
         assert_eq!(cfg.segments.quota.warn_remaining_percent, 40.0);
         assert_eq!(cfg.segments.quota.gauge, QuotaGauge::Used);

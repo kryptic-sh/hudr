@@ -50,6 +50,11 @@ and this project adheres to
     how the document drifted, or `None` if it matches.
   - `apply_to_document` fails with the new `TuiNotTableError` in place of a
     `&'static str`. It implements `Error` and has the same text.
+- **Breaking (library API):** `config::DetachedStyle` is gone, with its
+  conversion. `config::GitSegmentConfig::detached` holds a `git::DetachedMode`,
+  which has the same variants and now implements `Deserialize` and `Serialize`.
+  Import that one, and drop the `.into()` where you converted. The config key
+  keeps its values.
 - Library: `RenderError`, `config::ConfigError` and `codex::CodexError` return
   the error they hold from `source()`. Their own text still includes that
   error's text, so code that prints the whole chain now shows it more than once.
