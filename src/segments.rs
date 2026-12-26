@@ -2,6 +2,7 @@
 
 mod quota;
 
+use std::fmt::Write as _;
 use std::path::Path;
 
 use crate::config::{
@@ -254,7 +255,7 @@ fn build_git(
     if cfg.show_worktree
         && let Some(ref wt) = info.worktree
     {
-        label.push_str(&format!(" ({wt})"));
+        let _ = write!(label, " ({wt})");
     }
     if cfg.show_state
         && let Some(repo_state) = info.state
@@ -337,7 +338,7 @@ fn build_context(
         return None;
     }
 
-    let pct = state.used_pct.map(clamp_percent).unwrap_or(0.0);
+    let pct = state.used_pct.map_or(0.0, clamp_percent);
     let used = state.ctx_used.unwrap_or(0);
     if !cfg.show_when_empty && used == 0 && pct == 0.0 {
         return None;

@@ -69,18 +69,6 @@ harness settings keys and the Codex item names are fixed from outside and stay.
 No new dependency is needed for any item here. Errors are written by hand, as
 today.
 
-1. **Lints not adopted.** `Cargo.toml` has no `[lints.clippy]`. Sites found by
-   reading, not by clippy:
-   - `format_push_string`, 2: `dropped_fields_warning`, `build_git`
-     (`git grep -n 'push_str(&format!' -- src`). `write!` drops a temporary
-     `String`.
-   - `assigning_clones`, 1: `merge_value`
-     (`git grep -nE '^ *\*?[a-z_.]+ = [a-z_]+\.clone\(\);' -- src`).
-   - `map_unwrap_or`, 3: `Config::parse_str`, `report_config` in `doctor.rs`,
-     `build_context`.
-   - `use_self`, 1: `HudState::from_input`.
-   - `or_fun_call`, `unused_peekable`, `manual_let_else`, `redundant_pub_crate`:
-     none seen.
 2. **Errors drop their source.** `RenderError`, `ConfigError` and `CodexError`
    have an empty `impl Error`
    (`git grep -n 'std::error::Error for .* {}' -- src`, 3). Each gets `source`.
@@ -216,8 +204,9 @@ with both names.
 
 Each comes with a test where behaviour can change. None adds a dependency.
 
-17. Add `[lints.clippy]` with the shared lints and fix what it finds. The real
-    list comes from clippy's first run.
+17. Done. `[lints.clippy]` has the shared lints. `merge_value` keeps
+    `*base = over.clone()`: `toml::Value` derives `Clone`, so `clone_from` would
+    save nothing.
 18. **Errors outside Codex** (items 2 and 3): `source` on `RenderError` and
     `ConfigError`, `ColorError`, the palette error, the `apply_value` variant,
     the key built only on error. `Breaking`. Test: `source()` is `Some` for each

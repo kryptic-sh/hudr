@@ -165,7 +165,7 @@ impl HudState {
     /// configured auto-compact window is not read, so the gauge's window is
     /// worked out from the input alone, as [`ingest_bytes`] does when it has no
     /// window to check it against.
-    pub fn from_input(input: &HudInput, options: &IngestOptions) -> HudState {
+    pub fn from_input(input: &HudInput, options: &IngestOptions) -> Self {
         derive_state(input, options, now_unix(), |_| None)
     }
 }

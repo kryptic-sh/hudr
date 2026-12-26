@@ -58,6 +58,17 @@ assets = [
   { source = "pkgext/man/*.1", dest = "/usr/share/man/man1/", mode = "644", doc = true },
 ]
 
+# The organisation's shared lints. CI denies warnings, so a `warn` fails there.
+[lints.clippy]
+or_fun_call = "deny"
+unused_peekable = "deny"
+assigning_clones = "warn"
+format_push_string = "warn"
+manual_let_else = "warn"
+map_unwrap_or = "warn"
+redundant_pub_crate = "warn"
+use_self = "warn"
+
 # Dev and test builds keep line tables only, for less disk and link I/O.
 # Backtraces still name our files and lines; for our variables in a debugger,
 # build with `CARGO_PROFILE_DEV_DEBUG=full`.

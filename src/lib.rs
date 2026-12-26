@@ -2,6 +2,8 @@
 
 #![forbid(unsafe_code)]
 
+use std::fmt::Write as _;
+
 pub mod claude;
 /// Command-line parsing, completions and man pages; needs the `cli` feature.
 #[cfg(feature = "cli")]
@@ -66,7 +68,7 @@ pub fn dropped_fields_warning(dropped: &[String]) -> String {
     );
     let hidden = dropped.len() - shown.len();
     if hidden > 0 {
-        warning.push_str(&format!(" and {hidden} more"));
+        let _ = write!(warning, " and {hidden} more");
     }
     warning
 }

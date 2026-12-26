@@ -106,11 +106,10 @@ fn report_config(paths: &DoctorPaths, out: &mut impl Write) -> io::Result<(Confi
                     writeln!(out, "layout: {} (found, active)", layout_path.display())?;
                 }
             } else {
-                let label = paths
-                    .hudr_config
-                    .as_deref()
-                    .map(|cfg_path| cfg_path.display().to_string())
-                    .unwrap_or_else(|| "<unresolved>".to_string());
+                let label = paths.hudr_config.as_deref().map_or_else(
+                    || "<unresolved>".to_string(),
+                    |cfg_path| cfg_path.display().to_string(),
+                );
                 writeln!(out, "config: {label} (not found, using defaults)")?;
                 writeln!(out, "layout: {} (found, active)", p.display())?;
             }
@@ -120,8 +119,7 @@ fn report_config(paths: &DoctorPaths, out: &mut impl Write) -> io::Result<(Confi
             let label = paths
                 .hudr_config
                 .as_deref()
-                .map(|p| p.display().to_string())
-                .unwrap_or_else(|| "<unresolved>".to_string());
+                .map_or_else(|| "<unresolved>".to_string(), |p| p.display().to_string());
             writeln!(out, "config: {label} (not found, using defaults)")?;
             (cfg, true)
         }

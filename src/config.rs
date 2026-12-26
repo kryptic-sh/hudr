@@ -247,9 +247,7 @@ impl Config {
     /// Parse and validate a TOML config string.
     pub fn parse_str(input: &str, path: Option<&Path>) -> Result<Self, ConfigError> {
         let cfg: Self = toml::from_str(input).map_err(|err| ConfigError::Parse {
-            path: path
-                .map(Path::to_path_buf)
-                .unwrap_or_else(|| PathBuf::from("<memory>")),
+            path: path.map_or_else(|| PathBuf::from("<memory>"), Path::to_path_buf),
             err,
         })?;
         cfg.validate(path)?;
