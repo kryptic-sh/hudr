@@ -39,9 +39,20 @@ and this project adheres to
     accept (a table where the config has a plain value, or the reverse, is still
     `Invalid`), and `Serialize` for a config that TOML cannot hold. Add them to
     an exhaustive `match`, and to code that looks for `Invalid`.
-- Library: `RenderError` and `config::ConfigError` return the error they hold
-  from `source()`. Their own text still includes that error's text, so code that
-  prints the whole chain now shows it more than once.
+- **Breaking (library API):** the functions in `codex` changed:
+  - `sync_codex_config` takes a `SyncMode` (`Write`, `DryRun` or `Check`) in
+    place of `dry_run` and `check`. Where you passed `check`, use `Check`,
+    whatever `dry_run` was.
+  - `load_codex_document` returns `Option<DocumentMut>` in place of
+    `(DocumentMut, bool)`: `None` where the file does not exist, which gave an
+    empty document before; `unwrap_or_default()` gives that back.
+  - `check_document` returns `Option<String>` in place of `Result<(), String>`:
+    how the document drifted, or `None` if it matches.
+  - `apply_to_document` fails with the new `TuiNotTableError` in place of a
+    `&'static str`. It implements `Error` and has the same text.
+- Library: `RenderError`, `config::ConfigError` and `codex::CodexError` return
+  the error they hold from `source()`. Their own text still includes that
+  error's text, so code that prints the whole chain now shows it more than once.
 - The error for a config where `layout`, `segments`, or the `dir`, `git`,
   `model`, `effort`, `subagents` or `quota` table in `segments`, is not a table
   names a different type, in every command that reports it, the log and the

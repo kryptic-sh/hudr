@@ -28,6 +28,7 @@ use hudr::cli::{
 };
 use hudr::codex::{
     self,
+    SyncMode,
     SyncOutcome,
 };
 use hudr::config::Config;
@@ -140,7 +141,16 @@ fn run_codex(action: CodexCommand, render_args: &RenderArgs) -> ExitCode {
             codex_config,
             dry_run,
             check,
-        } => run_codex_sync(&cfg, codex_config.as_deref(), dry_run, check, &mut stdout),
+        } => {
+            let mode = if check {
+                SyncMode::Check
+            } else if dry_run {
+                SyncMode::DryRun
+            } else {
+                SyncMode::Write
+            };
+            run_codex_sync(&cfg, codex_config.as_deref(), mode, &mut stdout)
+        }
     }
 }
 
@@ -161,8 +171,7 @@ fn run_codex_print(cfg: &Config, flags: bool, stdout: &mut impl Write) -> ExitCo
 fn run_codex_sync(
     cfg: &Config,
     codex_config: Option<&Path>,
-    dry_run: bool,
-    check: bool,
+    mode: SyncMode,
     stdout: &mut impl Write,
 ) -> ExitCode {
     let Some(target) = paths::codex_config_path(codex_config) else {
@@ -173,7 +182,7 @@ fn run_codex_sync(
         );
         return ExitCode::FAILURE;
     };
-    match codex::sync_codex_config(cfg, &target, dry_run, check, stdout) {
+    match codex::sync_codex_config(cfg, &target, mode, stdout) {
         Ok(SyncOutcome::DryRun) => ExitCode::SUCCESS,
         Ok(SyncOutcome::Updated(p)) => {
             let _ = writeln!(stdout, "synced Codex status_line -> {}", p.display());

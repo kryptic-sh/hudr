@@ -282,12 +282,12 @@ fn inspect_codex(cfg: &Config, path: Option<&Path>, out: &mut impl Write) -> io:
     };
     let spec = codex::build_codex_status_line(cfg);
     match codex::load_codex_document(p) {
-        Ok((_, false)) => {
+        Ok(None) => {
             writeln!(out, "  codex: {} (not found)", p.display())?;
         }
-        Ok((doc, true)) => match codex::check_document(&doc, &spec) {
-            Ok(()) => writeln!(out, "  codex: {} (in sync)", p.display())?,
-            Err(reason) => writeln!(out, "  codex: {} (drifted: {reason})", p.display())?,
+        Ok(Some(doc)) => match codex::check_document(&doc, &spec) {
+            None => writeln!(out, "  codex: {} (in sync)", p.display())?,
+            Some(reason) => writeln!(out, "  codex: {} (drifted: {reason})", p.display())?,
         },
         Err(err) => {
             writeln!(out, "  codex: {} (error: {err})", p.display())?;

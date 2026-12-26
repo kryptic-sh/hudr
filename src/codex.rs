@@ -37,6 +37,17 @@ pub use status_line::{
     build_codex_status_line,
 };
 
+/// What [`sync_codex_config`] does with the target file.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SyncMode {
+    /// Create the file, or update it where it differs.
+    Write,
+    /// `--dry-run`: print the updated TOML and leave the file alone.
+    DryRun,
+    /// `--check`: report whether the file drifted and leave it alone.
+    Check,
+}
+
 /// Result of [`sync_codex_config`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SyncOutcome {
@@ -96,12 +107,32 @@ impl fmt::Display for CodexError {
     }
 }
 
-impl std::error::Error for CodexError {}
+impl std::error::Error for CodexError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Io { err, .. } => Some(err),
+            Self::Parse { err, .. } => Some(err),
+            Self::MissingTargetPath | Self::TooLarge { .. } | Self::InvalidTuiTable { .. } => None,
+        }
+    }
+}
+
+/// Error of [`apply_to_document`]: the document's `tui` is not a `[tui]` table.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TuiNotTableError;
+
+impl fmt::Display for TuiNotTableError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("tui is not a table")
+    }
+}
+
+impl std::error::Error for TuiNotTableError {}
 
 /// Format the standalone `[tui]` TOML snippet emitted by `hudr codex print`.
 pub fn format_toml_snippet(spec: &CodexStatusLine) -> String {
     let mut doc = DocumentMut::new();
-    let _ = apply_to_document(&mut doc, spec);
+    apply_to_document(&mut doc, spec).expect("an empty document has no `tui` of another type");
     doc.to_string()
 }
 
@@ -123,12 +154,13 @@ pub fn format_cli_flags(spec: &CodexStatusLine) -> String {
 }
 
 /// Compare an existing parsed Codex `config.toml` document against `spec`.
-pub fn check_document(doc: &DocumentMut, spec: &CodexStatusLine) -> Result<(), String> {
+/// Returns how it drifted, or `None` if it matches.
+pub fn check_document(doc: &DocumentMut, spec: &CodexStatusLine) -> Option<String> {
     let Some(tui_item) = doc.get("tui") else {
-        return Err("missing [tui] table".to_string());
+        return Some("missing [tui] table".to_string());
     };
     let Some(tui) = tui_item.as_table() else {
-        return Err("[tui] is not a table".to_string());
+        return Some("[tui] is not a table".to_string());
     };
 
     let actual_items = extract_status_line(tui);
@@ -154,20 +186,24 @@ pub fn check_document(doc: &DocumentMut, spec: &CodexStatusLine) -> Result<(), S
     }
 
     if diffs.is_empty() {
-        Ok(())
+        None
     } else {
-        Err(diffs.join("; "))
+        Some(diffs.join("; "))
     }
 }
 
 /// Surgically update `doc["tui"]["status_line"]` and
 /// `doc["tui"]["status_line_use_colors"]`. Returns `Ok(true)` if the document
 /// was modified, or `Ok(false)` if it already matched `spec` exactly.
+///
+/// # Errors
+///
+/// If `tui` is not a table; the document is then unchanged.
 pub fn apply_to_document(
     doc: &mut DocumentMut,
     spec: &CodexStatusLine,
-) -> Result<bool, &'static str> {
-    if check_document(doc, spec).is_ok() {
+) -> Result<bool, TuiNotTableError> {
+    if check_document(doc, spec).is_none() {
         return Ok(false);
     }
 
@@ -178,7 +214,7 @@ pub fn apply_to_document(
     }
 
     let Some(tui) = doc["tui"].as_table_mut() else {
-        return Err("tui is not a table");
+        return Err(TuiNotTableError);
     };
     tui.set_implicit(false);
 
@@ -217,25 +253,28 @@ fn preserve_value_decor(existing: Option<&Item>, new_val: &mut Value) {
 pub fn sync_codex_config(
     config: &Config,
     target: &Path,
-    dry_run: bool,
-    check: bool,
+    mode: SyncMode,
     out: &mut impl Write,
 ) -> Result<SyncOutcome, CodexError> {
     let spec = build_codex_status_line(config);
-    let (mut doc, existed) = load_codex_document(target)?;
+    let existing = load_codex_document(target)?;
+    let existed = existing.is_some();
+    let mut doc = existing.unwrap_or_default();
 
-    if check {
-        return match check_document(&doc, &spec) {
-            Ok(()) => Ok(SyncOutcome::UpToDate(target.to_path_buf())),
-            Err(reason) => Ok(SyncOutcome::Drifted(reason)),
-        };
+    if mode == SyncMode::Check {
+        return Ok(match check_document(&doc, &spec) {
+            None => SyncOutcome::UpToDate(target.to_path_buf()),
+            Some(reason) => SyncOutcome::Drifted(reason),
+        });
     }
 
-    let changed = apply_to_document(&mut doc, &spec).map_err(|_| CodexError::InvalidTuiTable {
-        path: target.to_path_buf(),
+    let changed = apply_to_document(&mut doc, &spec).map_err(|TuiNotTableError| {
+        CodexError::InvalidTuiTable {
+            path: target.to_path_buf(),
+        }
     })?;
 
-    if dry_run {
+    if mode == SyncMode::DryRun {
         out.write_all(doc.to_string().as_bytes())
             .map_err(|err| CodexError::Io {
                 path: target.to_path_buf(),
@@ -252,14 +291,11 @@ pub fn sync_codex_config(
     Ok(SyncOutcome::Updated(target.to_path_buf()))
 }
 
-/// Load a Codex `config.toml` document if present, or return an empty document
-/// if the file does not exist yet.
-pub fn load_codex_document(path: &Path) -> Result<(DocumentMut, bool), CodexError> {
+/// Load a Codex `config.toml` document, or `None` if the file does not exist.
+pub fn load_codex_document(path: &Path) -> Result<Option<DocumentMut>, CodexError> {
     let file = match File::open(path) {
         Ok(f) => f,
-        Err(err) if err.kind() == io::ErrorKind::NotFound => {
-            return Ok((DocumentMut::new(), false));
-        }
+        Err(err) if err.kind() == io::ErrorKind::NotFound => return Ok(None),
         Err(err) => {
             return Err(CodexError::Io {
                 path: path.to_path_buf(),
@@ -288,7 +324,7 @@ pub fn load_codex_document(path: &Path) -> Result<(DocumentMut, bool), CodexErro
             path: path.to_path_buf(),
             err,
         })?;
-    Ok((doc, true))
+    Ok(Some(doc))
 }
 
 fn extract_status_line(tui: &Table) -> Option<Vec<String>> {
@@ -329,6 +365,7 @@ fn build_multiline_array(items: &[String], indent: &str) -> Array {
 
 #[cfg(test)]
 mod tests {
+    use std::error::Error;
     use std::fs;
 
     use super::*;
@@ -393,7 +430,7 @@ args = ["blender-mcp"]
         );
 
         let mut out = Vec::new();
-        let outcome = sync_codex_config(&cfg, &target, false, false, &mut out).unwrap();
+        let outcome = sync_codex_config(&cfg, &target, SyncMode::Write, &mut out).unwrap();
         assert_eq!(outcome, SyncOutcome::UpToDate(target.clone()));
         assert_eq!(fs::read_to_string(&target).unwrap(), DOTFILES_CODEX_FIXTURE);
     }
@@ -419,13 +456,13 @@ args = ["blender-mcp"]
         .unwrap();
 
         let mut out = Vec::new();
-        let check_before = sync_codex_config(&cfg, &target, false, true, &mut out).unwrap();
+        let check_before = sync_codex_config(&cfg, &target, SyncMode::Check, &mut out).unwrap();
         assert!(matches!(check_before, SyncOutcome::Drifted(_)));
 
-        let sync_res = sync_codex_config(&cfg, &target, false, false, &mut out).unwrap();
+        let sync_res = sync_codex_config(&cfg, &target, SyncMode::Write, &mut out).unwrap();
         assert_eq!(sync_res, SyncOutcome::Updated(target.clone()));
 
-        let check_after = sync_codex_config(&cfg, &target, false, true, &mut out).unwrap();
+        let check_after = sync_codex_config(&cfg, &target, SyncMode::Check, &mut out).unwrap();
         assert_eq!(check_after, SyncOutcome::UpToDate(target.clone()));
 
         let updated = fs::read_to_string(&target).unwrap();
@@ -450,9 +487,13 @@ args = ["blender-mcp"]
             fs::write(&target, "model = \"gpt\"\n").unwrap();
             fs::set_permissions(&target, fs::Permissions::from_mode(mode)).unwrap();
 
-            let outcome =
-                sync_codex_config(&Config::default(), &target, false, false, &mut Vec::new())
-                    .unwrap();
+            let outcome = sync_codex_config(
+                &Config::default(),
+                &target,
+                SyncMode::Write,
+                &mut Vec::new(),
+            )
+            .unwrap();
 
             assert_eq!(outcome, SyncOutcome::Updated(target.clone()));
             let synced = fs::metadata(&target).unwrap().permissions().mode() & 0o777;
@@ -467,7 +508,13 @@ args = ["blender-mcp"]
 
         let tmp = tempfile::tempdir().unwrap();
         let target = tmp.path().join("config.toml");
-        sync_codex_config(&Config::default(), &target, false, false, &mut Vec::new()).unwrap();
+        sync_codex_config(
+            &Config::default(),
+            &target,
+            SyncMode::Write,
+            &mut Vec::new(),
+        )
+        .unwrap();
         let mode = fs::metadata(&target).unwrap().permissions().mode();
         assert_eq!(mode & 0o077, 0, "open to others: {mode:o}");
     }
@@ -482,7 +529,13 @@ args = ["blender-mcp"]
         perms.set_readonly(true);
         fs::set_permissions(&target, perms).unwrap();
 
-        sync_codex_config(&Config::default(), &target, false, false, &mut Vec::new()).unwrap();
+        sync_codex_config(
+            &Config::default(),
+            &target,
+            SyncMode::Write,
+            &mut Vec::new(),
+        )
+        .unwrap();
 
         assert!(fs::read_to_string(&target).unwrap().contains("[tui]"));
         assert!(fs::metadata(&target).unwrap().permissions().readonly());
@@ -503,12 +556,55 @@ args = ["blender-mcp"]
         let tmp = tempfile::tempdir().unwrap();
         let missing = tmp.path().join("new-codex.toml");
         let mut out = Vec::new();
-        let res = sync_codex_config(&cfg, &missing, true, false, &mut out).unwrap();
+        let res = sync_codex_config(&cfg, &missing, SyncMode::DryRun, &mut out).unwrap();
         assert_eq!(res, SyncOutcome::DryRun);
         assert!(!missing.exists(), "dry-run must not create target file");
         let printed = String::from_utf8(out).unwrap();
         assert!(printed.contains("[tui]"));
         assert!(printed.contains("status_line_use_colors = true"));
+    }
+
+    #[test]
+    fn a_codex_error_has_the_error_it_wraps_as_its_source() {
+        let tmp = tempfile::tempdir().unwrap();
+
+        let io = load_codex_document(tmp.path()).unwrap_err();
+        assert!(matches!(io, CodexError::Io { .. }), "{io:?}");
+        assert!(io.source().unwrap().is::<io::Error>());
+
+        let unparsable = tmp.path().join("config.toml");
+        fs::write(&unparsable, "[tui\n").unwrap();
+        let parse = load_codex_document(&unparsable).unwrap_err();
+        assert!(matches!(parse, CodexError::Parse { .. }), "{parse:?}");
+        assert!(parse.source().unwrap().is::<toml_edit::TomlError>());
+    }
+
+    #[test]
+    fn a_tui_that_is_not_a_table_is_refused_and_kept() {
+        let spec = build_codex_status_line(&Config::default());
+        for input in ["tui = \"bad\"\n", "tui = {}\n", "[[tui]]\n"] {
+            let mut doc = input.parse::<DocumentMut>().unwrap();
+            assert_eq!(apply_to_document(&mut doc, &spec), Err(TuiNotTableError));
+            assert_eq!(doc.to_string(), input);
+        }
+    }
+
+    #[test]
+    fn check_reports_a_missing_config_as_drifted_and_does_not_create_it() {
+        let tmp = tempfile::tempdir().unwrap();
+        let missing = tmp.path().join("config.toml");
+        assert!(load_codex_document(&missing).unwrap().is_none());
+
+        let mut out = Vec::new();
+        let outcome =
+            sync_codex_config(&Config::default(), &missing, SyncMode::Check, &mut out).unwrap();
+
+        assert_eq!(
+            outcome,
+            SyncOutcome::Drifted("missing [tui] table".to_string())
+        );
+        assert!(out.is_empty());
+        assert!(!missing.exists());
     }
 
     #[test]
@@ -526,14 +622,14 @@ args = ["blender-mcp"]
             "explicit [tui] header must be emitted: {rendered:?}"
         );
         let reparsed = rendered.parse::<DocumentMut>().unwrap();
-        assert!(check_document(&reparsed, &spec).is_ok());
+        assert_eq!(check_document(&reparsed, &spec), None);
 
         // 2. Non-table `tui = "bad"` returns InvalidTuiTable error.
         let tmp = tempfile::tempdir().unwrap();
         let bad = tmp.path().join("bad-tui.toml");
         fs::write(&bad, "tui = \"bad\"\n").unwrap();
         let mut out = Vec::new();
-        let err = sync_codex_config(&cfg, &bad, false, false, &mut out).unwrap_err();
+        let err = sync_codex_config(&cfg, &bad, SyncMode::Write, &mut out).unwrap_err();
         assert!(matches!(err, CodexError::InvalidTuiTable { .. }));
 
         // 3. Empty status_line = [] round-trips cleanly.
@@ -543,7 +639,7 @@ args = ["blender-mcp"]
         let snippet = format_toml_snippet(&empty_spec);
         assert!(snippet.contains("status_line = []"));
         let empty_doc = snippet.parse::<DocumentMut>().unwrap();
-        assert!(check_document(&empty_doc, &empty_spec).is_ok());
+        assert_eq!(check_document(&empty_doc, &empty_spec), None);
 
         // 4. Inline comment decor and 2-space indent are preserved on partial update.
         let input = "[tui]\nstatus_line = [\n  \"current-dir\",\n]\nstatus_line_use_colors = false # keep comment\n";

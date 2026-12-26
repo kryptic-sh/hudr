@@ -121,7 +121,22 @@ fn push_segment_items(
         SegmentId::Mode if config.segments.mode.common.enabled => {
             push_item("run-state");
         }
-        _ => {}
+        // No Codex item: `omitted_segments` lists these.
+        SegmentId::Subagents | SegmentId::Background | SegmentId::Vim | SegmentId::Ttft => {}
+        // Turned off.
+        SegmentId::Dir
+        | SegmentId::Git
+        | SegmentId::TokensIn
+        | SegmentId::TokensOut
+        | SegmentId::Context
+        | SegmentId::Model
+        | SegmentId::Effort
+        | SegmentId::Quota
+        | SegmentId::Tasks
+        | SegmentId::Cost
+        | SegmentId::Session
+        | SegmentId::Sandbox
+        | SegmentId::Mode => {}
     }
 }
 
@@ -129,30 +144,28 @@ fn push_segment_items(
 fn omitted_segments(config: &Config, ordered: &[SegmentId]) -> Vec<SegmentId> {
     let mut omitted: Vec<SegmentId> = Vec::new();
     for &seg in ordered {
-        match seg {
-            SegmentId::Subagents
-                if config.segments.subagents.common.enabled
-                    && !omitted.contains(&SegmentId::Subagents) =>
-            {
-                omitted.push(SegmentId::Subagents);
-            }
-            SegmentId::Background
-                if config.segments.background.common.enabled
-                    && !omitted.contains(&SegmentId::Background) =>
-            {
-                omitted.push(SegmentId::Background);
-            }
-            SegmentId::Vim
-                if config.segments.vim.common.enabled && !omitted.contains(&SegmentId::Vim) =>
-            {
-                omitted.push(SegmentId::Vim);
-            }
-            SegmentId::Ttft
-                if config.segments.ttft.common.enabled && !omitted.contains(&SegmentId::Ttft) =>
-            {
-                omitted.push(SegmentId::Ttft);
-            }
-            _ => {}
+        let is_omitted = match seg {
+            SegmentId::Subagents => config.segments.subagents.common.enabled,
+            SegmentId::Background => config.segments.background.common.enabled,
+            SegmentId::Vim => config.segments.vim.common.enabled,
+            SegmentId::Ttft => config.segments.ttft.common.enabled,
+            // `push_segment_items` maps these.
+            SegmentId::Dir
+            | SegmentId::Git
+            | SegmentId::TokensIn
+            | SegmentId::TokensOut
+            | SegmentId::Context
+            | SegmentId::Model
+            | SegmentId::Effort
+            | SegmentId::Quota
+            | SegmentId::Tasks
+            | SegmentId::Cost
+            | SegmentId::Session
+            | SegmentId::Sandbox
+            | SegmentId::Mode => false,
+        };
+        if is_omitted && !omitted.contains(&seg) {
+            omitted.push(seg);
         }
     }
     omitted
@@ -192,6 +205,31 @@ mod tests {
                 "model-with-reasoning",
                 "estimated-thread-cost",
             ]
+        );
+    }
+
+    #[test]
+    fn enabled_segments_without_a_codex_item_are_omitted_once_each() {
+        let cfg = Config::parse_str(
+            r#"
+            [[layout.lines]]
+            left = ["ttft", "vim", "dir", "cost", "subagents"]
+            right = ["background", "ttft"]
+
+            [segments.ttft]
+            enabled = true
+            [segments.vim]
+            enabled = true
+            [segments.subagents]
+            enabled = false
+            "#,
+            None,
+        )
+        .unwrap();
+
+        assert_eq!(
+            build_codex_status_line(&cfg).omitted,
+            vec![SegmentId::Ttft, SegmentId::Vim, SegmentId::Background]
         );
     }
 }

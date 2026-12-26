@@ -69,21 +69,7 @@ harness settings keys and the Codex item names are fixed from outside and stay.
 No new dependency is needed for any item here. Errors are written by hand, as
 today.
 
-2. **Errors drop their source.** `CodexError` has an empty `impl Error`
-   (`git grep -n 'std::error::Error for .* {}' -- src`, 1). It gets `source`.
-3. **`String` as an error type** in a library
-   (`git grep -nE "Result<[^>]*, (String|&'static str)>" -- src`):
-   `apply_to_document` gets a named type implementing `Error`, for a `tui` that
-   is not a table. `check_document`'s text is a drift report, not an error: it
-   becomes `Option<String>`.
-4. **A `_` arm on our own enum.** `push_segment_items` and `omitted_segments`
-   (`codex/status_line.rs`) end their `SegmentId` match with `_ => {}`, so a new
-   segment is silently neither mapped nor listed as omitted. Name the arms.
 5. **Types that should carry the rule:**
-   - `sync_codex_config` takes `dry_run` and `check`, and `check` wins: a
-     `SyncMode` enum.
-   - `load_codex_document` returns `(DocumentMut, bool)`: an
-     `Option<DocumentMut>`.
    - `DetachedStyle` and `DetachedMode` are one enum twice: keep `DetachedMode`
      with serde.
    - `HudState`'s `subagents_running`, `subagents_total` and
@@ -94,21 +80,19 @@ today.
    This helps the startup budget: some are made before `enabled` is checked.
 7. **Discarded failures:**
    - `run_preview` skips a built-in payload that does not parse: `expect` it.
-   - `format_toml_snippet` drops `apply_to_document`'s result without saying why
-     it cannot fail.
    - `render_with`, `resolve_color` and `resolve_style` drop a colour or palette
      error and fall back. The fallback stays, since a render has nowhere to
      report it; say so. Only a `Config` changed after loading can reach it.
 8. **Public API docs.** 21 public types and functions have no `///` (fields and
    variants not counted), in `config.rs` and its modules, `theme.rs` and
-   `git.rs`. 19 public functions returning `Result` have no `# Errors`. Counts
+   `git.rs`. 17 public functions returning `Result` have no `# Errors`. Counts
    come from a script over the source;
    `cargo rustdoc --all-features --lib -- -W missing_docs` and
    `cargo clippy --all-features -- -W clippy::missing_errors_doc` list them.
 
-Nothing found: `unwrap`, `expect` or `panic!` in production code, `unsafe`,
-`#[allow]` (the 3 `#[expect]`s carry reasons), `static mut`, mixed module
-styles. `HudState`'s `String` paths are decision 1.
+Nothing found: `unwrap`, `panic!` or an `expect` that is not for an invariant in
+production code, `unsafe`, `#[allow]` (the 3 `#[expect]`s carry reasons),
+`static mut`, mixed module styles. `HudState`'s `String` paths are decision 1.
 
 ## Slices, in build order
 
@@ -203,15 +187,13 @@ Each comes with a test where behaviour can change. None adds a dependency.
 18. Done. **Errors outside Codex.**
     - A color that does not resolve is `ConfigError::Color`, whose
       `ConfigColorError` names the key (for slice 26).
-    - The text of `RenderError`, `ConfigError` and `ConfigColorError` still
-      holds their source's text, and the CLI prints only the text, never the
-      chain.
+    - The text of `RenderError`, `ConfigError`, `ConfigColorError` and
+      `CodexError` still holds their source's text, and the CLI prints only the
+      text, never the chain.
     - The public error enums are not `#[non_exhaustive]`, like every other enum
       here: before 1.0 a new variant is a `Breaking` entry, and an embedder's
       exhaustive `match` shows it.
-19. **All Codex API changes:** `CodexError`'s `source`, the `apply_to_document`
-    error, `check_document`, `SyncMode`, `load_codex_document` and the `_` arms
-    (items 2 to 5). `Breaking`.
+19. Done. **All Codex API changes.**
 20. **`DetachedMode`.** `Breaking` for `DetachedStyle`. The TOML spellings
     `sha`, `tag_or_sha` and `hide` must not change.
 21. `SubagentCounts`. `Breaking`. The reported-zero tests must still pass.
