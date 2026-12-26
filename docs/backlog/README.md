@@ -4,6 +4,10 @@ Open work only, one line per item: its title, linked to its file in this
 directory, and its issue number if it has one. The commit that closes an item
 deletes its file and its line.
 
+## Waiting on the owner
+
+- [Codex's gauge disappears when its context window overflows](codex-full-window.md)
+
 ## Harnesses, payloads and config
 
 - [`hudr codex sync` replaces a symlinked `config.toml`](codex-sync-symlink.md)
