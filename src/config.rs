@@ -19,6 +19,7 @@ use crate::state::{
     IngestOptions,
 };
 use crate::theme::{
+    ColorError,
     ColorMode,
     ColorSpec,
     IconMode,
@@ -68,7 +69,8 @@ pub enum ConfigSource {
 }
 
 /// Errors produced while loading or validating `config.toml` or a sibling
-/// `layout.toml`.
+/// `layout.toml`, or while merging a caller's table with
+/// [`Config::apply_value`].
 #[derive(Debug)]
 pub enum ConfigError {
     Io {
@@ -83,6 +85,19 @@ pub enum ConfigError {
         path: Option<PathBuf>,
         message: String,
     },
+    /// A color that does not resolve.
+    Color {
+        path: Option<PathBuf>,
+        err: ConfigColorError,
+    },
+    /// The config with a caller's table merged in does not parse.
+    Override {
+        err: toml::de::Error,
+    },
+    /// The config a caller's table is merged into has no TOML form.
+    Serialize {
+        err: toml::ser::Error,
+    },
 }
 
 impl ConfigError {
@@ -91,7 +106,8 @@ impl ConfigError {
     pub(crate) fn path(&self) -> Option<&Path> {
         match self {
             Self::Io { path, .. } | Self::Parse { path, .. } => Some(path.as_path()),
-            Self::Invalid { path, .. } => path.as_deref(),
+            Self::Invalid { path, .. } | Self::Color { path, .. } => path.as_deref(),
+            Self::Override { .. } | Self::Serialize { .. } => None,
         }
     }
 }
@@ -109,11 +125,50 @@ impl fmt::Display for ConfigError {
                 path: None,
                 message,
             } => write!(f, "invalid configuration: {message}"),
+            Self::Color { path: Some(p), err } => {
+                write!(f, "invalid configuration in {}: {err}", p.display())
+            }
+            Self::Color { path: None, err } => write!(f, "invalid configuration: {err}"),
+            Self::Override { err } => write!(f, "invalid configuration: {err}"),
+            Self::Serialize { err } => write!(
+                f,
+                "invalid configuration: cannot serialize the config being overridden: {err}"
+            ),
         }
     }
 }
 
-impl std::error::Error for ConfigError {}
+impl std::error::Error for ConfigError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Io { err, .. } => Some(err),
+            Self::Parse { err, .. } | Self::Override { err } => Some(err),
+            Self::Color { err, .. } => Some(err),
+            Self::Serialize { err } => Some(err),
+            Self::Invalid { .. } => None,
+        }
+    }
+}
+
+/// A color in the config that does not resolve, with the key that holds it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ConfigColorError {
+    /// The key's full path, such as `palette.dir_fg` or `segments.git.bg`.
+    pub key: String,
+    pub err: ColorError,
+}
+
+impl fmt::Display for ConfigColorError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}: {}", self.key, self.err)
+    }
+}
+
+impl std::error::Error for ConfigColorError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        Some(&self.err)
+    }
+}
 
 /// Built-in statusline segment identifiers.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Deserialize, Serialize)]
@@ -255,6 +310,11 @@ impl Config {
     }
 
     /// Validate semantic constraints and every configured color value.
+    ///
+    /// # Errors
+    ///
+    /// [`ConfigError::Color`] for a color that does not resolve and
+    /// [`ConfigError::Invalid`] for any other value, each with `path`.
     pub fn validate(&self, path: Option<&Path>) -> Result<(), ConfigError> {
         let invalid = |message: String| ConfigError::Invalid {
             path: path.map(Path::to_path_buf),
@@ -298,16 +358,22 @@ impl Config {
             )));
         }
 
-        self.resolve_palette().map_err(invalid)?;
-        self.validate_segment_colors().map_err(invalid)?;
-        Ok(())
+        self.resolve_palette()
+            .and_then(|_| self.validate_segment_colors())
+            .map_err(|err| ConfigError::Color {
+                path: path.map(Path::to_path_buf),
+                err,
+            })
     }
 
-    fn validate_segment_colors(&self) -> Result<(), String> {
+    fn validate_segment_colors(&self) -> Result<(), ConfigColorError> {
         let base = Palette::for_preset(self.theme);
-        let check = |key: &str, c: &Option<ColorSpec>| -> Result<(), String> {
+        let check = |segment: &str, field: &str, c: &Option<ColorSpec>| {
             if let Some(spec) = c {
-                spec.resolve(&base).map_err(|err| format!("{key}: {err}"))?;
+                spec.resolve(&base).map_err(|err| ConfigColorError {
+                    key: format!("segments.{segment}.{field}"),
+                    err,
+                })?;
             }
             Ok(())
         };
@@ -330,8 +396,8 @@ impl Config {
             ("mode", &self.segments.mode.common),
             ("ttft", &self.segments.ttft.common),
         ] {
-            check(&format!("segments.{name}.fg"), &common.fg)?;
-            check(&format!("segments.{name}.bg"), &common.bg)?;
+            check(name, "fg", &common.fg)?;
+            check(name, "bg", &common.bg)?;
         }
 
         let ctx = &self.segments.context;
@@ -345,7 +411,7 @@ impl Config {
             ("empty_bg", &ctx.empty_bg),
             ("empty_fg", &ctx.empty_fg),
         ] {
-            check(&format!("segments.context.{field}"), c)?;
+            check("context", field, c)?;
         }
         Ok(())
     }
@@ -449,6 +515,8 @@ impl Default for CodexConfig {
 
 #[cfg(test)]
 mod tests {
+    use std::error::Error;
+
     use super::*;
 
     #[test]
@@ -527,6 +595,74 @@ mod tests {
             matches!(err, ConfigError::Invalid { .. }),
             "expected Invalid for oversized config, got {err:?}"
         );
+    }
+
+    #[test]
+    fn a_config_error_has_the_error_it_wraps_as_its_source() {
+        let tmp = tempfile::tempdir().unwrap();
+
+        let io = Config::load_from(Some(tmp.path())).unwrap_err();
+        assert!(matches!(io, ConfigError::Io { .. }), "{io:?}");
+        assert!(io.source().unwrap().is::<std::io::Error>());
+
+        let parse = Config::parse_str("theme = [\n", None).unwrap_err();
+        assert!(matches!(parse, ConfigError::Parse { .. }), "{parse:?}");
+        assert!(parse.source().unwrap().is::<toml::de::Error>());
+
+        let color = Config::parse_str("[palette]\ndir_fg = \"#abc\"\n", None).unwrap_err();
+        assert!(matches!(color, ConfigError::Color { .. }), "{color:?}");
+        let source = color.source().unwrap();
+        let expected = ConfigColorError {
+            key: "palette.dir_fg".into(),
+            err: ColorError::Hex { raw: "#abc".into() },
+        };
+        assert_eq!(source.downcast_ref(), Some(&expected));
+        assert_eq!(source.source().unwrap().downcast_ref(), Some(&expected.err));
+
+        let invalid =
+            Config::parse_str("[segments.context]\nwarn_percent = 101.0\n", None).unwrap_err();
+        assert!(invalid.source().is_none(), "{invalid:?}");
+    }
+
+    #[test]
+    fn a_bad_color_is_reported_with_the_key_that_holds_it() {
+        const SEGMENTS: &str = "dir git tokens_in tokens_out model effort subagents background \
+            tasks quota cost session sandbox vim mode ttft";
+        const CONTEXT: &str = "filled_bg filled_fg warn_bg warn_fg critical_bg critical_fg \
+            empty_bg empty_fg";
+        const PALETTE: &str = "separator provider dir git tokens_in tokens_out model effort \
+            subagents background tasks quota cost session sandbox vim mode ttft";
+
+        let mut keys = Vec::new();
+        for segment in SEGMENTS.split_whitespace() {
+            keys.push((format!("segments.{segment}"), "fg".to_string()));
+            keys.push((format!("segments.{segment}"), "bg".to_string()));
+        }
+        for field in CONTEXT.split_whitespace() {
+            keys.push(("segments.context".to_string(), field.to_string()));
+        }
+        for role in PALETTE.split_whitespace() {
+            keys.push(("palette".to_string(), format!("{role}_fg")));
+        }
+
+        let path = Path::new("hudr.toml");
+        for (table, field) in keys {
+            let input = format!("[{table}]\n{field} = \"teal\"\n");
+            let what = format!(
+                "{table}.{field}: unrecognized color 'teal' \
+                 (expected #rrggbb, ansi256:N, 0..=255, or named color)"
+            );
+            assert_eq!(
+                Config::parse_str(&input, Some(path))
+                    .unwrap_err()
+                    .to_string(),
+                format!("invalid configuration in hudr.toml: {what}")
+            );
+            assert_eq!(
+                Config::parse_str(&input, None).unwrap_err().to_string(),
+                format!("invalid configuration: {what}")
+            );
+        }
     }
 
     /// The table a consumer's own `[hudr]` section would carry.

@@ -39,7 +39,15 @@ impl fmt::Display for RenderError {
     }
 }
 
-impl std::error::Error for RenderError {}
+impl std::error::Error for RenderError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Io(err) => Some(err),
+            Self::Config(err) => Some(err),
+            Self::Json(err) => Some(err),
+        }
+    }
+}
 
 impl From<io::Error> for RenderError {
     fn from(err: io::Error) -> Self {
@@ -174,6 +182,8 @@ fn read_stdin(stdin: impl Read) -> io::Result<Vec<u8>> {
 
 #[cfg(test)]
 mod tests {
+    use std::error::Error;
+
     use super::*;
 
     /// Render args with plain output, the config at `config` and a width of
@@ -186,6 +196,27 @@ mod tests {
             width: Some(80),
             ..cli::RenderArgs::default()
         }
+    }
+
+    #[test]
+    fn a_render_error_has_the_error_it_wraps_as_its_source() {
+        let tmp = tempfile::tempdir().unwrap();
+        let render = |stdin: &[u8], config: &Path| {
+            run_render_from_reader(stdin, &mut Vec::new(), &plain_args(config.to_path_buf()))
+                .unwrap_err()
+        };
+
+        let json = render(b"{not json", &tmp.path().join("missing.toml"));
+        assert!(matches!(json, RenderError::Json(_)), "{json:?}");
+        assert!(json.source().unwrap().is::<serde_json::Error>());
+
+        // A directory cannot be read as a config file.
+        let config = render(b"{}", tmp.path());
+        assert!(matches!(config, RenderError::Config(_)), "{config:?}");
+        assert!(config.source().unwrap().is::<config::ConfigError>());
+
+        let io = RenderError::from(io::Error::other("gone"));
+        assert!(io.source().unwrap().is::<io::Error>());
     }
 
     #[test]

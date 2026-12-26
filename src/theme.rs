@@ -2,6 +2,7 @@
 
 use std::ffi::OsString;
 use std::fmt;
+use std::num::ParseIntError;
 
 use serde::{
     Deserialize,
@@ -265,7 +266,11 @@ impl Serialize for ColorSpec {
 
 impl ColorSpec {
     /// Parse this spec into a concrete [`Color`].
-    pub fn resolve(&self, base: &Palette) -> Result<Color, String> {
+    ///
+    /// # Errors
+    ///
+    /// If the text is none of the forms a color can take.
+    pub fn resolve(&self, base: &Palette) -> Result<Color, ColorError> {
         match self {
             Self::Index(n) => Ok(Color::Ansi256(*n)),
             Self::Text(raw) => parse_color_str(raw, base),
@@ -273,15 +278,51 @@ impl ColorSpec {
     }
 }
 
-fn parse_color_str(raw: &str, base: &Palette) -> Result<Color, String> {
+/// Error of [`ColorSpec::resolve`]. Each variant holds the text as configured.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ColorError {
+    /// It starts with `#` but is not `#rrggbb`.
+    Hex { raw: String },
+    /// It starts with `ansi256:` but no index in `0..=255` follows.
+    Ansi256Index { raw: String, err: ParseIntError },
+    /// It is neither of these, nor an index or a known name.
+    Unrecognized { raw: String },
+}
+
+impl fmt::Display for ColorError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Hex { raw } => write!(f, "invalid hex color '{raw}' (expected #rrggbb)"),
+            Self::Ansi256Index { raw, .. } => write!(f, "invalid ansi256 index in '{raw}'"),
+            Self::Unrecognized { raw } => write!(
+                f,
+                "unrecognized color '{raw}' (expected #rrggbb, ansi256:N, 0..=255, or named color)"
+            ),
+        }
+    }
+}
+
+impl std::error::Error for ColorError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Ansi256Index { err, .. } => Some(err),
+            Self::Hex { .. } | Self::Unrecognized { .. } => None,
+        }
+    }
+}
+
+fn parse_color_str(raw: &str, base: &Palette) -> Result<Color, ColorError> {
     let s = raw.trim();
     if let Some(hex) = s.strip_prefix('#') {
+        let invalid = || ColorError::Hex {
+            raw: raw.to_string(),
+        };
         if hex.len() != 6 || !hex.bytes().all(|b| b.is_ascii_hexdigit()) {
-            return Err(format!("invalid hex color '{raw}' (expected #rrggbb)"));
+            return Err(invalid());
         }
-        let r = u8::from_str_radix(&hex[0..2], 16).map_err(|e| e.to_string())?;
-        let g = u8::from_str_radix(&hex[2..4], 16).map_err(|e| e.to_string())?;
-        let b = u8::from_str_radix(&hex[4..6], 16).map_err(|e| e.to_string())?;
+        let r = u8::from_str_radix(&hex[0..2], 16).map_err(|_| invalid())?;
+        let g = u8::from_str_radix(&hex[2..4], 16).map_err(|_| invalid())?;
+        let b = u8::from_str_radix(&hex[4..6], 16).map_err(|_| invalid())?;
         return Ok(Color::Rgb(r, g, b));
     }
 
@@ -289,7 +330,10 @@ fn parse_color_str(raw: &str, base: &Palette) -> Result<Color, String> {
         let idx = rest
             .trim()
             .parse::<u8>()
-            .map_err(|_| format!("invalid ansi256 index in '{raw}'"))?;
+            .map_err(|err| ColorError::Ansi256Index {
+                raw: raw.to_string(),
+                err,
+            })?;
         return Ok(Color::Ansi256(idx));
     }
 
@@ -309,9 +353,9 @@ fn parse_color_str(raw: &str, base: &Palette) -> Result<Color, String> {
         "dim" | "grey" | "gray" => Ok(base.separator),
         "fg" => Ok(base.session),
         "bg" => Ok(base.context_empty_bg),
-        _ => Err(format!(
-            "unrecognized color '{raw}' (expected #rrggbb, ansi256:N, 0..=255, or named color)"
-        )),
+        _ => Err(ColorError::Unrecognized {
+            raw: raw.to_string(),
+        }),
     }
 }
 
@@ -593,6 +637,8 @@ impl IconSet {
 
 #[cfg(test)]
 mod tests {
+    use std::error::Error;
+
     use super::*;
 
     fn env_from<'a>(pairs: &'a [(&'a str, &'a str)]) -> impl Fn(&str) -> Option<OsString> + 'a {
@@ -650,6 +696,56 @@ mod tests {
             base.dir
         );
         assert!(ColorSpec::Text("#zzzzzz".into()).resolve(&base).is_err());
+    }
+
+    #[test]
+    fn a_bad_color_is_refused_with_the_text_as_configured() {
+        let base = Palette::for_preset(ThemePreset::Tokyonight);
+        let error = |raw: &str| ColorSpec::Text(raw.into()).resolve(&base).unwrap_err();
+
+        for raw in [
+            "#",
+            "#abc",
+            "#7aa2f7ff",
+            "#zzzzzz",
+            "#+1+2+3",
+            " #\u{e9}\u{e9}\u{e9} ",
+        ] {
+            assert_eq!(error(raw), ColorError::Hex { raw: raw.into() });
+            assert_eq!(
+                error(raw).to_string(),
+                format!("invalid hex color '{raw}' (expected #rrggbb)")
+            );
+        }
+        for raw in ["ansi256:256", "ansi256:-1", " ansi256: x ", "ansi256:"] {
+            assert!(matches!(error(raw), ColorError::Ansi256Index { .. }));
+            assert_eq!(
+                error(raw).to_string(),
+                format!("invalid ansi256 index in '{raw}'")
+            );
+        }
+        for raw in ["256", " Teal ", ""] {
+            assert_eq!(error(raw), ColorError::Unrecognized { raw: raw.into() });
+            assert_eq!(
+                error(raw).to_string(),
+                format!(
+                    "unrecognized color '{raw}' (expected #rrggbb, ansi256:N, 0..=255, or named color)"
+                )
+            );
+        }
+    }
+
+    #[test]
+    fn a_color_error_has_the_number_error_as_its_source() {
+        let base = Palette::for_preset(ThemePreset::Tokyonight);
+        let error = |raw: &str| ColorSpec::Text(raw.into()).resolve(&base).unwrap_err();
+
+        assert_eq!(
+            error("ansi256:256").source().unwrap().downcast_ref(),
+            "256".parse::<u8>().as_ref().err()
+        );
+        assert!(error("#abc").source().is_none());
+        assert!(error("teal").source().is_none());
     }
 
     const PRESETS: [ThemePreset; 5] = [

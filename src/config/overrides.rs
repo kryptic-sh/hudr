@@ -55,6 +55,15 @@ impl Config {
     /// part of this function's signature: a caller passing its own table must
     /// be on a semver-compatible `toml` version, or its `Value` is a different
     /// type here.
+    ///
+    /// # Errors
+    ///
+    /// [`ConfigError::Override`] if the merged config does not parse,
+    /// [`ConfigError::Serialize`] if this configuration holds a value TOML
+    /// cannot, and otherwise what [`Config::validate`] returns, or
+    /// [`ConfigError::Invalid`] where `value`, or a key in it, is a table and
+    /// should not be, or the other way round. The configuration is then
+    /// unchanged.
     pub fn apply_value(&mut self, value: &toml::Value) -> Result<(), ConfigError> {
         if value.as_table().is_none() {
             return Err(ConfigError::Invalid {
@@ -66,10 +75,8 @@ impl Config {
             });
         }
 
-        let mut merged = toml::Value::try_from(&*self).map_err(|err| ConfigError::Invalid {
-            path: None,
-            message: format!("cannot serialize the config being overridden: {err}"),
-        })?;
+        let mut merged =
+            toml::Value::try_from(&*self).map_err(|err| ConfigError::Serialize { err })?;
         if let Some(over_layout) = value.get("layout").and_then(toml::Value::as_table)
             && let Some(base_layout) = merged.get_mut("layout").and_then(toml::Value::as_table_mut)
         {
@@ -86,13 +93,9 @@ impl Config {
         }
         merge_value(&mut merged, value, "")?;
 
-        let merged: Self =
-            merged
-                .try_into()
-                .map_err(|err: toml::de::Error| ConfigError::Invalid {
-                    path: None,
-                    message: err.to_string(),
-                })?;
+        let merged: Self = merged
+            .try_into()
+            .map_err(|err| ConfigError::Override { err })?;
         merged.validate(None)?;
         *self = merged;
         Ok(())
@@ -142,6 +145,8 @@ fn merge_mismatch(key: &str, base: &str, over: &str) -> ConfigError {
 
 #[cfg(test)]
 mod tests {
+    use std::error::Error;
+
     use super::*;
     use crate::config::tests::override_table;
     use crate::config::{
@@ -367,6 +372,40 @@ mod tests {
 
         // A rejected override leaves the configuration alone.
         assert_eq!(cfg, Config::default());
+    }
+
+    #[test]
+    fn apply_value_keeps_the_parse_error_as_the_source() {
+        let mut cfg = Config::default();
+        let parse = cfg.apply_value(&override_table("bogus = 1")).unwrap_err();
+        assert!(matches!(parse, ConfigError::Override { .. }), "{parse:?}");
+        let source = parse.source().unwrap();
+        assert!(source.is::<toml::de::Error>());
+        assert_eq!(
+            parse.to_string(),
+            format!("invalid configuration: {source}")
+        );
+    }
+
+    // Only a `usize` of 64 bits holds a number past TOML's `i64` integers.
+    #[cfg(target_pointer_width = "64")]
+    #[test]
+    fn apply_value_keeps_the_serialize_error_as_the_source() {
+        let mut cfg = Config::default();
+        cfg.segments.dir.common.max_width = Some(usize::MAX);
+        let serialize = cfg.apply_value(&override_table("")).unwrap_err();
+        assert!(
+            matches!(serialize, ConfigError::Serialize { .. }),
+            "{serialize:?}"
+        );
+        let source = serialize.source().unwrap();
+        assert!(source.is::<toml::ser::Error>());
+        assert_eq!(
+            serialize.to_string(),
+            format!(
+                "invalid configuration: cannot serialize the config being overridden: {source}"
+            )
+        );
     }
 
     #[test]

@@ -26,6 +26,22 @@ and this project adheres to
     and `ansi256:N`.
   - `MAX_STDIN_BYTES` is now `STDIN_MAX_BYTES`, and `logfile::MAX_LOG_BYTES` is
     now `logfile::LOG_MAX_BYTES`.
+- **Breaking (library API):** the errors for config colors and for
+  `Config::apply_value` are typed. Their text is the same.
+  - `theme::ColorSpec::resolve` fails with the new `theme::ColorError` in place
+    of a `String`.
+  - `config::Config::resolve_palette` fails with the new
+    `config::ConfigColorError` in place of a `String`. It holds the key and the
+    `ColorError`.
+  - `config::ConfigError` has three new variants, for errors that were
+    `Invalid`: `Color` for a color that does not resolve, and, from
+    `apply_value`, `Override` for an unknown key or a value its key does not
+    accept (a table where the config has a plain value, or the reverse, is still
+    `Invalid`), and `Serialize` for a config that TOML cannot hold. Add them to
+    an exhaustive `match`, and to code that looks for `Invalid`.
+- Library: `RenderError` and `config::ConfigError` return the error they hold
+  from `source()`. Their own text still includes that error's text, so code that
+  prints the whole chain now shows it more than once.
 - The error for a config where `layout`, `segments`, or the `dir`, `git`,
   `model`, `effort`, `subagents` or `quota` table in `segments`, is not a table
   names a different type, in every command that reports it, the log and the

@@ -69,20 +69,13 @@ harness settings keys and the Codex item names are fixed from outside and stay.
 No new dependency is needed for any item here. Errors are written by hand, as
 today.
 
-2. **Errors drop their source.** `RenderError`, `ConfigError` and `CodexError`
-   have an empty `impl Error`
-   (`git grep -n 'std::error::Error for .* {}' -- src`, 3). Each gets `source`.
-   `Config::apply_value` turns a `toml` error into a `String`: it gets a variant
-   that keeps the error.
+2. **Errors drop their source.** `CodexError` has an empty `impl Error`
+   (`git grep -n 'std::error::Error for .* {}' -- src`, 1). It gets `source`.
 3. **`String` as an error type** in a library
    (`git grep -nE "Result<[^>]*, (String|&'static str)>" -- src`):
-   `ColorSpec::resolve` with `parse_color_str` become a `ColorError` enum;
-   `Config::resolve_palette` and `validate_segment_colors` an error holding the
-   key and that source; `apply_to_document` a named type implementing `Error`,
-   for a `tui` that is not a table. `check_document`'s text is a drift report,
-   not an error: it becomes `Option<String>`. `validate_segment_colors` also
-   formats 40 key strings on every load of a config file: build the key only on
-   error.
+   `apply_to_document` gets a named type implementing `Error`, for a `tui` that
+   is not a table. `check_document`'s text is a drift report, not an error: it
+   becomes `Option<String>`.
 4. **A `_` arm on our own enum.** `push_segment_items` and `omitted_segments`
    (`codex/status_line.rs`) end their `SegmentId` match with `_ => {}`, so a new
    segment is silently neither mapped nor listed as omitted. Name the arms.
@@ -108,7 +101,7 @@ today.
      report it; say so. Only a `Config` changed after loading can reach it.
 8. **Public API docs.** 21 public types and functions have no `///` (fields and
    variants not counted), in `config.rs` and its modules, `theme.rs` and
-   `git.rs`. 23 public functions returning `Result` have no `# Errors`. Counts
+   `git.rs`. 19 public functions returning `Result` have no `# Errors`. Counts
    come from a script over the source;
    `cargo rustdoc --all-features --lib -- -W missing_docs` and
    `cargo clippy --all-features -- -W clippy::missing_errors_doc` list them.
@@ -149,7 +142,7 @@ unit.
    - `layout` has the `[layout]` table with its presets. Finding and loading a
      sibling `layout.toml` stayed in the parent.
    - `validate_segment_colors` stayed in the parent, away from
-     `resolve_palette`: slice 18 changes both.
+     `resolve_palette`.
    - The test helper `override_table` is in the parent's tests, for the children
      too.
 4. Done. **`lib.rs`**: the render from stdin, with `RenderError`, into `run`.
@@ -207,10 +200,15 @@ Each comes with a test where behaviour can change. None adds a dependency.
 17. Done. `[lints.clippy]` has the shared lints. `merge_value` keeps
     `*base = over.clone()`: `toml::Value` derives `Clone`, so `clone_from` would
     save nothing.
-18. **Errors outside Codex** (items 2 and 3): `source` on `RenderError` and
-    `ConfigError`, `ColorError`, the palette error, the `apply_value` variant,
-    the key built only on error. `Breaking`. Test: `source()` is `Some` for each
-    wrapped error. Messages stay as they are.
+18. Done. **Errors outside Codex.**
+    - A color that does not resolve is `ConfigError::Color`, whose
+      `ConfigColorError` names the key (for slice 26).
+    - The text of `RenderError`, `ConfigError` and `ConfigColorError` still
+      holds their source's text, and the CLI prints only the text, never the
+      chain.
+    - The public error enums are not `#[non_exhaustive]`, like every other enum
+      here: before 1.0 a new variant is a `Breaking` entry, and an embedder's
+      exhaustive `match` shows it.
 19. **All Codex API changes:** `CodexError`'s `source`, the `apply_to_document`
     error, `check_document`, `SyncMode`, `load_codex_document` and the `_` arms
     (items 2 to 5). `Breaking`.

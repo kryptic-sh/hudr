@@ -5,7 +5,10 @@ use serde::{
     Serialize,
 };
 
-use super::Config;
+use super::{
+    Config,
+    ConfigColorError,
+};
 use crate::theme::{
     Color,
     ColorSpec,
@@ -15,12 +18,19 @@ use crate::theme::{
 impl Config {
     /// Build the concrete [`Palette`] by layering `[palette]` overrides on top
     /// of `self.theme`.
-    pub fn resolve_palette(&self) -> Result<Palette, String> {
+    ///
+    /// # Errors
+    ///
+    /// If a `[palette]` color does not resolve: the first one, with its key.
+    pub fn resolve_palette(&self) -> Result<Palette, ConfigColorError> {
         let base = Palette::for_preset(self.theme);
         let mut p = base;
-        let apply = |slot: &mut Color, spec: &Option<ColorSpec>, key: &str| -> Result<(), String> {
+        let apply = |slot: &mut Color, spec: &Option<ColorSpec>, key: &str| {
             if let Some(c) = spec {
-                *slot = c.resolve(&base).map_err(|err| format!("{key}: {err}"))?;
+                *slot = c.resolve(&base).map_err(|err| ConfigColorError {
+                    key: key.to_string(),
+                    err,
+                })?;
             }
             Ok(())
         };
