@@ -42,25 +42,18 @@ each), and the long tests.
 ## Names
 
 Before 1.0 a rename keeps no alias. No flag or environment variable is renamed.
-
-Still to rename, the names without a unit (slice 27):
-
-| Old                         | New                   | Kind       | Users see it    |
-| --------------------------- | --------------------- | ---------- | --------------- |
-| `layout.padding`            | `padding_cols`        | config key | config, library |
-| `layout.fallback_width`     | `fallback_width_cols` | config key | config, library |
-| `max_width` on each segment | `max_width_cols`      | config key | config, library |
-| `HudState::ctx_used`        | `ctx_used_tokens`     | field      | library         |
-| `HudState::ctx_window`      | `ctx_window_tokens`   | field      | library         |
+Every planned rename is done.
 
 What a user has to change: an embedder fails to compile until it uses the new
-library name, and a config using one of the three keys above has to be edited.
-Other TOML spellings and all JSON spellings do not change. hrdr
-(`crates/hrdr-tui`) embeds hudr and pins 0.5. Its tests in `hudr_status.rs` read
-`HudState::branch` (now `git`, slice 15) and `subagents_running`,
-`subagents_total` and `subagents_reported` (now `subagents`, slice 21: `Some`
-with the counts where `subagents_reported` is asserted). No other hrdr code
-reads them.
+library name, and a config using `layout.padding`, `layout.fallback_width` or a
+segment's `max_width` has to be edited, as has a table with one of them that an
+embedder passes to `Config::apply_value` (slice 27). Other TOML spellings and
+all JSON spellings do not change. hrdr (`crates/hrdr-tui`) embeds hudr and pins
+0.5. Its tests in `hudr_status.rs` read `HudState::branch` (now `git`, slice 15)
+and `subagents_running`, `subagents_total` and `subagents_reported` (now
+`subagents`, slice 21: `Some` with the counts where `subagents_reported` is
+asserted), and `HudState::ctx_used` and `ctx_window` (now `ctx_used_tokens` and
+`ctx_window_tokens`, slice 27). No other hrdr code reads them.
 
 Checked and fine: the remaining config keys, `HUDR_CONFIG` and `HUDR_LOG`, the
 CLI flags, module names. `HUDR` in `scripts/screenshots.*` is the project's
@@ -193,11 +186,10 @@ Each comes with a test where behaviour can change. None adds a dependency.
     ([how](../design.md#a-config-with-faults)).
     - `Config::load_best_effort` layers `config.toml` and `layout.toml` itself,
       beside `Config::load_from`, and returns no paths (for slice 29).
-27. **The names without a unit** (table above). `Breaking`, with old and new
-    names, and no alias. Update the README's note on Claude's `statusLine`
-    padding, `docs/design.md` and the samples. Proof: a config with an old key
-    keeps its other settings in a render, and `doctor` names the key. At the
-    release, ask the dotfiles session to check its hudr config for the old keys.
+27. Done. **The names without a unit.**
+    - At the release, ask the dotfiles session to check its hudr config for the
+      old keys: `padding` and `fallback_width` in `[layout]` or at the top level
+      of `layout.toml`, and `max_width` in a segment's table.
 
 ### For embedders
 
@@ -256,8 +248,8 @@ entry.
   - hrdr's `docs/backlog/hudr-layout-options.md` lists the library and config
     names that change in 0.8.0 (slices 15, 21 and 27).
   - The README names no source file.
-- **Config keys.** Slice 27 renames three. A render then drops an old key
-  without a sign in the bar: only the log and `doctor` name it.
+- **Config keys.** Slice 27 renamed three. A render drops an old key without a
+  sign in the bar: only the log and `doctor` name it.
 - **Wire names.** Renaming a `HudState` field is safe. Renaming a `HudInput`
   field is not: its Rust name is the JSON name unless `serde` renames it.
 - Nothing uses `module_path!`, `file!`, `#[path]` or a log target.

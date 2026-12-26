@@ -527,13 +527,13 @@ mod tests {
     #[test]
     fn a_value_out_of_range_drops_alone() {
         assert_drops(
-            "[layout]\npadding = -1\nfallback_width = 70\n[segments.dir]\npriority = 256\nmax_width = 99999999999999999999\nbold = true\n",
+            "[layout]\npadding_cols = -1\nfallback_width_cols = 70\n[segments.dir]\npriority = 256\nmax_width_cols = 99999999999999999999\nbold = true\n",
             &[
-                "layout.padding: ",
-                "segments.dir.max_width: ",
+                "layout.padding_cols: ",
+                "segments.dir.max_width_cols: ",
                 "segments.dir.priority: ",
             ],
-            "[layout]\nfallback_width = 70\n[segments.dir]\nbold = true\n",
+            "[layout]\nfallback_width_cols = 70\n[segments.dir]\nbold = true\n",
         );
         assert_drops(
             "[segments.context]\nwarn_percent = 150\ncritical_percent = 80\n[segments.quota]\nshow_below_percent = -1\ngauge = \"used\"\n",
@@ -660,13 +660,13 @@ mod tests {
     #[test]
     fn a_bad_row_leaves_the_other_rows() {
         assert_drops(
-            "[layout]\npadding = 2\n[[layout.lines]]\nleft = [\"dir\"]\nmiddle = [\"git\"]\n[[layout.lines]]\nleft = [\"gti\", \"model\"]\nright = 5\n",
+            "[layout]\npadding_cols = 2\n[[layout.lines]]\nleft = [\"dir\"]\nmiddle = [\"git\"]\n[[layout.lines]]\nleft = [\"gti\", \"model\"]\nright = 5\n",
             &[
                 "layout.lines[0].middle: ",
                 "layout.lines[1].left[0]: ",
                 "layout.lines[1].right: ",
             ],
-            "[layout]\npadding = 2\n[[layout.lines]]\nleft = [\"dir\"]\n[[layout.lines]]\nleft = [\"model\"]\n",
+            "[layout]\npadding_cols = 2\n[[layout.lines]]\nleft = [\"dir\"]\n[[layout.lines]]\nleft = [\"model\"]\n",
         );
         assert_drops(
             "[layout]\nlines = [5, { left = [\"dir\"] }]\n",
@@ -699,15 +699,15 @@ mod tests {
         // A bad key in each: both files keep their other keys.
         let (cfg, problems) = load_files(
             Some("theme = \"nord\"\nbogus = 1\n"),
-            Some("padding = -1\n[[lines]]\nleft = [\"model\", \"gti\"]\n"),
+            Some("padding_cols = -1\n[[lines]]\nleft = [\"model\", \"gti\"]\n"),
         );
         assert_eq!(cfg.theme, ThemePreset::Nord);
         assert_eq!(cfg.layout.lines, model_row);
-        assert_eq!(cfg.layout.padding, 0);
+        assert_eq!(cfg.layout.padding_cols, 0);
         assert_eq!(problems.len(), 2, "{problems:?}");
         assert!(problems[0].starts_with("ignored config keys in config.toml: bogus: "));
         assert!(problems[1].starts_with("ignored config keys in layout.toml: lines[0].left[1]: "));
-        assert!(problems[1].contains("; padding: "));
+        assert!(problems[1].contains("; padding_cols: "));
 
         // A config.toml that is no TOML at all.
         let (cfg, problems) = load_files(Some("theme = [broken\n"), Some(good_layout));
@@ -722,7 +722,7 @@ mod tests {
         for (layout, start) in [
             ("lines = [broken\n", "invalid TOML in layout.toml: "),
             (
-                "[layout]\npadding = 3\n",
+                "[layout]\npadding_cols = 3\n",
                 "ignored config keys in layout.toml: layout: ",
             ),
         ] {

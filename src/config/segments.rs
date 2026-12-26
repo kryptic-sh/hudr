@@ -53,7 +53,7 @@ pub struct CommonSegmentConfig {
     pub bold: bool,
     /// Columns the segment may take, its icon included, before it is cut with a
     /// `…`. `None` sets no limit.
-    pub max_width: Option<usize>,
+    pub max_width_cols: Option<usize>,
 }
 
 impl Default for CommonSegmentConfig {
@@ -64,7 +64,7 @@ impl Default for CommonSegmentConfig {
 
 impl CommonSegmentConfig {
     /// Settings with the default icon and colors, not bold.
-    pub fn new(enabled: bool, priority: u8, max_width: Option<usize>) -> Self {
+    pub fn new(enabled: bool, priority: u8, max_width_cols: Option<usize>) -> Self {
         Self {
             enabled,
             priority,
@@ -72,7 +72,7 @@ impl CommonSegmentConfig {
             fg: None,
             bg: None,
             bold: false,
-            max_width,
+            max_width_cols,
         }
     }
 
@@ -86,7 +86,7 @@ impl CommonSegmentConfig {
             fg: self.fg,
             bg: self.bg,
             bold: Some(self.bold),
-            max_width: self.max_width,
+            max_width_cols: self.max_width_cols,
         }
     }
 }
@@ -103,7 +103,7 @@ struct CommonSegmentPatch {
     fg: Option<ColorSpec>,
     bg: Option<ColorSpec>,
     bold: Option<bool>,
-    max_width: Option<usize>,
+    max_width_cols: Option<usize>,
 }
 
 impl CommonSegmentPatch {
@@ -126,8 +126,8 @@ impl CommonSegmentPatch {
         if let Some(v) = self.bold {
             base.bold = v;
         }
-        if let Some(v) = self.max_width {
-            base.max_width = Some(v);
+        if let Some(v) = self.max_width_cols {
+            base.max_width_cols = Some(v);
         }
         base
     }
@@ -411,9 +411,9 @@ impl Default for SimpleSegmentConfig {
 }
 
 impl SimpleSegmentConfig {
-    fn new(enabled: bool, priority: u8, max_width: Option<usize>) -> Self {
+    fn new(enabled: bool, priority: u8, max_width_cols: Option<usize>) -> Self {
         Self {
-            common: CommonSegmentConfig::new(enabled, priority, max_width),
+            common: CommonSegmentConfig::new(enabled, priority, max_width_cols),
         }
     }
 }
@@ -630,12 +630,12 @@ fg = 244
         // Partial override must preserve per-segment defaults!
         assert!(cfg.segments.dir.common.enabled);
         assert_eq!(cfg.segments.dir.common.priority, 0);
-        assert_eq!(cfg.segments.dir.common.max_width, Some(32));
+        assert_eq!(cfg.segments.dir.common.max_width_cols, Some(32));
         assert!(!cfg.segments.cost.common.enabled);
         assert_eq!(cfg.segments.cost.common.priority, 10);
         assert!(!cfg.segments.session.common.enabled);
         assert_eq!(cfg.segments.session.common.priority, 11);
-        assert_eq!(cfg.segments.session.common.max_width, Some(28));
+        assert_eq!(cfg.segments.session.common.max_width_cols, Some(28));
         assert_eq!(cfg.segments.model.common.priority, 3);
     }
 

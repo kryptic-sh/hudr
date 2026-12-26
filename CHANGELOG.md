@@ -27,13 +27,35 @@ and this project adheres to
   `doctor` still reports such a config as invalid, and `preview` and `codex`
   refuse it. A fault in `layout.toml` no longer affects `config.toml`, or the
   reverse.
+- **Breaking:** three config keys now say that they count columns, and the old
+  names are not read any more. Until you rename them in `config.toml` and
+  `layout.toml`, a render uses the default for that one setting and keeps the
+  rest of your config. Nothing in the bar tells you: the log names the old keys
+  (the first 20 dropped keys in a file), and `hudr doctor` fails and names one
+  at a time. `preview` and `codex` refuse the config. `padding` in Claude's own
+  `statusLine` setting keeps its name.
+  - In `[layout]`, or at the top level of `layout.toml`, `padding` is now
+    `padding_cols` and `fallback_width` is now `fallback_width_cols`.
+  - `max_width` in a segment's table, such as `[segments.dir]`, is now
+    `max_width_cols`.
+- **Breaking (library API):** the fields that hold those settings are renamed
+  with them, and two fields of `state::HudState` now say that they count tokens.
+  - `config::LayoutConfig::padding` is now `padding_cols`, and `fallback_width`
+    is now `fallback_width_cols`.
+  - `config::CommonSegmentConfig::max_width` is now `max_width_cols`.
+  - `HudState::ctx_used` is now `ctx_used_tokens`, and `ctx_window` is now
+    `ctx_window_tokens`. The payload field `ctx_used` keeps its name.
+  - The old config keys fail at run time, not when you compile.
+    `Config::load_from` returns an error for a file with one, and
+    `Config::apply_value` refuses the whole table, so use the new names in the
+    tables you pass to it. `Config::load_best_effort` drops only the old key.
 - **Breaking (library API):** the closure passed to
   `state::ingest_bytes_reporting_with_compact_window` receives the directory
   exactly as the payload sent it, no longer trimmed or sanitized. The signature
   is the same. Use the path for lookups only: a closure that prints it must
   sanitize it first.
 - **Breaking (library API):** these public names changed, with no alias for the
-  old ones. Config keys and payload fields keep their spelling.
+  old ones. These renames change no config key and no payload field.
   - `state::HudState::branch` is now `git`: it holds a `GitInfo`, not only the
     branch.
   - The `style_cfg` field of `config::SimpleSegmentConfig`, `DirSegmentConfig`,

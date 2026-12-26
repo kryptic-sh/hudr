@@ -126,8 +126,8 @@ fn resolve_style(cfg: &CommonSegmentConfig, default_fg: Color, palette: &Palette
     }
 }
 
-fn clamp_opt_width(text: String, max_width: Option<usize>) -> String {
-    match max_width {
+fn clamp_opt_width(text: String, max_width_cols: Option<usize>) -> String {
+    match max_width_cols {
         Some(limit) => truncate_text_to_width(&text, limit),
         None => text,
     }
@@ -145,7 +145,7 @@ fn simple_segment(
         return None;
     }
     let icon = cfg.icon.as_deref().unwrap_or(default_icon);
-    let text = clamp_opt_width(format_with_icon(icon, value), cfg.max_width);
+    let text = clamp_opt_width(format_with_icon(icon, value), cfg.max_width_cols);
     if text.is_empty() {
         return None;
     }
@@ -349,12 +349,12 @@ fn build_context(
     }
 
     let pct = state.used_pct.map_or(0.0, clamp_percent);
-    let used = state.ctx_used.unwrap_or(0);
+    let used = state.ctx_used_tokens.unwrap_or(0);
     if !cfg.show_when_empty && used == 0 && pct == 0.0 {
         return None;
     }
 
-    let Some(max) = state.ctx_window else {
+    let Some(max) = state.ctx_window_tokens else {
         let plain = windowless_label(state, used, pct)?;
         return Some(BuiltSegment {
             id: SegmentId::Context,
@@ -402,11 +402,11 @@ fn build_context(
 /// The context text when the window size is unknown, or `None` when nothing was
 /// reported.
 fn windowless_label(state: &HudState, used: u64, pct: f64) -> Option<String> {
-    if state.ctx_used.is_some_and(|u| u > 0) {
+    if state.ctx_used_tokens.is_some_and(|u| u > 0) {
         Some(format!("{} ctx", fmt_tokens(used)))
     } else if state.used_pct.is_some() {
         Some(format!("{pct:.0}% ctx"))
-    } else if state.ctx_used.is_some() {
+    } else if state.ctx_used_tokens.is_some() {
         Some(format!("{} ctx", fmt_tokens(used)))
     } else {
         None
@@ -482,7 +482,7 @@ fn build_model(
                 style: model_style,
             },
         ];
-        if let Some(limit) = cfg.common.max_width {
+        if let Some(limit) = cfg.common.max_width_cols {
             runs = truncate_runs_to_width(&runs, limit);
         }
         if runs.is_empty() {
@@ -609,7 +609,7 @@ fn build_cost(
     } else {
         format_with_icon(icon, &text)
     };
-    let clamped = clamp_opt_width(value, cfg.max_width);
+    let clamped = clamp_opt_width(value, cfg.max_width_cols);
     if clamped.is_empty() {
         return None;
     }
@@ -794,7 +794,7 @@ mod tests {
             r#"
             icons = "none"
             [segments.model]
-            max_width = 25
+            max_width_cols = 25
             "#,
             None,
         )
@@ -815,12 +815,12 @@ mod tests {
         assert!(combined.ends_with('…'));
         assert_eq!(seg.runs[0].style.fg, Some(palette.provider));
 
-        // max_width = 0 omits the segment instead of emitting an empty run.
+        // max_width_cols = 0 omits the segment instead of emitting an empty run.
         let cfg_zero = Config::parse_str(
             r#"
             icons = "none"
             [segments.model]
-            max_width = 0
+            max_width_cols = 0
             "#,
             None,
         )
@@ -846,8 +846,8 @@ mod tests {
 
         // hrdr compaction trigger flips filled_bg to critical_bg even below 85%.
         let state_compact = HudState {
-            ctx_used: Some(150_000),
-            ctx_window: Some(200_000),
+            ctx_used_tokens: Some(150_000),
+            ctx_window_tokens: Some(200_000),
             used_pct: Some(75.0),
             compaction: Some(CompactionThreshold {
                 enabled: true,
@@ -868,8 +868,8 @@ mod tests {
 
         // trigger_tokens == 0 does not falsely trigger critical.
         let state_zero_trigger = HudState {
-            ctx_used: Some(20_000),
-            ctx_window: Some(200_000),
+            ctx_used_tokens: Some(20_000),
+            ctx_window_tokens: Some(200_000),
             used_pct: Some(10.0),
             compaction: Some(CompactionThreshold {
                 enabled: true,
@@ -888,10 +888,10 @@ mod tests {
         .unwrap();
         assert_eq!(seg_ok.runs[0].style.bg, Some(palette.context_filled_bg));
 
-        // ctx_window == None with ctx_used == Some(0) and used_pct == Some(25.0) prefers "25% ctx".
+        // ctx_window_tokens == None with ctx_used_tokens == Some(0) and used_pct == Some(25.0) prefers "25% ctx".
         let state_pct_only = HudState {
-            ctx_used: Some(0),
-            ctx_window: None,
+            ctx_used_tokens: Some(0),
+            ctx_window_tokens: None,
             used_pct: Some(25.0),
             ..HudState::default()
         };

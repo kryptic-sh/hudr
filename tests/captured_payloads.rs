@@ -36,12 +36,15 @@ fn the_captured_claude_code_2_1_337_payload_reads_as_expected_and_drops_no_field
     assert_eq!(state.tokens_in, Some(69_772));
     assert_eq!(state.tokens_out, Some(4));
     // `current_usage`: 2 input + 41,214 cache writes + 28,556 cache reads.
-    assert_eq!(state.ctx_used, Some(69_772));
+    assert_eq!(state.ctx_used_tokens, Some(69_772));
     assert_eq!(state.used_pct, Some(14.0));
     // 69,772 at 14% of a 1M model works out to a 498k window...
-    assert_eq!(state.ctx_window, Some(498_371));
+    assert_eq!(state.ctx_window_tokens, Some(498_371));
     // ...which the configured 500k auto-compact window agrees with.
-    assert_eq!(ingest(CLAUDE_CODE, Some(500_000)).ctx_window, Some(500_000));
+    assert_eq!(
+        ingest(CLAUDE_CODE, Some(500_000)).ctx_window_tokens,
+        Some(500_000)
+    );
 
     // Only the weekly window is sent: 29% used.
     let [quota] = state.quotas.as_slice() else {
@@ -61,11 +64,11 @@ fn the_captured_antigravity_cli_1_5_25_payload_reads_as_expected_and_drops_no_fi
     assert_eq!(state.effort.as_deref(), Some("medium"));
     assert_eq!(state.tokens_in, Some(21_868));
     assert_eq!(state.tokens_out, Some(33));
-    assert_eq!(state.ctx_used, Some(15_891));
+    assert_eq!(state.ctx_used_tokens, Some(15_891));
     // Antigravity's own percentage, and the model's window: a configured
     // Claude Code window never applies here.
     assert_eq!(state.used_pct, Some(2.0854949951171875));
-    assert_eq!(state.ctx_window, Some(1_048_576));
+    assert_eq!(state.ctx_window_tokens, Some(1_048_576));
     assert_eq!(state.agent_state.as_deref(), Some("idle"));
     assert_eq!(state.cycle_mode.as_deref(), Some("auto"));
     assert_eq!(state.terminal_width, Some(80));

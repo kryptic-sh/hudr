@@ -359,6 +359,84 @@ fn a_bad_config_key_costs_a_render_only_that_key_and_is_only_logged() {
     assert!(logged.contains("; layout.left[1]: unknown variant `gti`"));
 }
 
+/// Each config key that was renamed to say its unit: its table, the old name,
+/// and other settings, which start in that table.
+const KEYS_RENAMED_FOR_THEIR_UNIT: [(&str, &str, &str); 4] = [
+    ("layout", "padding", "left = [\"model\", \"dir\"]"),
+    ("layout", "fallback_width", "left = [\"model\", \"dir\"]"),
+    (
+        "segments.session",
+        "max_width",
+        "enabled = true\n[layout]\nleft = [\"session\", \"dir\"]",
+    ),
+    // A segment with keys of its own is parsed in another way.
+    ("segments.dir", "max_width", "style = \"tilde\""),
+];
+
+#[test]
+fn an_old_key_without_its_unit_costs_a_render_only_that_key_and_is_logged() {
+    // Long enough that each of the keys, where it is accepted, shortens the bar.
+    let payload = br#"{"cwd":"/srv/alpha/bravo","model":"charlie-delta-echo","session_name":"foxtrot-golf-hotel"}"#;
+    for (table, old, other) in KEYS_RENAMED_FOR_THEIR_UNIT {
+        let render_with_line = |line: &str| {
+            let sandbox = tempfile::tempdir().unwrap();
+            let log = sandbox.path().join("hudr.log");
+            let config = format!("separator = \" ~ \"\n[{table}]\n{line}\n{other}\n");
+            std::fs::write(log.with_file_name("hudr.toml"), config).unwrap();
+            // Padding needs a width to come off, and a fallback width needs that
+            // there is no other.
+            let args: &[&str] = match old {
+                "padding" => &["--width", "40"],
+                _ => &[],
+            };
+            let out = render_logging_to(&log, payload, args);
+            assert!(out.status.success(), "{table}.{line}");
+            assert_eq!(String::from_utf8_lossy(&out.stderr), "", "{table}.{line}");
+            let logged = std::fs::read_to_string(&log).unwrap_or_default();
+            (String::from_utf8(out.stdout).unwrap(), logged)
+        };
+
+        let (without, logged) = render_with_line("");
+        assert_eq!(logged, "", "{table}");
+        assert!(without.contains(" ~ "), "{table}: {without:?}");
+        let (with_new, logged) = render_with_line(&format!("{old}_cols = 12"));
+        assert_eq!(logged, "", "{table}.{old}");
+        assert_ne!(with_new, without, "{table}.{old}");
+
+        let (with_old, logged) = render_with_line(&format!("{old} = 12"));
+        assert_eq!(with_old, without, "{table}.{old}");
+        assert_eq!(logged.lines().count(), 1, "got {logged:?}");
+        let named = format!("hudr.toml: {table}.{old}: unknown field `{old}`");
+        assert!(logged.contains(&named), "no {named:?} in {logged:?}");
+    }
+}
+
+#[test]
+fn doctor_fails_on_an_old_key_without_its_unit_and_names_it() {
+    let sandbox = tempfile::tempdir().unwrap();
+    let cfg = sandbox.path().join("hudr.toml");
+    for (table, old, other) in KEYS_RENAMED_FOR_THEIR_UNIT {
+        let doctor_with_key = |key: &str| {
+            std::fs::write(&cfg, format!("[{table}]\n{key} = 12\n{other}\n")).unwrap();
+            let out = hudr_cmd()
+                .arg("--config")
+                .arg(&cfg)
+                .arg("doctor")
+                .output()
+                .unwrap();
+            (out.status.success(), String::from_utf8(out.stdout).unwrap())
+        };
+
+        let (ok, report) = doctor_with_key(&format!("{old}_cols"));
+        assert!(ok, "{table}.{old}: {report}");
+        let (ok, report) = doctor_with_key(old);
+        assert!(!ok, "{table}.{old}: {report}");
+        assert!(report.contains("config: ERROR: "), "{table}: {report}");
+        let named = format!("unknown field `{old}`");
+        assert!(report.contains(&named), "{table}: {report}");
+    }
+}
+
 #[test]
 fn commands_other_than_a_render_refuse_a_bad_config_key_and_name_it() {
     let sandbox = tempfile::tempdir().unwrap();

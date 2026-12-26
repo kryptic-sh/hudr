@@ -40,7 +40,7 @@ confirmed both on 2026-12-26 with Claude Code 2.1.358, at 60, 80, 120 and 228
 columns: the visible area was `$COLUMNS - 4`, and `$COLUMNS - 8` with
 `"padding": 2`. hudr takes the built-in indent off `$COLUMNS`
 (`CLAUDE_INSET_COLS` in `src/render.rs`). It does not read the setting, so
-`layout.padding` has to make up for that.
+`layout.padding_cols` has to make up for that.
 
 To capture a payload, for instance after a harness release, hand the status line
 to a script that saves stdin, then scrub paths, ids and the account email:

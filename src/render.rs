@@ -46,8 +46,9 @@ const CLAUDE_INSET_COLS: u16 = 4;
 /// Render `state` into a complete ANSI status bar terminated by `\n`.
 ///
 /// The width comes from `cli_width`, the payload, `$COLUMNS` or
-/// `config.layout.fallback_width`, as in [`resolve_width`]. Under Claude Code,
-/// the columns it indents the status line by are first taken off `$COLUMNS`.
+/// `config.layout.fallback_width_cols`, as in [`resolve_width`]. Under Claude
+/// Code, the columns it indents the status line by are first taken off
+/// `$COLUMNS`.
 pub fn render(state: &HudState, config: &Config, cli_width: Option<u16>) -> String {
     render_in_env(state, config, cli_width, |k| std::env::var_os(k))
 }
@@ -88,8 +89,8 @@ fn render_in_env(
         state.terminal_width,
         env,
         columns_inset,
-        config.layout.fallback_width,
-        config.layout.padding,
+        config.layout.fallback_width_cols,
+        config.layout.padding_cols,
     );
     render_with(state, config, color_mode, avail_width)
 }
@@ -160,7 +161,8 @@ pub fn render_with(
 }
 
 /// Resolve the available terminal column budget from CLI flag, harness JSON,
-/// `$COLUMNS`, and `config.layout.fallback_width`, minus `config.layout.padding`.
+/// `$COLUMNS`, and `config.layout.fallback_width_cols`, minus
+/// `config.layout.padding_cols`.
 ///
 /// It is not told the harness, so `$COLUMNS` counts in full; [`render`] also
 /// takes off the columns Claude Code indents the status line by.
@@ -173,8 +175,8 @@ pub fn resolve_width(
         cli_width,
         json_width,
         |k| std::env::var_os(k),
-        config.layout.fallback_width,
-        config.layout.padding,
+        config.layout.fallback_width_cols,
+        config.layout.padding_cols,
     )
 }
 
@@ -183,10 +185,17 @@ pub fn resolve_width_with(
     cli_width: Option<u16>,
     json_width: Option<u16>,
     env: impl Fn(&str) -> Option<OsString>,
-    fallback_width: Option<u16>,
-    padding: u16,
+    fallback_width_cols: Option<u16>,
+    padding_cols: u16,
 ) -> Option<usize> {
-    resolve_width_inset(cli_width, json_width, env, 0, fallback_width, padding)
+    resolve_width_inset(
+        cli_width,
+        json_width,
+        env,
+        0,
+        fallback_width_cols,
+        padding_cols,
+    )
 }
 
 /// [`resolve_width_with`], taking `columns_inset` off a width that comes from
@@ -196,8 +205,8 @@ fn resolve_width_inset(
     json_width: Option<u16>,
     env: impl Fn(&str) -> Option<OsString>,
     columns_inset: u16,
-    fallback_width: Option<u16>,
-    padding: u16,
+    fallback_width_cols: Option<u16>,
+    padding_cols: u16,
 ) -> Option<usize> {
     let raw = cli_width
         .or_else(|| json_width.filter(|&w| w > 0))
@@ -209,8 +218,8 @@ fn resolve_width_inset(
                 .filter(|&w| w > 0)
                 .map(|w| w.saturating_sub(columns_inset))
         })
-        .or_else(|| fallback_width.filter(|&w| w > 0))?;
-    Some(usize::from(raw.saturating_sub(padding)))
+        .or_else(|| fallback_width_cols.filter(|&w| w > 0))?;
+    Some(usize::from(raw.saturating_sub(padding_cols)))
 }
 
 #[cfg(test)]
@@ -406,11 +415,11 @@ mod tests {
             terminal_width: Some(70),
             ..plain.clone()
         };
-        let fallback = "[layout]\nfallback_width = 50\n";
+        let fallback = "[layout]\nfallback_width_cols = 50\n";
         let cases = [
             ("--width", &plain, "", Some(90), Some(120), 90),
             ("terminal_width", &with_width, "", None, Some(120), 70),
-            ("fallback_width", &plain, fallback, None, None, 50),
+            ("fallback_width_cols", &plain, fallback, None, None, 50),
         ];
         for (source, state, config, cli_width, columns, want) in cases {
             let line = render_in_columns(state, config, cli_width, columns);
@@ -424,7 +433,7 @@ mod tests {
 
     #[test]
     fn layout_padding_stacks_on_the_claude_indent() {
-        let config = "[layout]\npadding = 4\n";
+        let config = "[layout]\npadding_cols = 4\n";
         let line = render_in_columns(&split_state(HarnessKind::Claude), config, None, Some(80));
         assert_eq!(UnicodeWidthStr::width(line.as_str()), 72, "{line:?}");
         assert!(line.ends_with("q:7d 96%"), "{line:?}");
@@ -435,7 +444,7 @@ mod tests {
         let state = split_state(HarnessKind::Claude);
         for columns in 1..=4 {
             // A fallback width must not step in for a width that is known.
-            let config = "[layout]\nfallback_width = 50\n";
+            let config = "[layout]\nfallback_width_cols = 50\n";
             assert_eq!(
                 render_in_columns(&state, config, None, Some(columns)),
                 "",

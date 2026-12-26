@@ -178,7 +178,7 @@ pub(super) mod tests {
             fg: Some(ColorSpec::Index(priority)),
             bg: Some(ColorSpec::Text(format!("#0b{priority:02x}0c"))),
             bold: true,
-            max_width: Some(usize::from(priority) + 8),
+            max_width_cols: Some(usize::from(priority) + 8),
         }
     }
 
@@ -195,8 +195,8 @@ pub(super) mod tests {
 
         cfg.layout.preset = LayoutPreset::TwoLine;
         cfg.layout.mode = LayoutMode::Wrap;
-        cfg.layout.padding = 2;
-        cfg.layout.fallback_width = Some(60);
+        cfg.layout.padding_cols = 2;
+        cfg.layout.fallback_width_cols = Some(60);
         cfg.layout.left = vec![SegmentId::Dir];
         cfg.layout.right = vec![SegmentId::Cost];
         cfg.layout.lines = vec![LayoutLine {
@@ -306,15 +306,15 @@ pub(super) mod tests {
         assert_eq!(cfg.icons, IconMode::Ascii);
         assert_eq!(cfg.color, ColorMode::Never);
         assert_eq!(cfg.separator, " · ");
-        assert_eq!(cfg.layout.padding, 2);
-        assert_eq!(cfg.layout.fallback_width, Some(60));
+        assert_eq!(cfg.layout.padding_cols, 2);
+        assert_eq!(cfg.layout.fallback_width_cols, Some(60));
         assert_eq!(cfg.layout.right, vec![SegmentId::Cost]);
         assert_eq!(
             cfg.palette.dir_fg,
             Some(ColorSpec::Text("#010203".to_string()))
         );
         assert_eq!(cfg.segments.dir.common.priority, 42);
-        assert_eq!(cfg.segments.dir.common.max_width, Some(50));
+        assert_eq!(cfg.segments.dir.common.max_width_cols, Some(50));
         assert_eq!(cfg.segments.git.detached, DetachedMode::Hide);
         assert_eq!(cfg.segments.context.warn_percent, 60.0);
         assert_eq!(cfg.segments.quota.warn_remaining_percent, 40.0);
@@ -331,12 +331,12 @@ pub(super) mod tests {
     #[test]
     fn apply_value_merges_nested_tables_leaf_by_leaf() {
         let mut cfg = non_default_config();
-        cfg.apply_value(&override_table("[layout]\nfallback_width = 40"))
+        cfg.apply_value(&override_table("[layout]\nfallback_width_cols = 40"))
             .unwrap();
 
-        assert_eq!(cfg.layout.fallback_width, Some(40));
+        assert_eq!(cfg.layout.fallback_width_cols, Some(40));
         assert_eq!(cfg.layout.mode, LayoutMode::Wrap);
-        assert_eq!(cfg.layout.padding, 2);
+        assert_eq!(cfg.layout.padding_cols, 2);
         assert_eq!(cfg.layout.left, vec![SegmentId::Dir]);
         assert_eq!(cfg.layout.right, vec![SegmentId::Cost]);
     }
@@ -352,7 +352,7 @@ pub(super) mod tests {
         assert_eq!(cfg.segments.dir.style, DirStyle::Tilde);
         assert_eq!(cfg.segments.dir.common.fg, Some(ColorSpec::Index(75)));
         assert_eq!(cfg.segments.dir.common.priority, 42);
-        assert_eq!(cfg.segments.dir.common.max_width, Some(50));
+        assert_eq!(cfg.segments.dir.common.max_width_cols, Some(50));
 
         let mut expected = non_default_config();
         expected.segments.dir.style = DirStyle::Tilde;
@@ -394,7 +394,7 @@ pub(super) mod tests {
     #[test]
     fn apply_value_keeps_the_serialize_error_as_the_source() {
         let mut cfg = Config::default();
-        cfg.segments.dir.common.max_width = Some(usize::MAX);
+        cfg.segments.dir.common.max_width_cols = Some(usize::MAX);
         let serialize = cfg.apply_value(&override_table("")).unwrap_err();
         assert!(
             matches!(serialize, ConfigError::Serialize { .. }),
@@ -437,19 +437,19 @@ pub(super) mod tests {
     #[test]
     fn apply_value_is_idempotent() {
         let over = override_table(
-            "[layout]\nfallback_width = 40\nleft = [\"dir\", \"git\"]\n[segments.dir]\npriority = 3\n",
+            "[layout]\nfallback_width_cols = 40\nleft = [\"dir\", \"git\"]\n[segments.dir]\npriority = 3\n",
         );
 
         let mut once = non_default_config();
         once.apply_value(&over).unwrap();
-        assert_eq!(once.layout.fallback_width, Some(40));
+        assert_eq!(once.layout.fallback_width_cols, Some(40));
         assert_eq!(once.layout.left, vec![SegmentId::Dir, SegmentId::Git]);
         assert_eq!(once.segments.dir.common.priority, 3);
 
         let mut twice = non_default_config();
         twice.apply_value(&over).unwrap();
         twice.apply_value(&over).unwrap();
-        assert_eq!(twice.layout.fallback_width, Some(40));
+        assert_eq!(twice.layout.fallback_width_cols, Some(40));
         // An array replaces what the config had, so a second application does
         // not append to it.
         assert_eq!(twice.layout.left, vec![SegmentId::Dir, SegmentId::Git]);

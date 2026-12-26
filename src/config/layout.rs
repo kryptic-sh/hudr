@@ -98,8 +98,8 @@ pub struct LayoutLine {
 struct LayoutPatch {
     preset: Option<LayoutPreset>,
     mode: Option<LayoutMode>,
-    padding: Option<u16>,
-    fallback_width: Option<u16>,
+    padding_cols: Option<u16>,
+    fallback_width_cols: Option<u16>,
     left: Option<Vec<SegmentId>>,
     right: Option<Vec<SegmentId>>,
     lines: Option<Vec<LayoutLine>>,
@@ -116,10 +116,10 @@ pub struct LayoutConfig {
     pub preset: LayoutPreset,
     pub mode: LayoutMode,
     /// Columns taken off the available width, wherever that comes from.
-    pub padding: u16,
+    pub padding_cols: u16,
     /// Width in columns when neither the caller, the payload nor `$COLUMNS`
     /// gives one. With `None` or zero such a line is not fitted at all.
-    pub fallback_width: Option<u16>,
+    pub fallback_width_cols: Option<u16>,
     pub left: Vec<SegmentId>,
     pub right: Vec<SegmentId>,
     /// Optional multi-line rows (`[[layout.lines]]`). When non-empty, each
@@ -149,8 +149,8 @@ impl From<LayoutPatch> for LayoutConfig {
         Self {
             preset,
             mode: raw.mode.unwrap_or_default(),
-            padding: raw.padding.unwrap_or(0),
-            fallback_width: raw.fallback_width,
+            padding_cols: raw.padding_cols.unwrap_or(0),
+            fallback_width_cols: raw.fallback_width_cols,
             left,
             right,
             lines,
@@ -169,8 +169,8 @@ impl From<LayoutConfig> for LayoutPatch {
         Self {
             preset: Some(cfg.preset),
             mode: Some(cfg.mode),
-            padding: Some(cfg.padding),
-            fallback_width: cfg.fallback_width,
+            padding_cols: Some(cfg.padding_cols),
+            fallback_width_cols: cfg.fallback_width_cols,
             left,
             right,
             lines,
@@ -186,8 +186,8 @@ impl LayoutConfig {
         Self {
             preset,
             mode: LayoutMode::Truncate,
-            padding: 0,
-            fallback_width: None,
+            padding_cols: 0,
+            fallback_width_cols: None,
             left,
             right,
             lines,

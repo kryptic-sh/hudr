@@ -140,18 +140,18 @@ pub struct HudState {
     /// names.
     pub git: Option<GitInfo>,
     /// The harness's own total, like `tokens_out`; the context gauge reads
-    /// `ctx_used`.
+    /// `ctx_used_tokens`.
     pub tokens_in: Option<u64>,
     pub tokens_out: Option<u64>,
     /// Tokens in the context, worked out from the percentage and the window
     /// where the payload has no count.
-    pub ctx_used: Option<u64>,
+    pub ctx_used_tokens: Option<u64>,
     /// The window `used_pct` is measured against: for Claude Code, the
     /// auto-compact window its percentage implies; else the model's full
     /// context window.
-    pub ctx_window: Option<u64>,
-    /// The payload's own, else worked out from `ctx_used` and `ctx_window`;
-    /// clamped to between 0 and 100 either way.
+    pub ctx_window_tokens: Option<u64>,
+    /// The payload's own, else worked out from `ctx_used_tokens` and
+    /// `ctx_window_tokens`; clamped to between 0 and 100 either way.
     pub used_pct: Option<f64>,
     pub compaction: Option<CompactionThreshold>,
     pub provider: Option<String>,
@@ -346,8 +346,8 @@ fn derive_state(
         git,
         tokens_in: usage.tokens_in,
         tokens_out: usage.tokens_out,
-        ctx_used: usage.ctx_used,
-        ctx_window: usage.ctx_window,
+        ctx_used_tokens: usage.ctx_used_tokens,
+        ctx_window_tokens: usage.ctx_window_tokens,
         used_pct: usage.used_pct,
         compaction,
         provider,
@@ -660,8 +660,8 @@ mod tests {
         assert_eq!(state.effort.as_deref(), Some("medium"));
         assert_eq!(state.tokens_in, Some(88_244));
         assert_eq!(state.tokens_out, Some(61_074));
-        assert_eq!(state.ctx_used, Some(63_382 + 20_857));
-        assert_eq!(state.ctx_window, Some(1_048_576));
+        assert_eq!(state.ctx_used_tokens, Some(63_382 + 20_857));
+        assert_eq!(state.ctx_window_tokens, Some(1_048_576));
         assert_eq!(state.used_pct, Some(14.24));
         assert_eq!(
             state.subagents,
@@ -713,8 +713,8 @@ mod tests {
         assert_eq!(state.harness, HarnessKind::Claude);
         assert_eq!(state.cwd.as_deref(), Some("/"));
         assert_eq!(state.effort, None);
-        assert_eq!(state.ctx_used, Some(0));
-        assert_eq!(state.ctx_window, Some(200_000));
+        assert_eq!(state.ctx_used_tokens, Some(0));
+        assert_eq!(state.ctx_window_tokens, Some(200_000));
         let [q] = state.quotas.as_slice() else {
             panic!("expected one rate-limit window, got {:?}", state.quotas);
         };
@@ -798,7 +798,7 @@ mod tests {
         assert_eq!(state.harness, HarnessKind::Claude);
         assert_eq!(state.effort.as_deref(), Some("high"));
         assert_eq!(state.model_name.as_deref(), Some("Opus 5.5"));
-        assert_eq!(state.ctx_window, Some(1_000_000));
+        assert_eq!(state.ctx_window_tokens, Some(1_000_000));
     }
 
     #[test]
@@ -841,8 +841,8 @@ mod tests {
         assert_eq!(state.model_name.as_deref(), Some("qwen3"));
         assert_eq!(state.tokens_in, Some(1200));
         assert_eq!(state.tokens_out, Some(90));
-        assert_eq!(state.ctx_used, Some(900));
-        assert_eq!(state.ctx_window, Some(1000));
+        assert_eq!(state.ctx_used_tokens, Some(900));
+        assert_eq!(state.ctx_window_tokens, Some(1000));
         assert_eq!(
             state.compaction,
             Some(CompactionThreshold {
@@ -876,8 +876,8 @@ mod tests {
         assert_eq!(state.sandbox.as_deref(), Some("workspace-write"));
         assert_eq!(state.tokens_in, Some(5000));
         assert_eq!(state.tokens_out, Some(800));
-        assert_eq!(state.ctx_used, Some(3000));
-        assert_eq!(state.ctx_window, Some(272_000));
+        assert_eq!(state.ctx_used_tokens, Some(3000));
+        assert_eq!(state.ctx_window_tokens, Some(272_000));
     }
 
     #[test]
@@ -1023,8 +1023,8 @@ mod tests {
         assert_eq!(from_struct.model_name.as_deref(), Some("Gemini 4 Argon"));
         assert_eq!(from_struct.effort.as_deref(), Some("medium"));
         assert_eq!(from_struct.provider.as_deref(), Some("google"));
-        assert_eq!(from_struct.ctx_used, Some(63_382 + 7 + 20_857));
-        assert_eq!(from_struct.ctx_window, Some(1_048_576));
+        assert_eq!(from_struct.ctx_used_tokens, Some(63_382 + 7 + 20_857));
+        assert_eq!(from_struct.ctx_window_tokens, Some(1_048_576));
         assert_eq!(from_struct.used_pct, Some(14.24));
         assert_eq!(
             from_struct.compaction,

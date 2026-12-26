@@ -203,7 +203,7 @@ pub(super) fn build_quota(
             palette,
         ));
     }
-    if let Some(limit) = cfg.common.max_width {
+    if let Some(limit) = cfg.common.max_width_cols {
         runs = truncate_runs_to_width(&runs, limit);
     }
     if runs.is_empty() {

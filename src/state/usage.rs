@@ -12,9 +12,9 @@ use crate::format::clamp_percent;
 pub(super) struct ExtractedUsage {
     pub(super) tokens_in: Option<u64>,
     pub(super) tokens_out: Option<u64>,
-    pub(super) ctx_used: Option<u64>,
-    pub(super) ctx_window: Option<u64>,
-    /// The model's context window, which `ctx_window` may be narrower than.
+    pub(super) ctx_used_tokens: Option<u64>,
+    pub(super) ctx_window_tokens: Option<u64>,
+    /// The model's context window, which `ctx_window_tokens` may be narrower than.
     pub(super) full_window: Option<u64>,
     pub(super) used_pct: Option<f64>,
 }
@@ -76,17 +76,17 @@ pub(super) fn extract_usage(
     // `total_input_tokens` over the model's window (captured from 1.5.25),
     // not the current context hudr shows, so it cannot be turned back into a
     // window.
-    let ctx_window = if harness == HarnessKind::Claude {
+    let ctx_window_tokens = if harness == HarnessKind::Claude {
         gauge_window(token_count, reported_pct, full_window, compact_window)
     } else {
         full_window
     };
-    let ctx_used = token_count.or_else(|| match (explicit_pct, ctx_window) {
+    let ctx_used_tokens = token_count.or_else(|| match (explicit_pct, ctx_window_tokens) {
         (Some(pct), Some(w)) => Some(((pct / 100.0) * w as f64).round() as u64),
         _ => None,
     });
 
-    let used_pct = explicit_pct.or_else(|| match (ctx_used, ctx_window) {
+    let used_pct = explicit_pct.or_else(|| match (ctx_used_tokens, ctx_window_tokens) {
         (Some(used), Some(w)) if w > 0 => Some(clamp_percent((used as f64 / w as f64) * 100.0)),
         _ => None,
     });
@@ -94,8 +94,8 @@ pub(super) fn extract_usage(
     ExtractedUsage {
         tokens_in,
         tokens_out,
-        ctx_used,
-        ctx_window,
+        ctx_used_tokens,
+        ctx_window_tokens,
         full_window,
         used_pct,
     }
@@ -160,7 +160,7 @@ fn gauge_window(
 
 pub(super) fn extract_compaction(
     raw: &HudInput,
-    ctx_window: Option<u64>,
+    ctx_window_tokens: Option<u64>,
 ) -> Option<CompactionThreshold> {
     let enabled = raw
         .compaction
@@ -178,7 +178,7 @@ pub(super) fn extract_compaction(
         .and_then(|c| c.reserved)
         .or(raw.compaction_reserved);
 
-    let trigger_tokens = trigger_at.or_else(|| match (ctx_window, reserved) {
+    let trigger_tokens = trigger_at.or_else(|| match (ctx_window_tokens, reserved) {
         (Some(w), Some(r)) => Some(w.saturating_sub(r)),
         _ => None,
     })?;
@@ -212,7 +212,11 @@ mod tests {
                 }}}}"#
             );
             let state = ingest_bytes(json.as_bytes(), &IngestOptions::default()).unwrap();
-            (state.ctx_used, state.ctx_window, state.used_pct)
+            (
+                state.ctx_used_tokens,
+                state.ctx_window_tokens,
+                state.used_pct,
+            )
         };
         // Claude Code with auto-compact at 500k on a 1M model.
         assert_eq!(
@@ -246,14 +250,14 @@ mod tests {
             "current_usage": { "input_tokens": 450000 }
         }}"#;
         let state = ingest_bytes(json, &IngestOptions::default()).unwrap();
-        assert_eq!(state.ctx_window, Some(1_000_000));
+        assert_eq!(state.ctx_window_tokens, Some(1_000_000));
         // Unless the harness is set to Claude Code.
         let claude = IngestOptions {
             harness_override: Some(HarnessKind::Claude),
             ..IngestOptions::default()
         };
         assert_eq!(
-            ingest_bytes(json, &claude).unwrap().ctx_window,
+            ingest_bytes(json, &claude).unwrap().ctx_window_tokens,
             Some(500_000)
         );
 
@@ -266,7 +270,7 @@ mod tests {
                 "current_usage": { "input_tokens": 450000 }
             }}"#;
         let state = ingest_bytes(json, &IngestOptions::default()).unwrap();
-        assert_eq!(state.ctx_window, Some(500_000));
+        assert_eq!(state.ctx_window_tokens, Some(500_000));
         assert_eq!(state.compaction.map(|c| c.trigger_tokens), Some(900_000));
     }
 
@@ -285,7 +289,7 @@ mod tests {
                     configured
                 })
                 .unwrap();
-            state.ctx_window
+            state.ctx_window_tokens
         };
         // 446k at 89% works out to 501k; the configured 500k is within the
         // rounding, so it is shown exactly.
@@ -313,7 +317,7 @@ mod tests {
             panic!("asked for Claude Code's window")
         })
         .unwrap();
-        assert_eq!(state.ctx_window, Some(1_000_000));
+        assert_eq!(state.ctx_window_tokens, Some(1_000_000));
 
         // Only a Claude Code payload asks for the configured window.
         let json = br#"{"product": "antigravity", "context_window": {
@@ -325,7 +329,7 @@ mod tests {
             panic!("asked for Claude Code's window")
         })
         .unwrap();
-        assert_eq!(state.ctx_window, Some(1_000_000));
+        assert_eq!(state.ctx_window_tokens, Some(1_000_000));
     }
 
     #[test]
@@ -346,7 +350,7 @@ mod tests {
         let state = ingest_bytes(json, &IngestOptions::default()).unwrap();
         assert_eq!(state.tokens_in, Some(95_000));
         assert_eq!(state.tokens_out, Some(8200));
-        assert_eq!(state.ctx_used, Some(42_000));
+        assert_eq!(state.ctx_used_tokens, Some(42_000));
         assert_eq!(state.used_pct, Some(25.0));
     }
 
@@ -369,9 +373,9 @@ mod tests {
 
         let state = ingest_bytes(json, &IngestOptions::default()).unwrap();
         assert_eq!(state.tokens_in, Some(950_000));
-        assert_eq!(state.ctx_used, None);
+        assert_eq!(state.ctx_used_tokens, None);
         assert_eq!(state.used_pct, None);
-        assert_eq!(state.ctx_window, Some(258_000));
+        assert_eq!(state.ctx_window_tokens, Some(258_000));
     }
 
     #[test]
@@ -388,7 +392,7 @@ mod tests {
         let state = ingest_bytes(nested_hrdr, &IngestOptions::default()).unwrap();
         assert_eq!(state.harness, HarnessKind::Hrdr);
         assert_eq!(state.provider.as_deref(), Some("zen"));
-        assert_eq!(state.ctx_used, Some(50_000));
+        assert_eq!(state.ctx_used_tokens, Some(50_000));
         assert_eq!(
             state.compaction,
             Some(CompactionThreshold {
@@ -403,7 +407,7 @@ mod tests {
         }"#;
         let z = ingest_bytes(zero_win, &IngestOptions::default()).unwrap();
         assert_eq!(z.harness, HarnessKind::Claude);
-        assert_eq!(z.ctx_window, None);
+        assert_eq!(z.ctx_window_tokens, None);
         assert_eq!(z.effort, None);
     }
 
@@ -434,8 +438,8 @@ mod tests {
         };
         let state = HudState::from_input(&input, &IngestOptions::default());
         assert_eq!(state.harness, HarnessKind::Claude);
-        assert_eq!(state.ctx_used, Some(450_000));
-        assert_eq!(state.ctx_window, Some(500_000));
+        assert_eq!(state.ctx_used_tokens, Some(450_000));
+        assert_eq!(state.ctx_window_tokens, Some(500_000));
         assert_eq!(state.used_pct, Some(90.0));
         assert_eq!(
             state.compaction,
