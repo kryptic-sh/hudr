@@ -41,8 +41,6 @@ split.
 | `extract_quotas`                             | `state/quota.rs`  | the `quota` map, the `rate_limits` windows                        | 10    |
 | `build_codex_status_line`                    | codex mapping     | one segment's items, the omitted list                             | 11    |
 | `atomic_write_file`                          | codex write       | creating the temporary file                                       | 11    |
-| `build_context`                              | `segments.rs`     | the label without a window, the gauge colours                     | 12    |
-| `build_quota`                                | `segments/quota`  | the window texts, one window's runs                               | 12    |
 | `run_doctor_with`                            | `doctor.rs`       | config, git and harness reports                                   | 13    |
 | `run_subcommand`                             | `main.rs`         | one function per subcommand                                       | 13    |
 | `locate_git_dirs`                            | `git.rs`          | reading a `.git` file and its `commondir`                         | 13    |
@@ -236,7 +234,7 @@ bytes, and for slice 10 which fields are dropped and reported.
 10. `parse_payload`, `extract_quotas`.
 11. `build_codex_status_line`, `atomic_write_file`. The byte-for-byte Codex
     fixture test must pass.
-12. `build_context`, `build_quota`.
+12. Done. `build_context`, `build_quota`.
 13. `run_doctor_with`, `run_subcommand`, `locate_git_dirs`.
 14. The two benchmark `main`s and the long smoke test. Gates and assertions stay
     the same.

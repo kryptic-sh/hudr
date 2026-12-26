@@ -11,6 +11,7 @@ use super::{
 use crate::config::{
     Config,
     QuotaGauge,
+    QuotaSegmentConfig,
     SegmentId,
     resolve_color,
 };
@@ -171,17 +172,7 @@ pub(super) fn build_quota(
         } else {
             (palette.quota_ok, palette.context_empty_bg)
         };
-        let label = quota
-            .label
-            .or_else(|| Some(quota.bucket.as_str()).filter(|b| !b.is_empty()));
-        let mut text = match label {
-            Some(label) => format!("{label} {remaining_pct:.0}%"),
-            None => format!("{remaining_pct:.0}%"),
-        };
-        if let Some(secs) = quota.reset_in_seconds.filter(|_| !compact) {
-            text.push(' ');
-            text.push_str(&fmt_duration(secs));
-        }
+        let text = window_text(quota, remaining_pct, compact);
         windows.push((text, state_color, fill_text, remaining_pct / 100.0));
     }
     let first = windows.first_mut()?;
@@ -203,36 +194,13 @@ pub(super) fn build_quota(
             });
             continue;
         }
-        // A gauge per window, like the context segment's: with the default
-        // `remaining` gauge the filled share is what is left, in the window's
-        // color (or `fg`), so the bar drains as it is spent; with `used` the
-        // filled share is what has been spent, so the bar grows. The unfilled
-        // share sits on the context gauge's empty background (or `bg`, where
-        // "none" removes it).
-        let fill_bg = match resolve_color(&cfg.style_cfg.fg, state_color, palette) {
-            Color::Reset => state_color,
-            color => color,
-        };
-        let empty_bg = resolve_color(&cfg.style_cfg.bg, palette.context_empty_bg, palette);
-        let label = format!(" {text} ");
-        // Keep one filled cell while the filled share is above zero, so a
-        // nearly spent window still shows its warn/critical color and a tiny
-        // amount used still shows at least one cell.
-        let cells = label.chars().count().max(1) as f64;
-        let fill_share = match cfg.gauge {
-            QuotaGauge::Remaining => remaining,
-            QuotaGauge::Used => 1.0 - remaining,
-        };
-        let fill_frac = if fill_share > 0.0 {
-            fill_share.max(1.0 / cells)
-        } else {
-            0.0
-        };
-        runs.extend(gauge_runs(
-            &label,
-            fill_frac,
-            Style::fg_bg(fill_text, fill_bg, cfg.style_cfg.bold),
-            Style::fg_bg(palette.context_empty_fg, empty_bg, false),
+        runs.extend(window_gauge(
+            &text,
+            state_color,
+            fill_text,
+            remaining,
+            cfg,
+            palette,
         ));
     }
     if let Some(limit) = cfg.style_cfg.max_width {
@@ -246,6 +214,62 @@ pub(super) fn build_quota(
         priority: cfg.style_cfg.priority,
         runs,
     })
+}
+
+/// A window's label, percentage left and, unless `compact`, the time to its reset.
+fn window_text(quota: &QuotaStatus, remaining_pct: f64, compact: bool) -> String {
+    let label = quota
+        .label
+        .or_else(|| Some(quota.bucket.as_str()).filter(|b| !b.is_empty()));
+    let mut text = match label {
+        Some(label) => format!("{label} {remaining_pct:.0}%"),
+        None => format!("{remaining_pct:.0}%"),
+    };
+    if let Some(secs) = quota.reset_in_seconds.filter(|_| !compact) {
+        text.push(' ');
+        text.push_str(&fmt_duration(secs));
+    }
+    text
+}
+
+/// One window's gauge, like the context segment's: with the default `remaining`
+/// gauge the filled share is what is left, in the window's color (or `fg`), so
+/// the bar drains as it is spent; with `used` the filled share is what has been
+/// spent, so the bar grows. The unfilled share sits on the context gauge's empty
+/// background (or `bg`, where "none" removes it).
+fn window_gauge(
+    text: &str,
+    state_color: Color,
+    fill_text: Color,
+    remaining: f64,
+    cfg: &QuotaSegmentConfig,
+    palette: &Palette,
+) -> Vec<StyledRun> {
+    let fill_bg = match resolve_color(&cfg.style_cfg.fg, state_color, palette) {
+        Color::Reset => state_color,
+        color => color,
+    };
+    let empty_bg = resolve_color(&cfg.style_cfg.bg, palette.context_empty_bg, palette);
+    let label = format!(" {text} ");
+    // Keep one filled cell while the filled share is above zero, so a
+    // nearly spent window still shows its warn/critical color and a tiny
+    // amount used still shows at least one cell.
+    let cells = label.chars().count().max(1) as f64;
+    let fill_share = match cfg.gauge {
+        QuotaGauge::Remaining => remaining,
+        QuotaGauge::Used => 1.0 - remaining,
+    };
+    let fill_frac = if fill_share > 0.0 {
+        fill_share.max(1.0 / cells)
+    } else {
+        0.0
+    };
+    gauge_runs(
+        &label,
+        fill_frac,
+        Style::fg_bg(fill_text, fill_bg, cfg.style_cfg.bold),
+        Style::fg_bg(palette.context_empty_fg, empty_bg, false),
+    )
 }
 
 #[cfg(test)]
