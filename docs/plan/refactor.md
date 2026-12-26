@@ -36,8 +36,6 @@ split.
 
 | Function                                     | File              | Cut at                                                            | Slice |
 | -------------------------------------------- | ----------------- | ----------------------------------------------------------------- | ----- |
-| `parse_payload`                              | `state/parse.rs`  | the pass that drops unreadable fields                             | 10    |
-| `extract_quotas`                             | `state/quota.rs`  | the `quota` map, the `rate_limits` windows                        | 10    |
 | `build_codex_status_line`                    | codex mapping     | one segment's items, the omitted list                             | 11    |
 | `atomic_write_file`                          | codex write       | creating the temporary file                                       | 11    |
 | `main`                                       | both benchmarks   | fixtures, sanity checks, measurement, gate                        | 14    |
@@ -216,11 +214,11 @@ unit.
 
 Proof for each: the reviewer puts the pieces back and compares them with the old
 function; the named function's tests pass unchanged. Must not break: output
-bytes, and for slice 10 which fields are dropped and reported.
+bytes.
 
 9. Done. `derive_state`. `Directories` holds the raw values with the display
    text.
-10. `parse_payload`, `extract_quotas`.
+10. Done. `parse_payload`, `extract_quotas`.
 11. `build_codex_status_line`, `atomic_write_file`. The byte-for-byte Codex
     fixture test must pass.
 12. Done. `build_context`, `build_quota`.

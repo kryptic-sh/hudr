@@ -1,9 +1,13 @@
 //! Rate limits: the `quota` map and the `rate_limits` windows as
 //! [`QuotaStatus`] entries.
 
+use std::collections::BTreeMap;
+
 use super::{
     HudInput,
     QuotaStatus,
+    RawQuotaEntry,
+    RawRateLimits,
 };
 use crate::format::{
     clamp_percent,
@@ -21,35 +25,44 @@ const QUOTA_BUCKET_LABELS: [(&str, &str); 4] = [
 
 pub(super) fn extract_quotas(raw: &HudInput, now_unix: Option<u64>) -> Vec<QuotaStatus> {
     if let Some(ref map) = raw.quota {
-        let mut out: Vec<(usize, QuotaStatus)> = map
-            .iter()
-            .filter(|(_, entry)| !entry.disabled.unwrap_or(false))
-            .filter_map(|(bucket, entry)| {
-                let frac = entry.remaining_fraction.filter(|f| f.is_finite())?;
-                let known = QUOTA_BUCKET_LABELS
-                    .iter()
-                    .position(|(name, _)| name == bucket);
-                let status = QuotaStatus {
-                    bucket: sanitize_text(bucket).into_owned(),
-                    label: known.map(|i| QUOTA_BUCKET_LABELS[i].1),
-                    remaining_fraction: frac.clamp(0.0, 1.0),
-                    // Antigravity sends 0 (with a 1970 `reset_time`) for a
-                    // window that has not started, so there is no reset to show.
-                    reset_in_seconds: entry.reset_in_seconds.filter(|&secs| secs > 0),
-                };
-                Some((known.unwrap_or(QUOTA_BUCKET_LABELS.len()), status))
-            })
-            .collect();
+        let out = quota_map_buckets(map);
         if !out.is_empty() {
-            // Known buckets in table order; the rest keep the map's name order.
-            out.sort_by_key(|(rank, _)| *rank);
-            return out.into_iter().map(|(_, status)| status).collect();
+            return out;
         }
     }
 
     let Some(limits) = raw.rate_limits.as_ref() else {
         return Vec::new();
     };
+    rate_limit_windows(limits, now_unix)
+}
+
+fn quota_map_buckets(map: &BTreeMap<String, RawQuotaEntry>) -> Vec<QuotaStatus> {
+    let mut out: Vec<(usize, QuotaStatus)> = map
+        .iter()
+        .filter(|(_, entry)| !entry.disabled.unwrap_or(false))
+        .filter_map(|(bucket, entry)| {
+            let frac = entry.remaining_fraction.filter(|f| f.is_finite())?;
+            let known = QUOTA_BUCKET_LABELS
+                .iter()
+                .position(|(name, _)| name == bucket);
+            let status = QuotaStatus {
+                bucket: sanitize_text(bucket).into_owned(),
+                label: known.map(|i| QUOTA_BUCKET_LABELS[i].1),
+                remaining_fraction: frac.clamp(0.0, 1.0),
+                // Antigravity sends 0 (with a 1970 `reset_time`) for a
+                // window that has not started, so there is no reset to show.
+                reset_in_seconds: entry.reset_in_seconds.filter(|&secs| secs > 0),
+            };
+            Some((known.unwrap_or(QUOTA_BUCKET_LABELS.len()), status))
+        })
+        .collect();
+    // Known buckets in table order; the rest keep the map's name order.
+    out.sort_by_key(|(rank, _)| *rank);
+    out.into_iter().map(|(_, status)| status).collect()
+}
+
+fn rate_limit_windows(limits: &RawRateLimits, now_unix: Option<u64>) -> Vec<QuotaStatus> {
     let candidates = [
         ("five_hour", "5h", limits.five_hour.as_ref()),
         ("seven_day", "7d", limits.seven_day.as_ref()),
