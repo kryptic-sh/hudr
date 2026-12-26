@@ -5,13 +5,21 @@ use std::borrow::Cow;
 use std::collections::BTreeMap;
 
 use serde::Deserialize;
+use serde::de::{
+    Error as _,
+    IgnoredAny,
+};
 use serde_json::value::RawValue;
 use serde_json::{
     Map,
     Value,
 };
 
-use super::HudInput;
+use super::{
+    HudInput,
+    RawSubagentCounts,
+    RawSubagents,
+};
 use crate::format::sanitize_text;
 
 /// Parse `bytes` (already trimmed) into a [`HudInput`], dropping every field
@@ -30,13 +38,13 @@ pub(super) fn parse_payload(bytes: &[u8]) -> Result<(HudInput, Vec<String>), ser
     }
     // Returned for any failure below: it is about the payload as sent, which a
     // later error may not be.
-    let strict_err = match serde_json::from_slice(bytes) {
+    let strict_err = match read_input(bytes) {
         Ok(raw) => return Ok((raw, Vec::new())),
         Err(err) => err,
     };
     let repaired = repair_text(bytes);
     let bytes = match &repaired {
-        Some(repaired) => match serde_json::from_slice(repaired) {
+        Some(repaired) => match read_input(repaired) {
             Ok(raw) => return Ok((raw, Vec::new())),
             Err(_) => repaired.as_slice(),
         },
@@ -56,6 +64,29 @@ pub(super) fn parse_payload(bytes: &[u8]) -> Result<(HudInput, Vec<String>), ser
     Ok((raw, dropped))
 }
 
+/// `json` as a [`HudInput`], refusing an object in `subagents` that has fields
+/// but neither count: one entry outside its list, say, or a map of them. It
+/// would read as counts nobody sent, with nothing to report.
+fn read_input(json: &[u8]) -> Result<HudInput, serde_json::Error> {
+    #[derive(Deserialize)]
+    struct SubagentKeys {
+        subagents: BTreeMap<String, IgnoredAny>,
+    }
+
+    let input: HudInput = serde_json::from_slice(json)?;
+    let no_count = RawSubagents::Counts(RawSubagentCounts::default());
+    if input.subagents.as_ref() == Some(&no_count) {
+        // Without a count, tell an absent or `null` one from another object.
+        let SubagentKeys { subagents: keys } = serde_json::from_slice(json)?;
+        if !keys.is_empty() && !keys.contains_key("running") && !keys.contains_key("total") {
+            return Err(serde_json::Error::custom(
+                "`subagents` is an object without `running` or `total`",
+            ));
+        }
+    }
+    Ok(input)
+}
+
 /// The JSON object of what can be read of `root`, and the dotted paths of the
 /// fields dropped from it.
 fn keep_readable_fields(
@@ -66,7 +97,7 @@ fn keep_readable_fields(
     for (key, raw) in root {
         let key_json = serde_json::to_string(key)?;
         let alone = |text: &str| format!("{{{key_json}:{text}}}");
-        let readable = |text: &str| serde_json::from_str::<HudInput>(&alone(text)).is_ok();
+        let readable = |text: &str| read_input(alone(text).as_bytes()).is_ok();
         let text = if readable(raw.get()) {
             raw.get().to_owned()
         } else {
@@ -76,8 +107,15 @@ fn keep_readable_fields(
             match serde_json::from_str::<Value>(raw.get()) {
                 Ok(Value::Object(mut obj)) if readable("{}") => {
                     let wrap = |v: Value| Value::Object(Map::from_iter([(key.clone(), v)]));
+                    let dropped_before = dropped.len();
                     drop_unreadable_fields(&mut obj, &key_text, &wrap, &mut dropped);
-                    Value::Object(obj).to_string()
+                    let text = Value::Object(obj).to_string();
+                    // No field in it is at fault, so the object itself is.
+                    if dropped.len() == dropped_before && !readable(&text) {
+                        dropped.push(key_text.into_owned());
+                        continue;
+                    }
+                    text
                 }
                 _ => {
                     dropped.push(key_text.into_owned());
@@ -211,6 +249,7 @@ mod tests {
     use super::*;
     use crate::state::{
         HarnessKind,
+        HudState,
         IngestOptions,
         ingest_bytes,
         ingest_bytes_reporting,
@@ -261,7 +300,7 @@ mod tests {
         assert_eq!(state.quotas[0].reset_in_seconds, None);
         assert_eq!(state.quotas[1].reset_in_seconds, Some(60));
 
-        // An object where a list belongs is dropped whole, and reported once
+        // An object that holds no counts is dropped whole, and reported once
         // rather than with the fields inside it.
         let (state, dropped) =
             ingest(br#"{"subagents": {"a": {"status": 5}}, "model": {"display_name": "Gem"}}"#);
@@ -296,6 +335,100 @@ mod tests {
         let (_, dropped) =
             ingest(br#"{"quota": {"g\u001b]52;c;x\u0007": {"reset_in_seconds": -1}}}"#);
         assert_eq!(dropped, ["quota.g]52;c;x.reset_in_seconds"]);
+    }
+
+    #[test]
+    fn subagent_counts_keep_what_reads_and_report_the_rest() {
+        let ingest = |subagents: &str| {
+            let json = format!(r#"{{"model": "gem", "subagents": {subagents}}}"#);
+            let (state, dropped) =
+                ingest_bytes_reporting(json.as_bytes(), &IngestOptions::default()).unwrap();
+            assert_eq!(state.model_name.as_deref(), Some("gem"), "{subagents}");
+            let counts = state.subagents.map(|counts| (counts.running, counts.total));
+            (counts, dropped)
+        };
+
+        // Nothing here is of the wrong type. Without `running` there is nothing
+        // to show, and contradicting counts stay as sent.
+        for (subagents, counts) in [
+            (r#"{"running": 1, "total": 2}"#, Some((1, Some(2)))),
+            (r#"{"running": 0, "total": 0}"#, Some((0, Some(0)))),
+            (r#"{"running": 3, "total": 2}"#, Some((3, Some(2)))),
+            (r#"{"running": 3}"#, Some((3, None))),
+            (r#"{"running": 3, "total": null}"#, Some((3, None))),
+            (r#"{"total": 2}"#, None),
+            (r#"{"running": null}"#, None),
+            (r#"{"total": null}"#, None),
+            (r#"{"running": null, "total": null}"#, None),
+            ("{}", None),
+            ("null", None),
+            // Unknown fields are skipped, as everywhere in a payload.
+            (r#"{"running": 1, "idle": "x"}"#, Some((1, None))),
+            (r#"{"running": 1, "status": "running"}"#, Some((1, None))),
+        ] {
+            assert_eq!(ingest(subagents), (counts, Vec::new()), "{subagents}");
+        }
+
+        // A count that is not a whole number from zero up goes alone.
+        for bad in [
+            "-1",
+            "1.5",
+            "1.0",
+            "18446744073709551616",
+            "1e30",
+            r#""2""#,
+            "true",
+            "[1]",
+        ] {
+            assert_eq!(
+                ingest(&format!(r#"{{"running": {bad}, "total": 2, "idle": 1}}"#)),
+                (None, vec!["subagents.running".to_string()]),
+                "{bad}"
+            );
+            assert_eq!(
+                ingest(&format!(r#"{{"running": 1, "total": {bad}}}"#)),
+                (Some((1, None)), vec!["subagents.total".to_string()]),
+                "{bad}"
+            );
+        }
+        let (counts, dropped) = ingest(r#"{"running": "x", "total": "y", "idle": 1}"#);
+        assert_eq!(counts, None);
+        assert_eq!(dropped, ["subagents.running", "subagents.total"]);
+
+        // Neither a list nor counts: a lone entry, a map of entries, misspelled
+        // counts and a bare number go whole.
+        for other in [
+            r#"{"status": "running"}"#,
+            r#"{"a": {"status": "running"}, "b": {"status": "idle"}}"#,
+            r#"{"runing": 1}"#,
+            r#"{"a": 1, "a": 2}"#,
+            "2",
+        ] {
+            assert_eq!(
+                ingest(other),
+                (None, vec!["subagents".to_string()]),
+                "{other}"
+            );
+        }
+    }
+
+    #[test]
+    fn what_a_subagent_list_skips_over_does_not_have_to_decode() {
+        // Past serde_json's recursion limit, a lone surrogate and a number out
+        // of range, each in a field that hudr does not read.
+        let deep = format!("{}1{}", "[".repeat(300), "]".repeat(300));
+        for skipped in [deep.as_str(), r#""x\ud83d""#, "1e999"] {
+            let json = format!(r#"{{"subagents": [{{"status": "running", "extra": {skipped}}}]}}"#);
+            let input: HudInput = serde_json::from_str(&json).unwrap();
+            let (state, dropped) =
+                ingest_bytes_reporting(json.as_bytes(), &IngestOptions::default()).unwrap();
+            assert!(dropped.is_empty());
+            assert_eq!(state.subagents.unwrap().running, 1);
+            assert_eq!(
+                state,
+                HudState::from_input(&input, &IngestOptions::default())
+            );
+        }
     }
 
     #[test]
@@ -362,6 +495,12 @@ mod tests {
             ingest(br#"{"conversation_title": "x\ud83d", "terminal_width": "wide"}"#).unwrap();
         assert_eq!(dropped, ["terminal_width"]);
         assert_eq!(state.session_name.as_deref(), Some("x\u{FFFD}"));
+
+        // So does the path, next to an object that holds no counts.
+        let (state, dropped) = ingest(br#"{"cwd": "/b\ud800", "subagents": {"a": 1}}"#).unwrap();
+        assert_eq!(dropped, ["subagents"]);
+        assert_eq!(state.cwd.as_deref(), Some("/b\u{FFFD}"));
+        assert_eq!(state.subagents, None);
 
         // Field names are decoded strictly too, unknown ones included.
         let (state, dropped) = ingest(br#"{"k\udc00": 1, "model": "gem"}"#).unwrap();

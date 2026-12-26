@@ -535,10 +535,9 @@ fn build_subagents(
     // `None` means "not reported"; a reported count is shown even when it is
     // zero, so the orchestrator's pane always carries the count.
     let counts = state.subagents?;
-    let label = if cfg.active_only {
-        counts.running.to_string()
-    } else {
-        format!("{}/{}", counts.running, counts.total)
+    let label = match counts.total {
+        Some(total) if !cfg.active_only => format!("{}/{total}", counts.running),
+        _ => counts.running.to_string(),
     };
     simple_segment(
         SegmentId::Subagents,

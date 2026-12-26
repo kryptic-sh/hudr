@@ -58,6 +58,8 @@ pub use wire::{
     RawRateLimits,
     RawSandbox,
     RawSubagent,
+    RawSubagentCounts,
+    RawSubagents,
     RawVim,
     RawWorkspace,
 };
@@ -123,8 +125,9 @@ pub struct QuotaStatus {
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub struct SubagentCounts {
     pub running: usize,
-    /// Every sub-agent, the running ones included.
-    pub total: usize,
+    /// Every sub-agent, the running ones included. `None` where the payload
+    /// counts only those.
+    pub total: Option<usize>,
 }
 
 /// Normalized, sanitized state consumed by the segment and layout engine.
@@ -160,8 +163,8 @@ pub struct HudState {
     pub effort: Option<String>,
     /// Every rate-limit window or `quota` map bucket the harness reports.
     pub quotas: Vec<QuotaStatus>,
-    /// `None` when the payload carries no `subagents` list; an empty list is a
-    /// known zero.
+    /// `None` when the payload does not say how many sub-agents are running; an
+    /// empty list is a known zero.
     pub subagents: Option<SubagentCounts>,
     /// Background commands the harness reports as still running.
     pub background_running: u64,
@@ -511,8 +514,15 @@ fn detect_harness(raw: &HudInput) -> HarnessKind {
 }
 
 fn extract_subagents(raw: &HudInput) -> Option<SubagentCounts> {
-    let list = raw.subagents.as_ref()?;
-    let total = list.len();
+    let list = match raw.subagents.as_ref()? {
+        RawSubagents::List(list) => list,
+        RawSubagents::Counts(counts) => {
+            return Some(SubagentCounts {
+                running: counts.running?,
+                total: counts.total,
+            });
+        }
+    };
     let running = list
         .iter()
         .filter(|s| {
@@ -521,7 +531,10 @@ fn extract_subagents(raw: &HudInput) -> Option<SubagentCounts> {
                 .is_some_and(|st| st.eq_ignore_ascii_case("running"))
         })
         .count();
-    Some(SubagentCounts { running, total })
+    Some(SubagentCounts {
+        running,
+        total: Some(list.len()),
+    })
 }
 
 fn extract_sandbox(raw: &HudInput) -> Option<String> {
@@ -667,7 +680,7 @@ mod tests {
             state.subagents,
             Some(SubagentCounts {
                 running: 1,
-                total: 2,
+                total: Some(2),
             })
         );
         assert_eq!(state.task_count, 2);
@@ -985,14 +998,14 @@ mod tests {
                     },
                 ),
             ])),
-            subagents: Some(vec![
+            subagents: Some(RawSubagents::List(vec![
                 RawSubagent {
                     status: Some("running".to_string()),
                 },
                 RawSubagent {
                     status: Some("completed".to_string()),
                 },
-            ]),
+            ])),
             background_running: Some(4),
             task_count: Some(3),
             agent_state: Some("working".to_string()),
@@ -1038,7 +1051,7 @@ mod tests {
             from_struct.subagents,
             Some(SubagentCounts {
                 running: 1,
-                total: 2,
+                total: Some(2),
             })
         );
         assert_eq!(from_struct.background_running, 4);
@@ -1073,7 +1086,7 @@ mod tests {
         let empty = ingest_bytes(br#"{"subagents": []}"#, &IngestOptions::default()).unwrap();
         let zero = Some(SubagentCounts {
             running: 0,
-            total: 0,
+            total: Some(0),
         });
         assert_eq!(empty.subagents, zero);
 
@@ -1083,7 +1096,7 @@ mod tests {
 
         // The typed path marks the count the same way.
         let input = HudInput {
-            subagents: Some(Vec::new()),
+            subagents: Some(RawSubagents::List(Vec::new())),
             background_running: Some(3),
             ..HudInput::default()
         };

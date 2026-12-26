@@ -14,6 +14,12 @@ and this project adheres to
   (see below). It never fails, and returns the config with a one-line message
   for each file that has a problem. `Config::load_from` still refuses such a
   file.
+- `subagents` in the payload can hold counts, for a harness that keeps no list:
+  `{"running": 1, "total": 2}` is shown like a list with those numbers. `total`
+  is optional: without it `segments.subagents.active_only = false` shows only
+  the running ones. Without `running` there is no segment. A count that is not a
+  whole number from zero up is dropped alone and named in the log, and an object
+  with neither count is dropped whole, as before.
 - Library: `render::render_lines` returns the status bar as data, for a program
   that draws it itself and would otherwise parse the escape sequences that
   `render` writes. It takes the arguments of `render` and returns the lines,
@@ -85,7 +91,14 @@ and this project adheres to
   `Option<SubagentCounts>`, replaces `subagents_running`, `subagents_total` and
   `subagents_reported`. It is `None` where `subagents_reported` was `false`;
   otherwise read the counts from the `running` and `total` fields of the new
-  `state::SubagentCounts`, both zero for an empty list.
+  `state::SubagentCounts`. `total` is an `Option`: always `Some` for a list (an
+  empty one is zero of zero), and `None` where the payload counts only the
+  running ones.
+- **Breaking (library API):** `state::HudInput::subagents` is an
+  `Option<RawSubagents>`, to take counts as well as a list. Wrap a list in
+  `RawSubagents::List`. If you made up entries to get your counts across, pass
+  `RawSubagents::Counts(RawSubagentCounts { running, total })` instead, with
+  `None` for a total you do not know.
 - **Breaking (library API):** the errors for config colors and for
   `Config::apply_value` are typed. Their text is the same.
   - `theme::ColorSpec::resolve` fails with the new `theme::ColorError` in place

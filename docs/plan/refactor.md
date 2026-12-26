@@ -52,8 +52,13 @@ all JSON spellings do not change. hrdr (`crates/hrdr-tui`) embeds hudr and pins
 0.5. Its tests in `hudr_status.rs` read `HudState::branch` (now `git`, slice 15)
 and `subagents_running`, `subagents_total` and `subagents_reported` (now
 `subagents`, slice 21: `Some` with the counts where `subagents_reported` is
-asserted), and `HudState::ctx_used` and `ctx_window` (now `ctx_used_tokens` and
-`ctx_window_tokens`, slice 27). No other hrdr code reads them.
+asserted, its `total` an `Option`, so `total: Some(2)`, slice 30), and
+`HudState::ctx_used` and `ctx_window` (now `ctx_used_tokens` and
+`ctx_window_tokens`, slice 27). Of its production code, two places there stop
+compiling. `render_with` takes a tuple from `Config::load_from`, which returns
+the config alone (slice 29). `input()` assigns the `Vec<RawSubagent>` of its
+`subagents()` helper to `HudInput::subagents`, which takes a `RawSubagents`
+(slice 30). `RawSubagents::Counts` replaces the helper.
 
 Checked and fine: the remaining config keys, `HUDR_CONFIG` and `HUDR_LOG`, the
 CLI flags, module names. `HUDR` in `scripts/screenshots.*` is the project's
@@ -169,9 +174,6 @@ Each comes with a test where behaviour can change. None adds a dependency.
 20. Done. **`DetachedMode`.** It is in `git`, which reads it, and `config` does
     not re-export it.
 21. Done. `HudState::subagents` is an `Option<SubagentCounts>`.
-    - `SubagentCounts` is in `state.rs`, with public `running` and `total` and
-      no serde (for slice 30). A segment draws the counts as they are: a list
-      never has more running than its total, but counts given as input can.
 22. Done. `simple_segment` takes `&str`.
 23. Done. Discarded failures say why.
 24. Done. The missing docs.
@@ -201,9 +203,7 @@ entry.
 29. Done. **Every path a config came from**
     ([how](../design.md#reloading-a-config)). `Config::source_paths` names them,
     and `Config::load_from` returns the config alone.
-30. **Sub-agent counts as input.** `HudInput::subagents` takes the counts of
-    slice 21 as well as a list, so an embedder does not make up entries. With or
-    after slice 21. The payloads read today must still parse.
+30. Done. **Sub-agent counts as input** ([how](../design.md#harness-payloads)).
 31. Done. **Host limits** ([what they cover](../design.md#limits-for-a-host)).
     `Config::limit_to_ascii`, called after `apply_value` and before the render.
     For no colour, an embedder sets `Config::color` to `Never`.

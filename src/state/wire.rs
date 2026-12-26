@@ -2,9 +2,20 @@
 //! with the accessors that read a field across its shapes.
 
 use std::collections::BTreeMap;
+use std::fmt;
 
+use serde::de::value::{
+    MapAccessDeserializer,
+    SeqAccessDeserializer,
+};
+use serde::de::{
+    MapAccess,
+    SeqAccess,
+    Visitor,
+};
 use serde::{
     Deserialize,
+    Deserializer,
     Serialize,
 };
 
@@ -74,7 +85,7 @@ pub struct HudInput {
     pub quota: Option<BTreeMap<String, RawQuotaEntry>>,
     pub rate_limits: Option<RawRateLimits>,
     /// An empty list is a known zero, which is shown; `None` is not.
-    pub subagents: Option<Vec<RawSubagent>>,
+    pub subagents: Option<RawSubagents>,
     /// Background commands still running; the flat `background_running` name is
     /// the one the `hrdr` payload already sends.
     pub background_running: Option<u64>,
@@ -348,7 +359,56 @@ pub struct RawRateLimitBucket {
     pub resets_at: Option<serde_json::Value>,
 }
 
-/// One entry of `subagents`.
+/// `subagents`: a list with an entry for each one, or their counts
+/// (`{"running": 1, "total": 2}`).
+#[derive(Debug, PartialEq, Serialize)]
+#[serde(untagged)]
+pub enum RawSubagents {
+    List(Vec<RawSubagent>),
+    Counts(RawSubagentCounts),
+}
+
+/// Written by hand because a derived untagged enum decodes every value in the
+/// payload before it picks a variant, those of unknown fields included. An
+/// entry whose unknown fields nest too deep or hold undecodable text, which the
+/// list skips over, would then fail.
+impl<'de> Deserialize<'de> for RawSubagents {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        struct ListOrCounts;
+
+        impl<'de> Visitor<'de> for ListOrCounts {
+            type Value = RawSubagents;
+
+            fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+                f.write_str("a list of sub-agents or an object with their counts")
+            }
+
+            fn visit_seq<A: SeqAccess<'de>>(self, seq: A) -> Result<Self::Value, A::Error> {
+                Vec::deserialize(SeqAccessDeserializer::new(seq)).map(RawSubagents::List)
+            }
+
+            fn visit_map<A: MapAccess<'de>>(self, map: A) -> Result<Self::Value, A::Error> {
+                RawSubagentCounts::deserialize(MapAccessDeserializer::new(map))
+                    .map(RawSubagents::Counts)
+            }
+        }
+
+        deserializer.deserialize_any(ListOrCounts)
+    }
+}
+
+/// `subagents` as counts, for a harness that keeps no list. They are shown as
+/// sent, also where `running` is above `total`.
+#[derive(Debug, Default, PartialEq, Deserialize, Serialize)]
+pub struct RawSubagentCounts {
+    /// Without it nothing is shown, whatever `total` says.
+    pub running: Option<usize>,
+    /// Every sub-agent, the running ones included. Without it only `running` is
+    /// shown.
+    pub total: Option<usize>,
+}
+
+/// One entry of the `subagents` list.
 #[derive(Debug, Default, PartialEq, Deserialize, Serialize)]
 pub struct RawSubagent {
     /// `running`, in any case, counts as running.
@@ -385,6 +445,8 @@ pub struct RawCost {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::config::Config;
+    use crate::render::render_with;
     use crate::state::{
         HarnessKind,
         HudState,
@@ -392,6 +454,7 @@ mod tests {
         ingest_bytes,
         ingest_bytes_reporting,
     };
+    use crate::theme::ResolvedColorMode;
     use serde_json::Value;
 
     #[test]
@@ -519,9 +582,9 @@ mod tests {
                 }),
                 secondary: None,
             }),
-            subagents: Some(vec![RawSubagent {
+            subagents: Some(RawSubagents::List(vec![RawSubagent {
                 status: Some("running".to_string()),
-            }]),
+            }])),
             background_running: Some(22),
             task_count: Some(21),
             agent_state: Some("working".to_string()),
@@ -554,6 +617,67 @@ mod tests {
         let back: HudInput = serde_json::from_str(&json).unwrap();
 
         assert_eq!(back, input);
+    }
+
+    #[test]
+    fn every_shape_of_subagents_survives_the_json_round_trip() {
+        let counts = |running, total| RawSubagents::Counts(RawSubagentCounts { running, total });
+        for (subagents, json) in [
+            (RawSubagents::List(Vec::new()), "[]"),
+            (
+                RawSubagents::List(vec![RawSubagent { status: None }]),
+                r#"[{"status":null}]"#,
+            ),
+            (counts(Some(1), Some(2)), r#"{"running":1,"total":2}"#),
+            (counts(Some(1), None), r#"{"running":1,"total":null}"#),
+            (counts(None, None), r#"{"running":null,"total":null}"#),
+        ] {
+            let input = HudInput {
+                subagents: Some(subagents),
+                ..HudInput::default()
+            };
+            let sent = serde_json::to_string(&input).unwrap();
+            assert!(sent.contains(&format!(r#""subagents":{json},"#)), "{sent}");
+            assert_eq!(serde_json::from_str::<HudInput>(&sent).unwrap(), input);
+        }
+    }
+
+    #[test]
+    fn subagent_counts_draw_the_same_bytes_as_the_list_they_count() {
+        let running_only = Config::default();
+        let with_total =
+            Config::parse_str("[segments.subagents]\nactive_only = false\n", None).unwrap();
+        let draw = |subagents: &str, config: &Config| {
+            let json = format!(r#"{{"model": "gem", "subagents": {subagents}}}"#);
+            let state = ingest_bytes(json.as_bytes(), &IngestOptions::default()).unwrap();
+            render_with(&state, config, ResolvedColorMode::TrueColor, Some(80))
+        };
+        for (list, counts, shown, shown_with_total) in [
+            ("[]", r#"{"running": 0, "total": 0}"#, "🤖 0", "🤖 0/0"),
+            (
+                r#"[{"status": "running"}, {"status": "Running"}, {"status": "idle"}, {}]"#,
+                r#"{"running": 2, "total": 4}"#,
+                "🤖 2",
+                "🤖 2/4",
+            ),
+        ] {
+            for (config, shown) in [(&running_only, shown), (&with_total, shown_with_total)] {
+                let bar = draw(counts, config);
+                assert!(bar.contains(shown), "{bar}");
+                assert_eq!(bar, draw(list, config));
+            }
+        }
+
+        // An unknown total is left out, not made up, and contradicting counts
+        // are drawn as sent.
+        let bar = draw(r#"{"running": 3}"#, &with_total);
+        assert!(bar.contains("🤖 3") && !bar.contains('/'), "{bar}");
+        let bar = draw(r#"{"running": 3, "total": 2}"#, &with_total);
+        assert!(bar.contains("🤖 3/2"), "{bar}");
+        // Without `running` there is no segment, as without `subagents`.
+        for config in [&running_only, &with_total] {
+            assert_eq!(draw(r#"{"total": 2}"#, config), draw("null", config));
+        }
     }
 
     #[test]

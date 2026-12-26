@@ -559,7 +559,8 @@ impl Default for EffortSegmentConfig {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SubagentsSegmentConfig {
     pub common: CommonSegmentConfig,
-    /// Show how many are running, rather than `running/total`.
+    /// Show how many are running, rather than `running/total`. `false` also
+    /// shows only `running` where the total is unknown.
     pub active_only: bool,
 }
 

@@ -36,6 +36,14 @@ they are, and what was declined.
   (`crates/hrdr-app/src/status.rs`). The JSON hudr receives is now
   `StatusLinePayload` in `crates/hrdr-app/src/statusline.rs`. No capture is
   needed, since hrdr embeds hudr (decided 2026-12-18).
+- `subagents` is a list, or its counts for a harness or embedder that keeps no
+  list (decided 2026-12-27). `running` is the one that is needed, since it is
+  what the segment shows. A missing or dropped `total` stays unknown and is not
+  drawn: taking it as `running` would claim that no sub-agent has finished.
+  `running` above `total` is drawn as sent (`3/2`), so that the producer's
+  mistake shows. Unknown fields are skipped as everywhere, but an object with
+  fields and neither count is dropped and reported: it is one entry without its
+  list, a map of entries or a misspelling.
 - Claude Code 2.1.337 and Antigravity CLI 1.5.25 payloads were captured live on
   2026-12-06 and are pinned by `tests/captured_payloads.rs` (`tests/fixtures/`).
   [Claude Code's `five_hour` window](backlog/uncaptured-payloads.md) has not

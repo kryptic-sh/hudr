@@ -127,10 +127,11 @@ Check for drift in CI or dotfiles hooks with `hudr codex sync --check`, or print
 ### `hrdr`
 
 `hudr` natively ingests `hrdr` JSON status payloads (including `provider`,
-`auto_compact_at`, `sandbox`, `session`, `ttft`, and `background_running`). A
-`subagents` list is shown with a robot icon (the Nerd and Unicode sets) and the
-count of running sub-agents, including a reported zero; without the list there
-is no segment.
+`auto_compact_at`, `sandbox`, `session`, `ttft`, and `background_running`).
+`subagents` is a list of sub-agents or their counts,
+`{"running": 1, "total": 2}`, where `total` is optional. Either is shown with a
+robot icon (the Nerd and Unicode sets) and the count of running sub-agents,
+including a reported zero; without either there is no segment.
 
 ## Configuration
 
