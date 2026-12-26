@@ -24,3 +24,5 @@ Each was seen in a run, found while reviewing which errors hudr drops:
 - A config over the size limit is reported as not UTF-8 instead of too large if
   the limit falls inside a character: `read_bounded_file` and
   `load_codex_document` cut the file before decoding it. Compare the size first.
+  `inspect_json_statusline` cuts the same way and then prints `(unreadable)`
+  (read from the source, not run).
