@@ -5,6 +5,7 @@ use std::io::{
     IsTerminal,
     Write,
 };
+use std::path::Path;
 use std::process::ExitCode;
 use std::time::{
     SystemTime,
@@ -19,6 +20,7 @@ use hudr::cli::{
     Cli,
     CodexCommand,
     Command,
+    HarnessArg,
     RenderArgs,
     write_completions,
     write_man,
@@ -121,84 +123,102 @@ fn load_config(args: &RenderArgs) -> Result<Config, ExitCode> {
 
 fn run_subcommand(cmd: Command, render_args: &RenderArgs) -> ExitCode {
     match cmd {
-        Command::Codex { action } => {
-            let Ok(cfg) = load_config(render_args) else {
-                return ExitCode::FAILURE;
-            };
-            let mut stdout = io::stdout().lock();
-            match action {
-                CodexCommand::Print { flags } => {
-                    let spec = codex::build_codex_status_line(&cfg);
-                    let text = if flags {
-                        codex::format_cli_flags(&spec)
-                    } else {
-                        codex::format_toml_snippet(&spec)
-                    };
-                    if let Err(err) = stdout.write_all(text.as_bytes()) {
-                        let _ = writeln!(io::stderr(), "hudr: {err}");
-                        return ExitCode::FAILURE;
-                    }
-                    ExitCode::SUCCESS
-                }
-                CodexCommand::Sync {
-                    codex_config,
-                    dry_run,
-                    check,
-                } => {
-                    let Some(target) = paths::codex_config_path(codex_config.as_deref()) else {
-                        let _ = writeln!(
-                            io::stderr(),
-                            "hudr: {}",
-                            codex::CodexError::MissingTargetPath
-                        );
-                        return ExitCode::FAILURE;
-                    };
-                    match codex::sync_codex_config(&cfg, &target, dry_run, check, &mut stdout) {
-                        Ok(SyncOutcome::DryRun) => ExitCode::SUCCESS,
-                        Ok(SyncOutcome::Updated(p)) => {
-                            let _ = writeln!(stdout, "synced Codex status_line -> {}", p.display());
-                            ExitCode::SUCCESS
-                        }
-                        Ok(SyncOutcome::UpToDate(p)) => {
-                            let _ =
-                                writeln!(stdout, "Codex status_line up to date: {}", p.display());
-                            ExitCode::SUCCESS
-                        }
-                        Ok(SyncOutcome::Drifted(reason)) => {
-                            let _ = writeln!(io::stderr(), "hudr: Codex config drifted: {reason}");
-                            ExitCode::FAILURE
-                        }
-                        Err(err) => {
-                            let _ = writeln!(io::stderr(), "hudr: {err}");
-                            ExitCode::FAILURE
-                        }
-                    }
-                }
-            }
-        }
-        Command::Preview { harness, width } => {
-            let Ok(cfg) = load_config(render_args) else {
-                return ExitCode::FAILURE;
-            };
-            let mut stdout = io::stdout().lock();
-            if let Err(err) =
-                preview::run_preview(&cfg, harness, width.or(render_args.width), &mut stdout)
-            {
-                let _ = writeln!(io::stderr(), "hudr: {err}");
-                return ExitCode::FAILURE;
-            }
+        Command::Codex { action } => run_codex(action, render_args),
+        Command::Preview { harness, width } => run_preview(harness, width, render_args),
+        Command::Doctor => run_doctor(render_args),
+    }
+}
+
+fn run_codex(action: CodexCommand, render_args: &RenderArgs) -> ExitCode {
+    let Ok(cfg) = load_config(render_args) else {
+        return ExitCode::FAILURE;
+    };
+    let mut stdout = io::stdout().lock();
+    match action {
+        CodexCommand::Print { flags } => run_codex_print(&cfg, flags, &mut stdout),
+        CodexCommand::Sync {
+            codex_config,
+            dry_run,
+            check,
+        } => run_codex_sync(&cfg, codex_config.as_deref(), dry_run, check, &mut stdout),
+    }
+}
+
+fn run_codex_print(cfg: &Config, flags: bool, stdout: &mut impl Write) -> ExitCode {
+    let spec = codex::build_codex_status_line(cfg);
+    let text = if flags {
+        codex::format_cli_flags(&spec)
+    } else {
+        codex::format_toml_snippet(&spec)
+    };
+    if let Err(err) = stdout.write_all(text.as_bytes()) {
+        let _ = writeln!(io::stderr(), "hudr: {err}");
+        return ExitCode::FAILURE;
+    }
+    ExitCode::SUCCESS
+}
+
+fn run_codex_sync(
+    cfg: &Config,
+    codex_config: Option<&Path>,
+    dry_run: bool,
+    check: bool,
+    stdout: &mut impl Write,
+) -> ExitCode {
+    let Some(target) = paths::codex_config_path(codex_config) else {
+        let _ = writeln!(
+            io::stderr(),
+            "hudr: {}",
+            codex::CodexError::MissingTargetPath
+        );
+        return ExitCode::FAILURE;
+    };
+    match codex::sync_codex_config(cfg, &target, dry_run, check, stdout) {
+        Ok(SyncOutcome::DryRun) => ExitCode::SUCCESS,
+        Ok(SyncOutcome::Updated(p)) => {
+            let _ = writeln!(stdout, "synced Codex status_line -> {}", p.display());
             ExitCode::SUCCESS
         }
-        Command::Doctor => {
-            let mut stdout = io::stdout().lock();
-            match doctor::run_doctor(render_args.config.as_deref(), &mut stdout) {
-                Ok(true) => ExitCode::SUCCESS,
-                Ok(false) => ExitCode::FAILURE,
-                Err(err) => {
-                    let _ = writeln!(io::stderr(), "hudr: {err}");
-                    ExitCode::FAILURE
-                }
-            }
+        Ok(SyncOutcome::UpToDate(p)) => {
+            let _ = writeln!(stdout, "Codex status_line up to date: {}", p.display());
+            ExitCode::SUCCESS
+        }
+        Ok(SyncOutcome::Drifted(reason)) => {
+            let _ = writeln!(io::stderr(), "hudr: Codex config drifted: {reason}");
+            ExitCode::FAILURE
+        }
+        Err(err) => {
+            let _ = writeln!(io::stderr(), "hudr: {err}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn run_preview(
+    harness: Option<HarnessArg>,
+    width: Option<u16>,
+    render_args: &RenderArgs,
+) -> ExitCode {
+    let Ok(cfg) = load_config(render_args) else {
+        return ExitCode::FAILURE;
+    };
+    let mut stdout = io::stdout().lock();
+    if let Err(err) = preview::run_preview(&cfg, harness, width.or(render_args.width), &mut stdout)
+    {
+        let _ = writeln!(io::stderr(), "hudr: {err}");
+        return ExitCode::FAILURE;
+    }
+    ExitCode::SUCCESS
+}
+
+fn run_doctor(render_args: &RenderArgs) -> ExitCode {
+    let mut stdout = io::stdout().lock();
+    match doctor::run_doctor(render_args.config.as_deref(), &mut stdout) {
+        Ok(true) => ExitCode::SUCCESS,
+        Ok(false) => ExitCode::FAILURE,
+        Err(err) => {
+            let _ = writeln!(io::stderr(), "hudr: {err}");
+            ExitCode::FAILURE
         }
     }
 }
