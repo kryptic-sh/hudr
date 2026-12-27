@@ -8,47 +8,10 @@ and this project adheres to
 
 ## [Unreleased]
 
-### Added
-
-- Library: `config::Config::load_best_effort` loads a config as a render does
-  (see below). It never fails, and returns the config with a one-line message
-  for each file that has a problem. `Config::load_from` still refuses such a
-  file.
-- `subagents` in the payload can hold counts, for a harness that keeps no list:
-  `{"running": 1, "total": 2}` is shown like a list with those numbers. `total`
-  is optional: without it `segments.subagents.active_only = false` shows only
-  the running ones. Without `running` there is no segment. A count that is not a
-  whole number from zero up is dropped alone and named in the log, and an object
-  with neither count is dropped whole, as before.
-- Library: `render::render_lines` returns the status bar as data, for a program
-  that draws it itself and would otherwise parse the escape sequences that
-  `render` writes. It takes the arguments of `render` and returns the lines,
-  each a list of `segments::StyledRun`, with their colors already reduced to
-  what the terminal can show. The number of lines is the height of the bar, at
-  least 1, unless a `separator`, `icon` or context `format` in the config holds
-  a line break: that stays inside its run.
-- Library: `config::Config::limit_to_ascii` limits a loaded config to ASCII, for
-  a host whose screen cannot draw anything else. Call it last, after
-  `Config::apply_value`; for a bar without color, set `Config::color` to
-  `ColorMode::Never`.
-  - It lowers `icons` to `ascii`, where `none` stays `none`. A segment's own
-    `icon` that is not all ASCII gives way to the icon set's, and such a
-    `separator` or context `format` to the default.
-  - Text from the payload, Git and paths can still hold other characters, and a
-    text that is cut to fit still ends in `…`.
+## [0.8.0] - 2026-12-27
 
 ### Changed
 
-- One bad key in the config no longer costs a status bar the whole config. A
-  render drops only what it cannot use (an unknown key, a value of the wrong
-  type or out of range, an unknown name, a color that does not resolve), uses
-  the default for it and keeps the rest; it used to draw the default bar. In a
-  list such as `layout.left` only the bad entry goes. The log names each dropped
-  key and the reason, the first 20 of them in a file. The bar itself shows no
-  sign of it, so look there, or run `hudr doctor`, when a setting has no effect.
-  `doctor` still reports such a config as invalid, and `preview` and `codex`
-  refuse it. A fault in `layout.toml` no longer affects `config.toml`, or the
-  reverse.
 - **Breaking:** three config keys now say that they count columns, and the old
   names are not read any more. Until you rename them in `config.toml` and
   `layout.toml`, a render uses the default for that one setting and keeps the
@@ -61,8 +24,38 @@ and this project adheres to
     `padding_cols` and `fallback_width` is now `fallback_width_cols`.
   - `max_width` in a segment's table, such as `[segments.dir]`, is now
     `max_width_cols`.
-- **Breaking (library API):** the fields that hold those settings are renamed
-  with them, and two fields of `state::HudState` now say that they count tokens.
+- **Breaking:** on Linux and macOS, a `config.toml` that `hudr codex sync`
+  changes always gets mode `600`, as when Codex saves it, and belongs to the
+  account that ran sync and the group that new files get there. If other
+  accounts read it, or you ran sync as root for another user, they can no longer
+  read it after such a sync, even if it was `644`: set its owner, group and mode
+  again. Sync used to keep the mode and, where it could, the group. A read-only
+  config becomes writable for its owner. On Windows, the file no longer keeps
+  attributes such as hidden. A sync that finds nothing to change leaves the file
+  alone.
+- One bad key in the config no longer costs a status bar the whole config. A
+  render drops only what it cannot use (an unknown key, a value of the wrong
+  type or out of range, an unknown name, a color that does not resolve), uses
+  the default for it and keeps the rest; it used to draw the default bar. In a
+  list such as `layout.left` only the bad entry goes, or the whole list if none
+  is left. A file that cannot be read or is not TOML is still ignored as a
+  whole. The log names each dropped key and the reason, the first 20 of them in
+  a file. The bar itself shows no sign of it, so look there, or run
+  `hudr doctor`, when a setting has no effect. `doctor` still reports such a
+  config as invalid, and `preview` and `codex` refuse it. A fault in
+  `layout.toml` no longer affects `config.toml`, or the reverse. In the library,
+  `run_render_best_effort` does the same, while `run_render_reporting` and
+  `run_render_from_reader` still fail on such a config.
+- The error for a config where `layout`, `segments`, or the `dir`, `git`,
+  `model`, `effort`, `subagents` or `quota` table in `segments`, is not a table
+  names a different type, in every command that reports it, the log and the
+  library's `config::ConfigError`: `layout = 5` now gives
+  `expected struct LayoutPatch` in place of `expected struct RawLayoutConfig`,
+  and `segments.dir = 5` gives `expected struct DirSegmentPatch` in place of
+  `expected struct RawDirSegmentConfig`.
+- **Breaking (library API):** the fields that hold the three renamed config keys
+  are renamed with them, and two fields of `state::HudState` now say that they
+  count tokens.
   - `config::LayoutConfig::padding` is now `padding_cols`, and `fallback_width`
     is now `fallback_width_cols`.
   - `config::CommonSegmentConfig::max_width` is now `max_width_cols`.
@@ -109,10 +102,12 @@ and this project adheres to
     `ColorError`.
   - `config::ConfigError` has three new variants, for errors that were
     `Invalid`: `Color` for a color that does not resolve, and, from
-    `apply_value`, `Override` for an unknown key or a value its key does not
-    accept (a table where the config has a plain value, or the reverse, is still
-    `Invalid`), and `Serialize` for a config that TOML cannot hold. Add them to
-    an exhaustive `match`, and to code that looks for `Invalid`.
+    `apply_value`, `Override` for an unknown key or a value of a type or name
+    its key does not take, and `Serialize` for a config that TOML cannot hold.
+    Add them to an exhaustive `match`, and to code that looks for `Invalid`. A
+    percentage that is out of range or conflicts with another is still
+    `Invalid`, and so is a table in `apply_value` where the config has a plain
+    value, or the reverse.
 - **Breaking (library API):** the functions in `codex` changed:
   - `sync_codex_config` takes a `SyncMode` (`Write`, `DryRun` or `Check`) in
     place of `dry_run` and `check`. Where you passed `check`, use `Check`,
@@ -140,28 +135,43 @@ and this project adheres to
   Import that one, and drop the `.into()` where you converted. The config key
   keeps its values.
 - **Breaking (library API):** `state::RawCodexUsageBucket` has a new field,
-  `total_tokens`. Add it where you build the struct from a literal: `None` keeps
-  input plus output as the context in use.
+  `total_tokens`. Add it where you build the struct from a literal: with `None`
+  the context in use is input plus output, where 0.7.2 added input and cached
+  tokens (see the context gauge under Fixed below).
 - Library: `RenderError`, `config::ConfigError` and `codex::CodexError` return
   the error they hold from `source()`. Their own text still includes that
   error's text, so code that prints the whole chain now shows it more than once.
-- The error for a config where `layout`, `segments`, or the `dir`, `git`,
-  `model`, `effort`, `subagents` or `quota` table in `segments`, is not a table
-  names a different type, in every command that reports it, the log and the
-  library's `config::ConfigError`: `layout = 5` now gives
-  `expected struct LayoutPatch` in place of `expected struct RawLayoutConfig`,
-  and `segments.dir = 5` gives `expected struct DirSegmentPatch` in place of
-  `expected struct RawDirSegmentConfig`.
 - The crates.io package leaves out `docs/`, `scripts/`, `pkg/`, `.github/` and
   `AGENTS.md`. Building, testing and the examples need none of them.
-- On Linux and macOS, a `config.toml` that `hudr codex sync` changes always gets
-  mode `600`, as when Codex saves it, and belongs to the account that ran sync
-  and the group that new files get there. If other accounts read it, or you ran
-  sync as root for another user, they can no longer read it after such a sync,
-  even if it was `644`: set its owner, group and mode again. Sync used to keep
-  the mode and, where it could, the group. A read-only config becomes writable
-  for its owner. On Windows, the file no longer keeps attributes such as hidden.
-  A sync that finds nothing to change leaves the file alone.
+
+### Added
+
+- Library: `config::Config::load_best_effort` loads a config as a render does
+  (see above). It never fails, and returns the config with a one-line message
+  for each file that has a problem. `Config::load_from` still refuses such a
+  file.
+- `subagents` in the payload can hold counts, for a harness that keeps no list:
+  `{"running": 1, "total": 2}` is shown like a list with those numbers. `total`
+  is optional: without it `segments.subagents.active_only = false` shows only
+  the running ones. Without `running` there is no segment. A count that is not a
+  whole number from zero up is dropped alone and named in the log, and an object
+  that has other fields but neither count is dropped whole, as before.
+- Library: `render::render_lines` returns the status bar as data, for a program
+  that draws it itself and would otherwise parse the escape sequences that
+  `render` writes. It takes the arguments of `render` and returns the lines,
+  each a list of `segments::StyledRun`, with their colors already reduced to
+  what the terminal can show. The number of lines is the height of the bar, at
+  least 1, unless a `separator`, `icon` or context `format` in the config holds
+  a line break: that stays inside its run.
+- Library: `config::Config::limit_to_ascii` limits a loaded config to ASCII, for
+  a host whose screen cannot draw anything else. Call it last, after
+  `Config::apply_value` and `Config::apply_overrides`; for a bar without color,
+  set `Config::color` to `ColorMode::Never`.
+  - It lowers `icons` to `ascii`, where `none` stays `none`. A segment's own
+    `icon` that is not all ASCII gives way to the icon set's, and such a
+    `separator` or context `format` to the default.
+  - Text from the payload, Git and paths can still hold other characters, and a
+    text that is cut to fit still ends in `…`.
 
 ### Fixed
 
@@ -188,10 +198,10 @@ and this project adheres to
 - `hudr preview` shows the token counts and the context gauge for Codex. Its
   sample payload used field names that hudr does not read.
 - In a directory whose path holds a character that hudr strips from its output
-  (a control character or a bidirectional override such as U+202E), the bar now
-  shows the Git branch, and under Claude Code it uses the project's
-  `autoCompactWindow` and `autoCompactEnabled` settings. Both were looked up at
-  the stripped path, which does not exist.
+  (a control character or a bidirectional override such as U+202E), or ends in a
+  space, the bar now shows the Git branch, and under Claude Code it uses the
+  project's `autoCompactWindow` and `autoCompactEnabled` settings. Both were
+  looked up at the path without those characters, which does not exist.
 
 ## [0.7.2] - 2026-12-27
 
@@ -637,7 +647,8 @@ and this project adheres to
   tag-gated publish pipeline in `.github/workflows/ci.yml`, and installation and
   harness setup docs in `README.md`.
 
-[Unreleased]: https://github.com/kryptic-sh/hudr/compare/v0.7.2...HEAD
+[Unreleased]: https://github.com/kryptic-sh/hudr/compare/v0.8.0...HEAD
+[0.8.0]: https://github.com/kryptic-sh/hudr/compare/v0.7.2...v0.8.0
 [0.7.2]: https://github.com/kryptic-sh/hudr/compare/v0.7.1...v0.7.2
 [0.7.1]: https://github.com/kryptic-sh/hudr/compare/v0.7.0...v0.7.1
 [0.7.0]: https://github.com/kryptic-sh/hudr/compare/v0.6.0...v0.7.0
