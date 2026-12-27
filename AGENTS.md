@@ -7,6 +7,8 @@ are listed in [docs/plan/README.md](docs/plan/README.md), and
 [docs/design.md](docs/design.md): read before proposing a feature or changing a
 default, how a payload is read or the text of an error; it holds what was
 declined and what the payload handling was checked against.
+[docs/known-issues.md](docs/known-issues.md): read when a build, a link or CI
+fails in a way our code does not explain.
 
 <!-- org-rules:start -->
 <!-- This block comes from kryptic-sh/template: edit it there, not here. -->
