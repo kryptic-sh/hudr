@@ -12,5 +12,6 @@ deletes its file and its line.
 - [Payload paths without a test](ingest-test-gaps.md)
 - [Paths with unusual characters are shown or followed wrongly](path-text-edge-cases.md)
 - [A relative payload path finds the branch of hudr's own directory](relative-payload-paths.md)
+- [The split default puts the quota bars right of the context gauge](right-side-order.md)
 - [Capture Claude Code's `five_hour` rate-limit window](uncaptured-payloads.md)
 - [`hudr codex sync` likely fails on a read-only config on Windows](windows-read-only-codex-config.md)
